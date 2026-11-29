@@ -9,6 +9,8 @@ import plotly.graph_objects as go
 from web.tabs.beta.data import THEME, ALLOCATION_RESULTS
 from .tickets import build_tickets_table
 from settings.general import DEFAULT_TOTAL_CAPITAL_BN, DEFAULT_ALPHA_MARGIN_SHARE
+from web.tabs.ui.styles import POS, NEG
+from web.tabs.ui.components import loading as ui_loading
 
 
 _COMBO_FIELD = {'backgroundColor': THEME['bg_input'], 'border': f'1px solid {THEME["table_header"]}',
@@ -66,7 +68,7 @@ def build_risk_layout():
                 heatmap_fig.update_layout(
                     title=None, height=400, margin=dict(l=10, r=10, t=10, b=10),
                     xaxis_title="Risk Factor", yaxis_title="Asset",
-                    template=THEME['chart_template'], paper_bgcolor=THEME['bg_card'], plot_bgcolor=THEME['bg_card'], font={'color': THEME['text_main']}
+                    template=THEME['chart_template'], paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', font={'color': THEME['text_main']}
                 )
 
             # --- Volatility Table Logic ---
@@ -104,9 +106,9 @@ def build_risk_layout():
                 style_data_conditional=[
                     {'if': {'row_index': 'odd'}, 'backgroundColor': THEME['bg_card']},
                     {'if': {'filter_query': '{Net Exposure} contains "-"', 'column_id': 'Net Exposure'},
-                     'color': THEME.get('danger', '#e74c3c')},
+                     'color': NEG},
                     {'if': {'filter_query': '{Net Exposure} contains "+"', 'column_id': 'Net Exposure'},
-                     'color': THEME.get('success', '#27ae60')},
+                     'color': POS},
                 ],
                 style_table={'overflowY': 'auto', 'maxHeight': '400px'}
             )
@@ -182,7 +184,8 @@ def build_risk_layout():
                     'whiteSpace': 'nowrap', 'marginRight': '16px',
                 }),
                 html.Div(id='summary-combo-strip', style={'display': 'flex', 'alignItems': 'center', 'flex': '1', 'overflow': 'hidden'}),
-                html.Span("🔄", id='summary-combo-refresh', n_clicks=0, title="Reload saved Beta/Alpha backtests from disk",
+                html.Span(html.Span(className="an-icon an-icon-refresh", style={'marginRight': 0}),
+                          id='summary-combo-refresh', n_clicks=0, title="Reload saved Beta/Alpha backtests from disk",
                            style={'fontSize': '13px', 'color': THEME['text_sub'], 'marginLeft': '8px', 'flexShrink': '0',
                                   'cursor': 'pointer', 'padding': '2px 4px'}),
             ], style={'display': 'flex', 'alignItems': 'center', 'padding': '4px 0'}),
@@ -243,17 +246,17 @@ def build_risk_layout():
                                        'cursor': 'pointer', 'whiteSpace': 'nowrap'}),
                 ], style={'display': 'flex', 'alignItems': 'flex-end', 'gap': '18px',
                           'flexWrap': 'wrap', 'padding': '12px 14px', 'marginBottom': '8px',
-                          'backgroundColor': THEME['bg_main'], 'borderRadius': '6px',
+                          'backgroundColor': THEME['bg_main'], 'borderRadius': '4px',
                           'border': f'1px solid {THEME["table_header"]}'}),
                 html.Div(id='summary-combo-margin-hint',
                          style={'fontSize': '10px', 'color': THEME['text_sub'], 'marginBottom': '16px'}),
 
 
                 # --- Rendered analysis: metric cards, frontier, equity curves ---
-                dcc.Loading(id='summary-combo-loading', type='circle', color=THEME['accent'],
+                ui_loading(id='summary-combo-loading', type='circle', color=THEME['accent'],
                             children=html.Div(id='summary-combo-body')),
             ]),
-        ], style={'backgroundColor': THEME['bg_card'], 'padding': '14px 20px', 'borderRadius': '5px'}),
+        ], style={'backgroundColor': THEME['bg_card'], 'padding': '14px 20px', 'borderRadius': '4px'}),
         ]),  # end summary-books-page-combination
 
         # 2. Portfolio Allocation Snapshot page — full-width Beta/Alpha toggle
@@ -310,7 +313,7 @@ def build_risk_layout():
             html.Div(id='summary-beta-table-container', style={'minHeight': '60px'}),
             html.Div(id='summary-alpha-table-container', style={'minHeight': '60px', 'display': 'none'}),
 
-        ], style={'backgroundColor': THEME['bg_card'], 'padding': '16px 20px', 'borderRadius': '5px'}),
+        ], style={'backgroundColor': THEME['bg_card'], 'padding': '16px 20px', 'borderRadius': '4px'}),
         ]),  # end summary-books-page-allocation
 
         ]),  # end summary-tab-books
@@ -337,7 +340,7 @@ def build_risk_layout():
         ], style={'display': 'flex', 'justifyContent': 'space-between', 'alignItems': 'center',
                   'marginBottom': '16px'}),
 
-        dcc.Loading(type='circle', color=THEME['accent'], children=[
+        ui_loading(type='circle', color=THEME['accent'], children=[
 
             # ── KPI strip (4 cards) ─────────────────────────────────────────
             html.Div(id='risk-kpi-container'),
@@ -499,4 +502,4 @@ def build_risk_layout():
 
         ]),
 
-    ], style={'backgroundColor': THEME['bg_main'], 'padding': '20px', 'borderRadius': '5px', 'margin': '10px'})
+    ], style={'backgroundColor': THEME['bg_main'], 'padding': '20px', 'borderRadius': '4px', 'margin': '10px'})

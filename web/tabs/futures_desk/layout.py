@@ -8,16 +8,18 @@ from dash import dcc, html
 from web.tabs.beta.layouts.backtest import build_factor_backtest_layout, build_pool_correlation_card
 from web.tabs.volatility import build_volatility_layout
 from web.tabs.ui.styles import summary_subtabs_style, summary_subtabs_colors
+from web.tabs.ui.components import icon as ui_icon
+from web.tabs.ui.components import loading as ui_loading
 
 SUBTABS = [("Portfolio", "today"), ("Research", "research"), ("Monitor", "monitor"), ("Volatility", "volatility")]
 
 
 def _placeholder(title, lines):
     return html.Div([
-        html.Div(title, style={'fontSize': '13px', 'fontWeight': '600', 'color': 'var(--text-primary)',
+        html.Div(title, style={'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)',
                                'marginBottom': '6px'}),
         *[html.Div(t, style={'fontSize': '11px', 'color': 'var(--text-muted)', 'lineHeight': '1.6'}) for t in lines],
-    ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'padding': '14px 16px'})
+    ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'padding': '14px 16px'})
 
 
 def build_futures_desk_layout():
@@ -28,9 +30,9 @@ def build_futures_desk_layout():
     _btn = {'padding': '5px 12px', 'fontSize': '10px', 'fontWeight': '600', 'cursor': 'pointer',
             'background': 'var(--surface-input)', 'color': 'var(--text-secondary)',
             'border': '1px solid var(--border-default)', 'borderRadius': '4px'}
-    _card = {'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'overflow': 'hidden'}
-    _head = {'padding': '10px 16px', 'background': 'var(--surface-panel)', 'fontSize': '13px', 'fontWeight': '600',
-             'color': 'var(--text-primary)', 'borderBottom': '1px solid var(--border-strong)'}
+    _card = {'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden'}
+    _head = {'padding': '10px 16px', 'background': 'var(--surface-panel)', 'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)',
+             'borderBottom': '1px solid var(--border-strong)'}
 
     def _field(label, id_, value, step):
         return html.Div([html.Label(label, style=_lbl),
@@ -42,10 +44,10 @@ def build_futures_desk_layout():
         _field("Risk / product (%)", 'fd-risk-pct', 0.25, 0.05),
         _field("Stop (× daily σ)", 'fd-stop-mult', 0.5, 0.1),
         _field("Daily loss limit (%)", 'fd-loss-limit', 1.0, 0.1),
-        html.Button("↻ Reload data", id='fd-today-refresh', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'}, title=(
+        html.Button([ui_icon("refresh"), "Reload data"], id='fd-today-refresh', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'}, title=(
             "Re-read the local data files and recompute the screen, book and heat map. Nothing is fetched: "
             "daily and intraday files are updated by your other data apps.")),
-        html.Button("⇪ Sync bar cache", id='fd-sync', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'}, title=(
+        html.Button([ui_icon("upload"), "Sync bar cache"], id='fd-sync', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'}, title=(
             "Write 1-minute bars of every intraday tick file to database/futures_desk/bars (~0.2 MB per contract), "
             "so another computer that shares database/ can run Research, Today and Monitor without the tick files in database/futures. "
             "Only contracts whose tick file changed are rebuilt.")),
@@ -67,30 +69,32 @@ def build_futures_desk_layout():
                           html.Div(id='fd-pf-note', style={'fontSize': '10px', 'color': 'var(--text-muted)'}),
                       ], style={'display': 'flex', 'gap': '10px', 'alignItems': 'center', 'flexWrap': 'wrap',
                                 'padding': '10px 16px 0'}),
-                      dcc.Loading(type='circle', color='var(--accent-blue)', style={'minHeight': '80px'},
+                      ui_loading(type='circle', color='var(--accent-blue)', style={'minHeight': '80px'},
                                   children=html.Div(id='fd-book-container', style={'padding': '12px 16px'}))],
                      style={**_card, 'minWidth': '0'}),
             html.Div(build_pool_correlation_card(), style={'minWidth': '0'}),
         ], style={'display': 'grid', 'gridTemplateColumns': 'minmax(0, 1.6fr) minmax(360px, 1fr)', 'gap': '10px',
                   'alignItems': 'start'}),
         html.Div([html.Div("Pool screen", style=_head),
-                  dcc.Loading(type='circle', color='var(--accent-blue)', style={'minHeight': '80px'},
+                  ui_loading(type='circle', color='var(--accent-blue)', style={'minHeight': '80px'},
                               children=html.Div(id='fd-screen-container', style={'padding': '12px 16px'}))],
                  style=_card),
     ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '10px', 'padding': '16px', 'margin': '10px'})
 
     orders = html.Div([
         html.Div([
-            html.Span("Orders: what to type into your app"),
+            html.Span("Orders: what to type into your app",
+                      style={'textTransform': 'uppercase', 'letterSpacing': '0.09em'}),
             html.Span(id='fd-clock', style={'fontSize': '11px', 'fontWeight': '500', 'color': 'var(--text-secondary)',
                                             'marginLeft': 'auto'}),
-            html.Button("🔔 Enable alerts", id='fd-alerts-enable', n_clicks=0, style=_btn, title=(
+            html.Button([ui_icon("bell"), "Enable alerts"], id='fd-alerts-enable', n_clicks=0, style=_btn, title=(
                 "Browser notifications for new tickets and the flatten reminder (this browser only, nothing is "
                 "sent anywhere). The page must stay open.")),
-        ], style={**_head, 'display': 'flex', 'alignItems': 'center', 'gap': '12px', 'flexWrap': 'wrap'}),
+        ], style={**_head, 'textTransform': 'none', 'letterSpacing': 'normal',   # only the title is uppercase
+                  'display': 'flex', 'alignItems': 'center', 'gap': '12px', 'flexWrap': 'wrap'}),
         html.Div([
             html.Div(id='fd-flatten-banner', style={'display': 'none'}),
-            dcc.Loading(type='circle', color='var(--accent-blue)', style={'minHeight': '40px'},
+            ui_loading(type='circle', color='var(--accent-blue)', style={'minHeight': '40px'},
                         children=html.Div(id='fd-orders-container')),
         ], style={'padding': '10px 16px 12px'}),
         dcc.Store(id='fd-desk-clock', storage_type='memory'),
@@ -109,9 +113,9 @@ def build_futures_desk_layout():
             html.Div([html.Label("Refresh every", style=_lbl),
                       dcc.Dropdown(id='fd-live-minutes', options=[{'label': f'{m} min', 'value': m} for m in (5, 10, 15)],
                                    value=15, clearable=False, style={'width': '100px', 'fontSize': '10px'})]),
-            html.Button("▶ Start live", id='fd-live-start', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'}),
-            html.Button("■ Stop", id='fd-live-stop', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'}),
-            html.Button("⇣ Backfill 10 nights", id='fd-night-backfill', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'}, title=(
+            html.Button([ui_icon("play"), "Start live"], id='fd-live-start', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'}),
+            html.Button([ui_icon("stop"), "Stop"], id='fd-live-stop', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'}),
+            html.Button([ui_icon("download"), "Backfill 10 nights"], id='fd-night-backfill', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'}, title=(
                 "Fetch the last 7 finished night sessions (AU, AG, AL, CU, JM) once, one Wind request per product per "
                 "night, into live/night_history. Nights already on file are skipped, so repeating costs nothing. "
                 "Research > include night session reads this history.")),
@@ -119,7 +123,7 @@ def build_futures_desk_layout():
             html.Div(id='fd-live-note', style={'fontSize': '10px', 'color': 'var(--text-muted)', 'alignSelf': 'flex-end'}),
         ], style={'display': 'flex', 'gap': '16px', 'alignItems': 'flex-start', 'flexWrap': 'wrap',
                   'padding': '12px 16px'}),
-        dcc.Loading(type='circle', color='var(--accent-blue)', style={'minHeight': '40px'},
+        ui_loading(type='circle', color='var(--accent-blue)', style={'minHeight': '40px'},
                     children=html.Div(id='fd-live-container', style={'padding': '0 16px 12px'})),
         dcc.Store(id='fd-live-state', storage_type='memory'),   # memory: a reload never resumes fetching
         dcc.Interval(id='fd-live-interval', interval=300_000, disabled=True),
@@ -149,7 +153,7 @@ def build_futures_desk_layout():
             ], style={**_card, 'display': 'flex', 'gap': '16px', 'alignItems': 'flex-start', 'padding': '12px 16px',
                       'flexWrap': 'wrap', 'overflow': 'visible'}),
             html.Div([html.Div("Portfolio strategies: forward paper P&L vs expected", style=_head),
-                      dcc.Loading(type='circle', color='var(--accent-blue)', style={'minHeight': '80px'},
+                      ui_loading(type='circle', color='var(--accent-blue)', style={'minHeight': '80px'},
                                   children=html.Div(id='fd-mon-container', style={'padding': '12px 16px'}))],
                      style={**_card, 'marginTop': '10px'}),
         ]),

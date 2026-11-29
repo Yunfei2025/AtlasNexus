@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 from settings.general import DEFAULT_TOTAL_CAPITAL_BN, DEFAULT_ALPHA_MARGIN_SHARE
 from web.tabs.beta.data import THEME
 from .combination import build_combination, MAX_MARGIN_UTILIZATION
+from web.tabs.ui.styles import GRID
 
 # THEME (beta palette) has no 'purple' key -- define the risk-parity marker
 # colour locally rather than reaching into the alpha palette.
@@ -52,8 +53,10 @@ def _metric_card(title: str, metrics: dict, accent: str, pnl_mm: float,
         html.Div(title, style={'color': THEME['text_sub'], 'fontSize': '11px',
                                 'textTransform': 'uppercase', 'letterSpacing': '.06em',
                                 'marginBottom': '6px'}),
+        # Headline Sharpe in plain text: the card label already names the book, so
+        # color stays reserved for signed values (the P&L line below).
         html.Div(f"{metrics['sharpe']:.2f}", style={'fontSize': '22px', 'fontWeight': '700',
-                                                     'color': accent, 'marginBottom': '4px'}),
+                                                     'color': THEME['text_main'], 'marginBottom': '4px'}),
         html.Div(f"{pnl_mm:+,.1f} MM CNY", style={'fontSize': '13px', 'fontWeight': '600',
                                                    'color': pnl_color, 'marginBottom': '8px'}),
         row('Ann. Vol', f"{metrics['vol'] * 100:.2f}%"),
@@ -64,7 +67,7 @@ def _metric_card(title: str, metrics: dict, accent: str, pnl_mm: float,
         row('Total PnL (net of cost)', f"{pnl_mm:+,.1f} MM"),
         row('Max Drawdown', f"{metrics['max_drawdown'] * 100:.2f}%"),
     ] + ([extra] if extra is not None else []), style={
-        'backgroundColor': THEME['bg_main'], 'padding': '12px 14px', 'borderRadius': '6px',
+        'backgroundColor': THEME['bg_main'], 'padding': '12px 14px', 'borderRadius': '4px',
         'border': f'1px solid {THEME["table_header"]}', 'flex': '1', 'minWidth': '170px',
     })
 
@@ -213,7 +216,7 @@ def register_combination_callbacks(app):
                 html.Span(f"{alpha_notional_mm:,.0f} MM  ({result['margin_ratio'] * 100:.1f}% margin ratio)",
                           style={'color': THEME['text_sub'], 'fontSize': '11px'}),
             ], style={'display': 'flex', 'justifyContent': 'space-between', 'padding': '2px 0'}),
-        ], style={'backgroundColor': THEME['bg_main'], 'padding': '12px 14px', 'borderRadius': '6px',
+        ], style={'backgroundColor': THEME['bg_main'], 'padding': '12px 14px', 'borderRadius': '4px',
                   'border': f'1px solid {THEME["table_header"]}', 'flex': '1', 'minWidth': '190px'})
 
         # --- Combined-book backtest: the headline chart, own row, full width ---
@@ -237,9 +240,9 @@ def register_combination_callbacks(app):
             ))
         combined_chart.update_layout(
             title={'text': 'Combined Book Backtest', 'font': {'size': 12, 'color': THEME['text_sub']}},
-            xaxis={'title': '', 'gridcolor': THEME['bg_card'], 'tickformat': '%b\n%Y'},
-            yaxis={'title': 'Cumulative return (%)', 'gridcolor': THEME['bg_card']},
-            template='plotly_dark', paper_bgcolor=THEME['bg_card'], plot_bgcolor=THEME['bg_card'],
+            xaxis={'title': '', 'gridcolor': GRID, 'tickformat': '%b\n%Y'},
+            yaxis={'title': 'Cumulative return (%)', 'gridcolor': GRID},
+            template=THEME['chart_template'], paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
             height=320, margin={'l': 55, 'r': 20, 't': 40, 'b': 35},
             legend={'orientation': 'h', 'y': 1.12, 'x': 0, 'font': {'size': 10}},
         )
@@ -252,14 +255,27 @@ def register_combination_callbacks(app):
             mode='lines', name='Combined Sharpe (vs cash)',
             line={'color': THEME['accent'], 'width': 2},
         ))
-        for wt, color, label in (
-            (result['max_sharpe_margin_share'], THEME['success'], 'Max Sharpe'),
-            (result['risk_parity_margin_share'], _RP_COLOR, 'Risk Parity'),
-            (ms, THEME['warning'], 'Selected'),
-        ):
-            frontier.add_vline(x=wt * 100, line_dash='dot', line_color=color,
-                               annotation_text=label, annotation_position='top',
-                               annotation_font={'size': 9, 'color': color})
+        # Marker lines are often only a few % apart, so their labels would
+        # collide on one row: place them inside the plot, right of each line,
+        # and step a label down one row when its line is close to the previous.
+        _markers = sorted((
+            (result['max_sharpe_margin_share'] * 100, THEME['success'], 'Max Sharpe'),
+            (result['risk_parity_margin_share'] * 100, _RP_COLOR, 'Risk Parity'),
+            (ms * 100, THEME['warning'], 'Selected'),
+        ))
+        _x = sweep['alpha_margin_share'] * 100
+        _span = float(_x.max() - _x.min()) or 1.0
+        _prev_x, _row = None, 0
+        for x_pct, color, label in _markers:
+            # a label is ~1/4 of this narrow chart's width
+            _row = _row + 1 if (_prev_x is not None and x_pct - _prev_x < 0.25 * _span) else 0
+            _prev_x = x_pct
+            frontier.add_vline(x=x_pct, line_dash='dot', line_color=color)
+            frontier.add_annotation(
+                x=x_pct, y=0.98 - 0.09 * _row, xref='x', yref='paper',
+                text=label, showarrow=False, xanchor='left', yanchor='top', xshift=3,
+                font={'size': 9, 'color': color}, bgcolor='rgba(10,20,40,0.75)',
+            )
         # Subtitle names the window/day-count the curve was fit on -- this
         # frontier is a statistic of one finite sample (realized vol/Sharpe/
         # correlation over exactly these days), not a fixed reference curve:
@@ -273,9 +289,9 @@ def register_combination_callbacks(app):
         frontier.update_layout(
             title={'text': f'Diversification Frontier — {window_text} ({result["n_days"]}d)',
                    'font': {'size': 12, 'color': THEME['text_sub']}},
-            xaxis={'title': 'Alpha margin share of capital (%)', 'gridcolor': THEME['bg_card']},
-            yaxis={'title': 'Combined Sharpe (vs cash)', 'gridcolor': THEME['bg_card']},
-            template='plotly_dark', paper_bgcolor=THEME['bg_card'], plot_bgcolor=THEME['bg_card'],
+            xaxis={'title': 'Alpha margin share of capital (%)', 'gridcolor': GRID},
+            yaxis={'title': 'Combined Sharpe (vs cash)', 'gridcolor': GRID},
+            template=THEME['chart_template'], paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
             height=320, margin={'l': 55, 'r': 20, 't': 40, 'b': 45}, showlegend=False,
         )
 
@@ -303,9 +319,9 @@ def register_combination_callbacks(app):
             rolling_chart.update_layout(
                 title={'text': f'{corr_window}d Rolling Beta↔Alpha Correlation',
                        'font': {'size': 12, 'color': THEME['text_sub']}},
-                xaxis={'title': '', 'gridcolor': THEME['bg_card'], 'tickformat': '%b\n%Y'},
-                yaxis={'title': 'Correlation', 'gridcolor': THEME['bg_card'], 'range': [-1, 1]},
-                template='plotly_dark', paper_bgcolor=THEME['bg_card'], plot_bgcolor=THEME['bg_card'],
+                xaxis={'title': '', 'gridcolor': GRID, 'tickformat': '%b\n%Y'},
+                yaxis={'title': 'Correlation', 'gridcolor': GRID, 'range': [-1, 1]},
+                template=THEME['chart_template'], paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
                 height=260, margin={'l': 55, 'r': 20, 't': 40, 'b': 35}, showlegend=False,
             )
             rolling_corr_section = dcc.Graph(figure=rolling_chart, config={'displayModeBar': False})
@@ -341,7 +357,7 @@ def register_combination_callbacks(app):
             ], style={'display': 'flex', 'justifyContent': 'space-between', 'padding': '2px 0'}),
             html.Div("Splits are Beta notional / Alpha margin share.",
                      style={'fontSize': '9px', 'color': THEME['text_sub'], 'marginTop': '6px', 'fontStyle': 'italic'}),
-        ], style={'backgroundColor': THEME['bg_main'], 'padding': '12px 14px', 'borderRadius': '6px',
+        ], style={'backgroundColor': THEME['bg_main'], 'padding': '12px 14px', 'borderRadius': '4px',
                   'border': f'1px solid {THEME["table_header"]}', 'flex': '1', 'minWidth': '170px'})
 
         worst_corr_note = (

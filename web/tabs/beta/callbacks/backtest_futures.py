@@ -16,6 +16,7 @@ import pandas as pd
 
 from ..data import THEME, FUTURES_AVAILABLE
 from settings.paths import DIR_INPUT
+from web.tabs.ui.styles import POS, NEG
 
 try:
     from futures.backtest.data_loader import (
@@ -388,8 +389,8 @@ def register_backtest_futures_callbacks(app):
             if 'DeMark' in results:
                 df_demark = results['DeMark']
                 for col, color, name in [
-                    ('tdst_support', '#2ecc71', 'TDST Support'),
-                    ('tdst_resistance', '#e74c3c', 'TDST Resistance'),
+                    ('tdst_support', POS, 'TDST Support'),
+                    ('tdst_resistance', NEG, 'TDST Resistance'),
                 ]:
                     series = df_demark[col].dropna()
                     if not series.empty:
@@ -402,10 +403,10 @@ def register_backtest_futures_callbacks(app):
                         ), row=1, col=1)
 
                 for flag_col, name, symbol, color, price_col in [
-                    ('buy_setup_complete', 'TD Buy Setup 9', 'triangle-up', '#27ae60', 'low'),
-                    ('sell_setup_complete', 'TD Sell Setup 9', 'triangle-down', '#c0392b', 'high'),
-                    ('buy_countdown_complete', 'TD Buy Countdown 13', 'star', '#2ecc71', 'low'),
-                    ('sell_countdown_complete', 'TD Sell Countdown 13', 'star', '#e74c3c', 'high'),
+                    ('buy_setup_complete', 'TD Buy Setup 9', 'triangle-up', POS, 'low'),
+                    ('sell_setup_complete', 'TD Sell Setup 9', 'triangle-down', NEG, 'high'),
+                    ('buy_countdown_complete', 'TD Buy Countdown 13', 'star', POS, 'low'),
+                    ('sell_countdown_complete', 'TD Sell Countdown 13', 'star', NEG, 'high'),
                 ]:
                     mask = df_demark[flag_col].eq(1)
                     if mask.any():
@@ -507,17 +508,17 @@ def register_backtest_futures_callbacks(app):
                         , style={'background': 'var(--surface-panel)', 'borderBottom': '1px solid var(--border-strong)'})),
                         html.Tbody([
                             _metric_row("Return", "Total Return",
-                                        color_fn=lambda v: '#34d399' if _is_positive(v) else '#f87171'),
+                                        color_fn=lambda v: POS if _is_positive(v) else NEG),
                             _metric_row("Max DD", "Max Drawdown",
-                                        color_fn=lambda v: '#f87171'),
+                                        color_fn=lambda v: NEG),
                             _metric_row("Sharpe", "Sharpe Ratio",
-                                        color_fn=lambda v: '#34d399' if not str(v).strip().startswith('-') else '#f87171'),
+                                        color_fn=lambda v: POS if not str(v).strip().startswith('-') else NEG),
                             _metric_row("Trades", "Trades"),
                             _metric_row("Round trips", "Round Trips"),
                             _metric_row("Win rate", "Win Rate"),
                             _metric_row("Payoff", "Payoff"),
                             _metric_row("Exp / trade", "Exp/Trade",
-                                        color_fn=lambda v: '#34d399' if str(v).startswith('+') else '#f87171'),
+                                        color_fn=lambda v: POS if str(v).startswith('+') else NEG),
                         ]),
                     ], style={'width': '100%', 'borderCollapse': 'collapse'}),
                 ])

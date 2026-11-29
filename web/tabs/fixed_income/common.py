@@ -10,7 +10,7 @@ from dash import html
 def _fi_card_header(title: str, badge_text: str | None = None) -> html.Div:
     """Card header row — title + optional meta badge. Matches the Alpha Book card pattern."""
     children_left = [
-        html.Span(title, style={'fontSize': '13px', 'fontWeight': '600', 'color': 'var(--text-primary)'}),
+        html.Span(title, style={'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}),
     ]
     if badge_text:
         children_left.append(html.Span(badge_text, style={

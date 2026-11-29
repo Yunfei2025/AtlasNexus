@@ -385,7 +385,7 @@ def _build_heatmap(values, *, title: str, height: int | None = None, labels: lis
         title=title,
         height=height,
         margin=dict(l=100, r=20, t=40, b=80),
-        plot_bgcolor=THEME['bg_main'], paper_bgcolor=THEME['bg_main'],
+        plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
         font=dict(color=THEME['text_main'], size=10),
         xaxis=dict(tickangle=45, type='category'),
         yaxis=dict(type='category'),

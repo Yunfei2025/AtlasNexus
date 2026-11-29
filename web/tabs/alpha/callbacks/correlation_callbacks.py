@@ -17,6 +17,7 @@ from ..data import THEME, SPREAD_CATEGORIES, _get_input_dir, _load_pickle_safe, 
 from ..scoring import compute_spread_correlation, rank_low_correlation_pairs, select_diverse_instruments
 from .core_positions import get_open_core_positions
 from .helpers import _ALPHA_CORR_COLORSCALE, _get_upstream_regime, _load_alpha_book_positions, _merge_curated_entries, _normalize_corr_labels, _build_heatmap, _style_to_regime
+from web.tabs.ui.components import status as ui_status
 
 
 def register_correlation_callbacks(app) -> None:
@@ -214,7 +215,7 @@ def register_correlation_callbacks(app) -> None:
         _warns: list = []
         if len(high_corr) > 0:
             _warns.append(html.Div([
-                html.P(f"⚠️ {len(high_corr)} pairs exceed max correlation threshold ({max_corr}). Consider removing correlated candidates before sizing.", style={'color': THEME['warning'], 'fontSize': '12px', 'marginTop': '10px'})
+                html.P(ui_status("warn", f"{len(high_corr)} pairs exceed max correlation threshold ({max_corr}). Consider removing correlated candidates before sizing."), style={'color': THEME['warning'], 'fontSize': '12px', 'marginTop': '10px'})
             ]))
         warning_div = html.Div(_warns)
 
@@ -294,12 +295,12 @@ def register_correlation_callbacks(app) -> None:
         if not n_clicks:
             raise PreventUpdate
         if not proposed:
-            return no_update, "⚠ No candidates yet. Run Check Correlation first."
+            return no_update, ui_status("warn", "No candidates yet. Run Check Correlation first.")
         current = current or []
         have = {(e.get('spread_type'), e.get('instrument')) for e in current}
         n_new = sum(1 for e in proposed if (e.get('spread_type'), e.get('instrument')) not in have)
         return (_merge_curated_entries(current, proposed),
-                f"✓ {n_new} added to the Portfolio pool ({len(proposed) - n_new} already there).")
+                ui_status("ok", f"{n_new} added to the Portfolio pool ({len(proposed) - n_new} already there)."))
 
     @app.callback(
         [Output('alpha-add-instrument', 'options'),

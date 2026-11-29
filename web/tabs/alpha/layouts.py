@@ -11,6 +11,8 @@ from dash import dcc, html, dash_table
 from settings.general import DEFAULT_ALPHA_CAPITAL_MM, DEFAULT_ALPHA_BOND_MARGIN_RATE, DEFAULT_ALPHA_SWAP_MARGIN_RATE
 from .data import THEME, SPREAD_CATEGORIES
 from ..ui.components import button as an_button
+from web.tabs.ui.components import icon as ui_icon
+from web.tabs.ui.components import loading as ui_loading
 
 
 _BACKTEST_SPREAD_TYPE_OPTIONS = [
@@ -103,7 +105,7 @@ def build_diversified_trades_display(trades: List[Dict]) -> html.Div:
 def _alpha_card_header(title: str, badge_text: str | None = None, action=None) -> html.Div:
     """Card header row — title + optional meta badge + optional right-aligned action."""
     children_left = [
-        html.Span(title, style={'fontSize': '13px', 'fontWeight': '600', 'color': 'var(--text-primary)'}),
+        html.Span(title, style={'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}),
     ]
     if badge_text:
         children_left.append(html.Span(badge_text, style={
@@ -127,7 +129,7 @@ def build_candidates_layout() -> html.Div:
     }
     _filter_panel = {
         'background': 'var(--surface-raised)', 'border': '1px solid var(--border-strong)',
-        'borderRadius': '6px', 'padding': '12px 14px',
+        'borderRadius': '4px', 'padding': '12px 14px',
     }
 
     return html.Div([
@@ -147,7 +149,7 @@ def build_candidates_layout() -> html.Div:
             _alpha_card_header(
                 "Filters", badge_text="Core · Satellites · Direction · Z-Score · Seasonal Gate",
                 action=html.Button(
-                    "🔍 Scan Candidates", id='alpha-scan-btn', n_clicks=0,
+                    [ui_icon("search"), "Scan Candidates"], id='alpha-scan-btn', n_clicks=0,
                     style={'padding': '5px 14px', 'background': 'var(--accent-amber)', 'color': 'var(--navy-950)',
                            'border': 'none', 'borderRadius': '4px', 'fontSize': '10px', 'fontWeight': '700',
                            'letterSpacing': '0.05em', 'cursor': 'pointer'},
@@ -180,7 +182,7 @@ def build_candidates_layout() -> html.Div:
                         ),
                     ], style={'display': 'flex', 'alignItems': 'center', 'padding': '8px 10px',
                               'background': 'rgba(224, 162, 60, 0.06)', 'border': '1px solid rgba(224, 162, 60, 0.25)',
-                              'borderRadius': '5px', 'marginBottom': '10px'}),
+                              'borderRadius': '4px', 'marginBottom': '10px'}),
 
                     html.Label("Satellites", style={
                         **_label_style, 'fontSize': '9px', 'marginBottom': '6px', 'color': THEME['text_sub'],
@@ -263,7 +265,7 @@ def build_candidates_layout() -> html.Div:
                                  value=0.10, clearable=False, style={'display': 'none'}),
                 ], style=_filter_panel),
             ], style={'padding': '14px 16px', 'display': 'grid', 'gridTemplateColumns': '1fr 1fr 1fr', 'gap': '14px'}),
-        ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'overflow': 'hidden',
+        ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden',
                   'marginBottom': '10px'}),
 
         html.Div(id='alpha-scan-status', style={'color': THEME['text_sub'], 'fontSize': '11px', 'marginBottom': '4px'}),
@@ -282,7 +284,7 @@ def build_candidates_layout() -> html.Div:
                 "Sector PCA — Rich/Cheap Screen",
                 badge_text="Oversold vs. overbought pair · reversion checks",
                 action=html.Button(
-                    "🔍 Scan Sector PCA Pairs", id='alpha-pca-scan-btn', n_clicks=0,
+                    [ui_icon("search"), "Scan Sector PCA Pairs"], id='alpha-pca-scan-btn', n_clicks=0,
                     style={'padding': '5px 14px', 'background': 'var(--accent-amber)', 'color': 'var(--navy-950)',
                            'border': 'none', 'borderRadius': '4px', 'fontSize': '10px', 'fontWeight': '700',
                            'letterSpacing': '0.05em', 'cursor': 'pointer'},
@@ -294,12 +296,12 @@ def build_candidates_layout() -> html.Div:
                 "model fit (R²), OU stationarity/halflife — rechecked on the constructed spread, not just the legs.",
                 style={'fontSize': '10px', 'color': THEME['text_sub'], 'padding': '0 16px', 'marginTop': '8px'},
             ),
-            dcc.Loading(
+            ui_loading(
                 id='loading-pca-pairs', type='circle', color=THEME['accent'],
                 style={'minHeight': '40px'},
                 children=html.Div(id='alpha-pca-pairs-container', style={'padding': '10px 16px 14px'}),
             ),
-        ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'overflow': 'hidden',
+        ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden',
                   'marginBottom': '10px'}),
 
         # ── Card 2: Candidates & Correlation Check ──────────────────────────
@@ -333,7 +335,7 @@ def build_candidates_layout() -> html.Div:
                         }),
                     ], style={'display': 'flex', 'alignItems': 'center', 'gap': '8px',
                               'marginBottom': '8px', 'flexWrap': 'wrap'}),
-                    dcc.Loading(
+                    ui_loading(
                         id='loading-candidates', type='circle',
                         color=THEME['accent'],
                         style={'minHeight': '60px'},
@@ -395,7 +397,7 @@ def build_candidates_layout() -> html.Div:
                                 ),
                             ], style={'display': 'flex', 'alignItems': 'center', 'gap': '6px'}),
                             html.Button(
-                                "📊 Check Correlation",
+                                [ui_icon("chart"), "Check Correlation"],
                                 id='alpha-corr-btn', n_clicks=0,
                                 style={'background': 'rgba(224,162,60,0.15)', 'color': THEME['accent'],
                                        'border': f"1px solid {THEME['accent']}", 'borderRadius': '4px',
@@ -403,7 +405,7 @@ def build_candidates_layout() -> html.Div:
                                        'cursor': 'pointer'},
                             ),
                             html.Button(
-                                "➕ Add Selected Candidates to Pool",
+                                [ui_icon("plus"), "Add Selected Candidates to Pool"],
                                 id='alpha-corr-add-pool-btn', n_clicks=0,
                                 style={'background': 'rgba(52,211,153,0.15)', 'color': THEME['success'],
                                        'border': f"1px solid {THEME['success']}", 'borderRadius': '4px',
@@ -416,7 +418,7 @@ def build_candidates_layout() -> html.Div:
                     ], style={'padding': '10px 14px', 'background': 'rgba(255,255,255,0.02)',
                               'borderBottom': '1px solid var(--border-strong)'}),
 
-                    dcc.Loading(
+                    ui_loading(
                         id='loading-corr', type='circle',
                         color=THEME['accent'],
                         style={'minHeight': '60px'},
@@ -424,7 +426,7 @@ def build_candidates_layout() -> html.Div:
                     ),
                 ], style={'flex': '1', 'minWidth': '0', 'display': 'flex', 'flexDirection': 'column'}),
             ], style={'display': 'flex', 'alignItems': 'flex-start'}),
-        ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'overflow': 'hidden'}),
+        ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden'}),
 
         dcc.Store(id='alpha-corr-pairs-store', data=[]),
         dcc.Store(id='alpha-corr-matrix-store', storage_type='memory', data={}),
@@ -513,7 +515,7 @@ def build_portfolio_layout() -> html.Div:
                                'cursor': 'pointer', 'alignSelf': 'flex-end'},
                     ),
                     html.Button(
-                        "↻ Refresh Saved Positions", id='alpha-refresh-positions-btn', n_clicks=0,
+                        [ui_icon("refresh"), "Refresh Saved Positions"], id='alpha-refresh-positions-btn', n_clicks=0,
                         title="Reload saved positions from alpha_book_positions.parquet "
                               "(use after the portfolio file was updated elsewhere).",
                         style={'padding': '7px 14px', 'background': 'transparent', 'color': THEME['accent'],
@@ -533,7 +535,7 @@ def build_portfolio_layout() -> html.Div:
 
                 html.Div([
                     html.Button(
-                        "↻ Recalculate Correlation", id='alpha-curated-recalc-btn', n_clicks=0,
+                        [ui_icon("refresh"), "Recalculate Correlation"], id='alpha-curated-recalc-btn', n_clicks=0,
                         style={'padding': '7px 16px', 'background': THEME['accent'], 'color': 'var(--navy-950)',
                                'border': 'none', 'borderRadius': '4px', 'fontSize': '11px', 'fontWeight': '700',
                                'cursor': 'pointer'},
@@ -541,7 +543,7 @@ def build_portfolio_layout() -> html.Div:
                     html.Span(id='alpha-curated-recalc-status', style={'color': THEME['text_sub'], 'fontSize': '10px', 'marginLeft': '14px'}),
                 ], style={'display': 'flex', 'alignItems': 'center'}),
             ], id='alpha-curated-panel', style={'padding': '14px 16px', 'display': 'flex', 'flexDirection': 'column', 'gap': '14px'}),
-        ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'overflow': 'hidden'}),
+        ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden'}),
 
         # ── Card 2: Portfolio Allocation Results ─────────────────────────────
         html.Div([
@@ -615,8 +617,7 @@ def build_portfolio_layout() -> html.Div:
                         html.Span("%", style={'color': THEME['text_sub'], 'fontSize': '10px'}),
                     ], style={'display': 'flex', 'alignItems': 'center', 'gap': '6px'}),
                 ]),
-                html.Div(id='alpha-financing-summary', style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '16px',
-                                                              'alignItems': 'flex-end'}),
+                html.Div(id='alpha-financing-summary', style={'flex': '1 1 100%'}),   # KPI tile row after a run
             ], style={'padding': '14px 16px', 'display': 'flex', 'flexWrap': 'wrap', 'gap': '24px',
                       'alignItems': 'flex-end', 'borderBottom': '1px solid var(--border-strong)'}),
 
@@ -636,7 +637,7 @@ def build_portfolio_layout() -> html.Div:
                        'color': THEME['text_sub'], 'fontSize': '11px'},
             ),
 
-            dcc.Loading(
+            ui_loading(
                 id='loading-portfolio', type='circle',
                 color=THEME['accent'],
                 style={'minHeight': '80px'},
@@ -645,7 +646,7 @@ def build_portfolio_layout() -> html.Div:
                     html.Div(id='alpha-risk-chart-container'),
                     ]),
             ),
-        ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'overflow': 'hidden'}),
+        ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden'}),
 
     ], style={'padding': '10px', 'display': 'flex', 'flexDirection': 'column', 'gap': '10px'})
 
@@ -665,12 +666,12 @@ def build_basket_layout() -> html.Div:
                 html.P("No trades in basket. Optimize portfolio in the Portfolio tab and add to basket.",
                        style={'color': THEME['text_sub'], 'padding': '20px'})
             ]),
-        ], style={'backgroundColor': THEME['bg_card'], 'padding': '15px', 'borderRadius': '5px', 'marginBottom': '15px'}),
+        ], style={'backgroundColor': THEME['bg_card'], 'padding': '15px', 'borderRadius': '4px', 'marginBottom': '15px'}),
 
         html.Div([
-            html.Button("📋 Export to Clipboard", id='alpha-export-btn', n_clicks=0,
+            html.Button([ui_icon("clipboard"), "Export to Clipboard"], id='alpha-export-btn', n_clicks=0,
                         style={'backgroundColor': THEME['accent'], 'color': 'white', 'padding': '10px 20px', 'border': 'none', 'borderRadius': '4px', 'cursor': 'pointer', 'marginRight': '10px'}),
-            html.Button("🗑️ Clear Basket", id='alpha-clear-basket-btn', n_clicks=0,
+            html.Button([ui_icon("trash"), "Clear Basket"], id='alpha-clear-basket-btn', n_clicks=0,
                         style={'backgroundColor': THEME['danger'], 'color': 'white', 'padding': '10px 20px', 'border': 'none', 'borderRadius': '4px', 'cursor': 'pointer'}),
         ], style={'marginBottom': '15px'}),
 
@@ -729,16 +730,15 @@ def build_individual_backtest_panel(saved_selection: dict | None = None) -> html
     saved_selection = saved_selection or {}
     _card = {
         'background': 'var(--surface-panel)', 'border': '1px solid var(--border-strong)',
-        'borderRadius': '6px', 'padding': '14px 16px',
+        'borderRadius': '4px', 'padding': '14px 16px',
     }
-    _hdr = {'margin': '0 0 12px', 'fontSize': '14px', 'fontWeight': '600',
-            'color': 'var(--text-primary)'}
+    _hdr = {'margin': '0 0 12px', 'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}
     _lbl = {'fontSize': '10px', 'fontWeight': '600', 'letterSpacing': '0.05em',
             'textTransform': 'uppercase', 'color': 'var(--text-muted)',
             'display': 'block', 'marginBottom': '5px'}
     _inp = {
         'width': '100%', 'background': 'var(--surface-input)',
-        'border': '1px solid var(--border-default)', 'borderRadius': '6px',
+        'border': '1px solid var(--border-default)', 'borderRadius': '4px',
         'padding': '7px 10px', 'color': 'var(--text-primary)', 'fontSize': '13px',
         'boxSizing': 'border-box',
     }
@@ -751,7 +751,7 @@ def build_individual_backtest_panel(saved_selection: dict | None = None) -> html
     }
     _subsection = {
         'background': 'var(--surface-raised)', 'border': '1px solid var(--border-default)',
-        'borderRadius': '6px', 'padding': '10px 12px',
+        'borderRadius': '4px', 'padding': '10px 12px',
         'alignSelf': 'flex-start', 'display': 'inline-block',
     }
 
@@ -783,7 +783,7 @@ def build_individual_backtest_panel(saved_selection: dict | None = None) -> html
 
                 # --- Automatic Monthly Regime (compact, single column) ---
                 html.Div([
-                    html.H2("Automatic Monthly Regime", style={**_hdr, 'fontSize': '13px'}),
+                    html.H2("Automatic Monthly Regime", style=_hdr),
                     html.Div(id='bt-regime-badge', style={'marginBottom': '4px'}),
                     html.Div(id='bt-saved-state-badge', style={'minHeight': '16px', 'marginBottom': '10px'}),
 
@@ -850,11 +850,11 @@ def build_individual_backtest_panel(saved_selection: dict | None = None) -> html
                 # --- Run / Save buttons ---
                 html.Div([
                     an_button(
-                        "▶ Run Individual Backtest", id='bt-run-individual-btn', n_clicks=0,
+                        [ui_icon("play"), "Run Individual Backtest"], id='bt-run-individual-btn', n_clicks=0,
                         variant="success", style_overrides={'padding': '10px 14px', 'fontSize': '12px', 'width': '100%'},
                     ),
                     an_button(
-                        "💾 Save Parameters", id='bt-save-params-btn', n_clicks=0,
+                        [ui_icon("save"), "Save Parameters"], id='bt-save-params-btn', n_clicks=0,
                         variant="secondary", style_overrides={'padding': '10px 14px', 'fontSize': '12px', 'width': '100%'},
                     ),
                     html.Span(id='bt-save-params-status', style={'color': 'var(--text-muted)', 'fontSize': '11px', 'display': 'block'}),
@@ -864,7 +864,7 @@ def build_individual_backtest_panel(saved_selection: dict | None = None) -> html
 
             # ============================= RIGHT: charts + trade history =============================
             html.Div([
-                dcc.Loading(id='loading-bt-individual', type='circle', color=THEME['accent'], style={'minHeight': '60px'}, children=html.Div([
+                ui_loading(id='loading-bt-individual', type='circle', color=THEME['accent'], style={'minHeight': '60px'}, children=html.Div([
                     html.Span(id='bt-individual-status', style={'color': 'var(--text-muted)', 'fontSize': '12px', 'marginBottom': '8px', 'display': 'block'}),
                     html.Div(id='bt-individual-results'),
                 ])),
@@ -878,16 +878,15 @@ def build_portfolio_backtest_panel(saved_selection: dict | None = None) -> html.
     saved_selection = saved_selection or {}
     _card = {
         'background': 'var(--surface-panel)', 'border': '1px solid var(--border-strong)',
-        'borderRadius': '6px', 'padding': '14px 16px',
+        'borderRadius': '4px', 'padding': '14px 16px',
     }
-    _hdr = {'margin': '0 0 10px', 'fontSize': '14px', 'fontWeight': '600',
-            'color': 'var(--text-primary)'}
+    _hdr = {'margin': '0 0 10px', 'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}
     _lbl = {'fontSize': '10px', 'fontWeight': '600', 'letterSpacing': '0.05em',
             'textTransform': 'uppercase', 'color': 'var(--text-muted)',
             'display': 'block', 'marginBottom': '6px'}
     _inp = {
         'width': '100%', 'background': 'var(--surface-input)',
-        'border': '1px solid var(--border-default)', 'borderRadius': '6px',
+        'border': '1px solid var(--border-default)', 'borderRadius': '4px',
         'padding': '8px 10px', 'color': 'var(--text-primary)', 'fontSize': '13px',
         'boxSizing': 'border-box',
     }
@@ -918,7 +917,7 @@ def build_portfolio_backtest_panel(saved_selection: dict | None = None) -> html.
                             style={'color': 'var(--text-muted)', 'fontSize': '11px', 'marginTop': '6px', 'marginBottom': '0'},
                         ),
                     ], style={'marginBottom': '10px'}),
-                    dcc.Loading(id='loading-bt-portfolio-source', type='circle', color=THEME['accent'],
+                    ui_loading(id='loading-bt-portfolio-source', type='circle', color=THEME['accent'],
                                 style={'minHeight': '20px'}, children=
                         html.Div(id='bt-portfolio-data-preview', children=[
                             html.P("No portfolio data loaded. Please go to the 'Portfolio' tab and run 'Calculate Score & Allocation' first.",
@@ -1016,15 +1015,15 @@ def build_portfolio_backtest_panel(saved_selection: dict | None = None) -> html.
                 # --- Actions ---
                 html.Div([
                     an_button(
-                        "▶ Run Portfolio Backtest", id='bt-run-portfolio-btn', n_clicks=0,
+                        [ui_icon("play"), "Run Portfolio Backtest"], id='bt-run-portfolio-btn', n_clicks=0,
                         variant="success", style_overrides={'padding': '10px 14px', 'fontSize': '12px', 'width': '100%'},
                     ),
                     an_button(
-                        "💾 Save Result", id='bt-save-portfolio-result-btn', n_clicks=0,
+                        [ui_icon("save"), "Save Result"], id='bt-save-portfolio-result-btn', n_clicks=0,
                         variant="secondary", style_overrides={'padding': '10px 14px', 'fontSize': '12px', 'width': '100%', 'marginTop': '8px'},
                     ),
                     an_button(
-                        "⬇️ Download Data", id='bt-download-portfolio-data-btn', n_clicks=0,
+                        [ui_icon("download"), "Download Data"], id='bt-download-portfolio-data-btn', n_clicks=0,
                         variant="secondary", style_overrides={'padding': '10px 14px', 'fontSize': '12px', 'width': '100%', 'marginTop': '8px'},
                     ),
                     dcc.Download(id='bt-portfolio-data-download'),
@@ -1035,7 +1034,7 @@ def build_portfolio_backtest_panel(saved_selection: dict | None = None) -> html.
 
             # ============================= RIGHT: charts + results =============================
             html.Div([
-                dcc.Loading(id='loading-bt-portfolio', type='circle', color=THEME['accent'], style={'minHeight': '60px'}, children=html.Div([
+                ui_loading(id='loading-bt-portfolio', type='circle', color=THEME['accent'], style={'minHeight': '60px'}, children=html.Div([
                     html.Span(id='bt-portfolio-status', style={'color': 'var(--text-muted)', 'fontSize': '12px', 'marginBottom': '8px', 'display': 'block'}),
                     html.Div(id='bt-portfolio-results'),
                 ])),

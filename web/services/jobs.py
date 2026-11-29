@@ -288,7 +288,7 @@ def check_conflict(new_argv: list[str]) -> str | None:
         existing_type = _cmd_type(job.get("cmd", []))
         if existing_type in conflicts_with or existing_type == new_type:
             return (
-                f"⛔ Cannot start '{new_type}': job {job['job_id']} "
+                f"Cannot start '{new_type}': job {job['job_id']} "
                 f"({existing_type}) is already RUNNING and shares data artifacts. "
                 f"Wait for it to finish first."
             )

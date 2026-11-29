@@ -28,6 +28,7 @@ from dash.exceptions import PreventUpdate
 from ..data import THEME, display_key
 from ..sector_pca_screen import screen_sector_pca_pairs, SPREAD_TYPE
 from .helpers import _merge_curated_entries, _normalize_curated_entry
+from web.tabs.ui.components import status as ui_status
 
 
 def _pair_id(cheap_ticker: str, rich_ticker: str) -> str:
@@ -67,7 +68,7 @@ def _pair_card(cand) -> html.Div:
     border_color = THEME['success'] if passes else THEME['warning']
 
     header = html.Div([
-        html.Span('✓ Passes' if passes else '⚠ Flagged', style={
+        html.Span(ui_status("ok", 'Passes') if passes else ui_status("warn", 'Flagged'), style={
             'color': border_color, 'fontSize': '10px', 'fontWeight': '700',
         }),
         html.Span(

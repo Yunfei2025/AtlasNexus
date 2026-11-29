@@ -26,6 +26,7 @@ from ._train_predict import (
     collect_selected_factors, build_current_config, run_predict, run_train,
     build_snapshot_records, build_status_message,
 )
+from web.tabs.ui.components import status as ui_status
 
 # In-process cache for the "Run Backtest" / "Save" split: holds the results
 # and models_by_month from the most recent unsaved run of
@@ -107,7 +108,7 @@ def register_backtest_rfbt_callbacks(app):
                 return (
                     html.Div("No results — check that factor-rates.pkl exists and factors have data.",
                              style={'color': THEME['warning'], 'padding': '20px'}),
-                    "⚠️ No factors produced results",
+                    ui_status("warn", "No factors produced results"),
                     True,  # keep Save disabled — nothing to save
                 )
 
@@ -118,7 +119,7 @@ def register_backtest_rfbt_callbacks(app):
                          len(factor_stats)) if factor_stats else 0.0
             # This run is a preview only — nothing has been written to disk yet.
             # Click Save to persist it to factor-backtest.pkl + the monthly .joblib.
-            cache_note = "⚡ loaded from cache" if from_cache else "👁 Preview only (not saved)"
+            cache_note = "loaded from cache" if from_cache else "Preview only (not saved)"
             status_msg = (f"{cache_note} — {len(results)} factor(s) run · "
                           f"Mean ICIR: {mean_icir:.2f} · click Save to persist")
 
@@ -131,7 +132,7 @@ def register_backtest_rfbt_callbacks(app):
             return (
                 html.Div(f"Error: {e}",
                          style={'color': THEME['danger'], 'padding': '20px'}),
-                f"❌ {e}",
+                ui_status("error", f"{e}"),
                 True,  # keep Save disabled
             )
 
@@ -151,7 +152,7 @@ def register_backtest_rfbt_callbacks(app):
             raise dash.exceptions.PreventUpdate
 
         if not _LAST_RFBT_RUN:
-            return "⚠️ Nothing to save — click Run Backtest first", True
+            return ui_status("warn", "Nothing to save — click Run Backtest first"), True
 
         try:
             save_note = save_rfbt_result(
@@ -161,11 +162,11 @@ def register_backtest_rfbt_callbacks(app):
             )
             # Keep the cache so repeated Save clicks (or a page refresh of this
             # tab) don't silently no-op — only a fresh Run Backtest clears it.
-            return f"✅ {save_note}", False
+            return ui_status("ok", f"{save_note}"), False
         except Exception as e:
             import traceback
             traceback.print_exc()
-            return f"❌ Save failed: {e}", False
+            return ui_status("error", f"Save failed: {e}"), False
 
     # ================================================================
     # Factor tab: Train Model (Latest Signal) callback
@@ -200,7 +201,7 @@ def register_backtest_rfbt_callbacks(app):
             return (
                 html.Div("No factors selected. Please select factors in the Factor Selection Pool.",
                          style={'color': THEME['warning'], 'padding': '12px'}),
-                "⚠️ No factors selected",
+                ui_status("warn", "No factors selected"),
                 dash.no_update,
             )
 
@@ -231,7 +232,7 @@ def register_backtest_rfbt_callbacks(app):
                                 f"this month's key — refresh the data first.",
                             ),
                         ], style={'color': THEME['warning'], 'padding': '20px'}),
-                        f"⚠️ No model for {expected_key[:6]} — click Train Model",
+                        ui_status("warn", f"No model for {expected_key[:6]} — click Train Model"),
                         dash.no_update,
                     )
                 except SavedModelParamsMismatch:
@@ -240,14 +241,14 @@ def register_backtest_rfbt_callbacks(app):
                             "Saved model parameters do not match the current settings. Click Train Model to refresh the snapshot.",
                             style={'color': THEME['warning'], 'padding': '20px'}
                         ),
-                        "⚠️ Saved model does not match current parameters",
+                        ui_status("warn", "Saved model does not match current parameters"),
                         dash.no_update,
                     )
                 except FactorsNotInSavedModel as exc:
                     missing_list = ', '.join(exc.missing_factors)
                     return (
                         html.Div([
-                            html.Div("⚠️  Selected factors not found in the saved model:",
+                            html.Div(ui_status("warn", "Selected factors not found in the saved model:"),
                                      style={'fontWeight': 'bold', 'marginBottom': '6px',
                                             'fontSize': '14px'}),
                             html.Div(missing_list,
@@ -263,11 +264,11 @@ def register_backtest_rfbt_callbacks(app):
                             'color': THEME['warning'],
                             'backgroundColor': 'rgba(240, 120, 40, 0.12)',
                             'border': '1px solid rgba(240, 120, 40, 0.5)',
-                            'borderRadius': '6px',
+                            'borderRadius': '4px',
                             'padding': '16px',
                             'margin': '12px 0',
                         }),
-                        f"⚠️ {len(exc.missing_factors)} factor(s) not in saved model — retrain required",
+                        ui_status("warn", f"{len(exc.missing_factors)} factor(s) not in saved model — retrain required"),
                         dash.no_update,
                     )
             else:
@@ -281,7 +282,7 @@ def register_backtest_rfbt_callbacks(app):
                         "No results — check that factor-rates.pkl exists and selected factors have sufficient history.",
                         style={'color': THEME['warning'], 'padding': '20px'}
                     ),
-                    "⚠️ No factors produced results",
+                    ui_status("warn", "No factors produced results"),
                     dash.no_update,
                 )
 
@@ -325,7 +326,7 @@ def register_backtest_rfbt_callbacks(app):
                            'fontStyle': 'italic', 'padding': '8px 12px',
                            'background': 'var(--surface-input)',
                            'border': '1px solid var(--accent-purple, #7c70d6)',
-                           'borderRadius': '6px', 'marginBottom': '12px'},
+                           'borderRadius': '4px', 'marginBottom': '12px'},
                 ),
                 html.Div([
                     html.Span(f"Mean ICIR: {mean_icir:.2f}", style={
@@ -348,6 +349,6 @@ def register_backtest_rfbt_callbacks(app):
             return (
                 html.Div(f"Error: {e}",
                          style={'color': THEME['danger'], 'padding': '20px'}),
-                f"❌ {e}",
+                ui_status("error", f"{e}"),
                 dash.no_update,
             )

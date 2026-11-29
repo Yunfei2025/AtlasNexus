@@ -40,16 +40,17 @@ ospread = SpreadConfig.build_ospreado()
 
 def _zscore_color(z: float) -> str:
     """Map z-score to a 5-step red->neutral->green scale for better signaling."""
+    # Same 5 steps as before, drawn from the shared POS/NEG colors.
     if z >= 2.0:
-        return '#27ae60'   # strong buy   — emerald
+        return '#41b078'                 # strong buy   — POS
     elif z >= 1.0:
-        return '#82e0aa'   # mild buy     — light green
+        return 'rgba(65,176,120,0.45)'   # mild buy     — POS, faded
     elif z <= -2.0:
-        return '#c0392b'   # strong sell  — crimson
+        return '#d56b6b'                 # strong sell  — NEG
     elif z <= -1.0:
-        return '#f1948a'   # mild sell    — light red
+        return 'rgba(213,107,107,0.45)'  # mild sell    — NEG, faded
     else:
-        return '#4a5568'   # neutral      — slate gray
+        return '#3a4d6e'                 # neutral      — slate
 
 
 def _suppress_curve_yield_jumps(

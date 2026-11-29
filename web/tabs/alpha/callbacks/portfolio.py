@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from dash import dcc, html, dash_table, no_update
+from dash.dash_table.Format import Format, Scheme
 from dash.dependencies import Input, Output, State
 from dash.exceptions import PreventUpdate
 import plotly.graph_objects as go
@@ -28,6 +29,8 @@ from ..data.duration import _tenor_to_duration, get_breakeven_3m_bp, get_carry_r
 from ..data.legs import dv01_neutral_lots
 from ..scoring import _compute_risk_parity_weights
 from .core_positions import mr_stop_target_bp
+from web.tabs.ui.styles import POS, NEG
+from web.tabs.ui.components import kpi_row, status as ui_status
 
 
 _SUMMARY_ALPHA_PARQUET = str(_DIR_INPUT / 'summary_alpha_portfolio.parquet')
@@ -304,19 +307,19 @@ def register_portfolio_callbacks(app) -> None:
                 )
 
         if len(all_spreads) < 2:
-            return no_update, "⚠ Need ≥ 2 instruments with time-series data."
+            return no_update, ui_status("warn", "Need ≥ 2 instruments with time-series data.")
 
         df_spreads = pd.DataFrame(all_spreads).tail(lookback)
         df_changes = df_spreads.diff().dropna()
 
         if len(df_changes) < 20:
-            return no_update, "⚠ Insufficient history (< 20 days)."
+            return no_update, ui_status("warn", "Insufficient history (< 20 days).")
 
         duration_s = pd.Series(duration_by_key).reindex(df_changes.columns).fillna(1.0)
         price_changes = df_changes.mul(duration_s, axis='columns')
         corr_matrix = price_changes.corr()
         ts_now = pd.Timestamp.now().strftime('%H:%M:%S')
-        status = f"✓ Duration-adjusted matrix recalculated at {ts_now} ({len(all_spreads)} instruments, {len(df_changes)} days)"
+        status = ui_status("ok", f"Duration-adjusted matrix recalculated at {ts_now} ({len(all_spreads)} instruments, {len(df_changes)} days)")
         return corr_matrix.to_dict(), status
 
     # -------------------------------------------------------------------------
@@ -960,27 +963,27 @@ def register_portfolio_callbacks(app) -> None:
                 max(0.0, 1.0 - _achieved_dv01_k / _dv01_budget_k) if _dv01_budget_k > 1e-6 else 0.0
             )
 
-            _metric_label = {'color': THEME['text_sub'], 'fontSize': '9px', 'fontWeight': '600',
-                             'textTransform': 'uppercase', 'display': 'block', 'marginBottom': '3px'}
-            _metric_value = {'color': THEME['text_main'], 'fontSize': '12px', 'fontWeight': '700'}
-            financing_summary = [
-                html.Div([html.Span('Existing Positions', style=_metric_label), html.Span(f'{_held_count} held (resized with this run)', style=_metric_value)]),
-                html.Div([html.Span('Total Capital', style=_metric_label), html.Span(f'{total_capital_mm:,.1f} MM', style={**_metric_value, 'color': THEME['accent']} )]),
-                html.Div([html.Span('Total DV01 Budget', style=_metric_label), html.Span(f'{total_dv01_budget:,.3f} MM CNY/bp', style={**_metric_value, 'color': THEME['accent']} )]),
-                html.Div([html.Span('Gross Leg Notional', style=_metric_label), html.Span(f'{_gross_notional_mm:,.1f} MM', style=_metric_value)]),
-                html.Div([html.Span('Capital at Full Notional (Netted)', style=_metric_label), html.Span(f'{_capital_without_repo_mm:,.1f} MM', style=_metric_value)]),
-                html.Div([html.Span('TRS Margin Used (Netted)', style=_metric_label), html.Span(f'{_capital_with_repo_mm:,.1f} MM', style=_metric_value)]),
-                html.Div([html.Span('Gross Leverage', style=_metric_label), html.Span(f'{_gross_leverage:.1f}x', style={**_metric_value, 'color': THEME['accent']} )]),
-            ]
-            if _dv01_shortfall_pct > 0.01:
-                financing_summary.append(html.Div([
-                    html.Span('⚠ DV01 Shortfall', style=_metric_label),
-                    html.Span(
-                        f'{_achieved_dv01_k / 1000.0:,.3f} MM/bp of {total_dv01_budget:,.3f} MM/bp target '
-                        f'({_dv01_shortfall_pct:.0%} short — capital-constrained, not a sizing error)',
-                        style={**_metric_value, 'color': THEME['warning']},
-                    ),
-                ], style={'flexBasis': '100%'}))
+            # Post-run summary as a KPI tile row (same numbers as before). A DV01
+            # shortfall shows on the DV01 tile as a WARN badge with the reason.
+            _short = _dv01_shortfall_pct > 0.01
+            _short_badge = html.Span(f"{_dv01_shortfall_pct:.0%} short", style={
+                'fontFamily': 'var(--font-mono)', 'fontSize': '10px', 'fontWeight': '600',
+                'letterSpacing': '0.06em', 'textTransform': 'uppercase', 'color': THEME['warning'],
+                'border': f"1px solid {THEME['warning']}", 'borderRadius': '2px', 'padding': '0 5px',
+                'marginLeft': '8px', 'verticalAlign': '3px'}) if _short else None
+            financing_summary = [kpi_row([
+                {'label': 'Existing Positions', 'value': f'{_held_count} held', 'sub': 'resized with this run'},
+                {'label': 'Total Capital', 'value': f'{total_capital_mm:,.1f}', 'sub': 'MM'},
+                {'label': 'DV01 Budget' if not _short else 'DV01 Achieved / Budget',
+                 'value': (f'{_achieved_dv01_k / 1000.0:,.3f}' if _short else f'{total_dv01_budget:,.3f}'),
+                 'color': THEME['warning'] if _short else None, 'badge': _short_badge,
+                 'sub': (f'of {total_dv01_budget:,.3f} MM/bp target — capital-constrained, not a sizing error'
+                         if _short else 'MM CNY/bp')},
+                {'label': 'Gross Leg Notional', 'value': f'{_gross_notional_mm:,.1f}', 'sub': 'MM'},
+                {'label': 'Capital at Full Notional', 'value': f'{_capital_without_repo_mm:,.1f}', 'sub': 'MM, netted'},
+                {'label': 'TRS Margin Used', 'value': f'{_capital_with_repo_mm:,.1f}', 'sub': 'MM, netted'},
+                {'label': 'Gross Leverage', 'value': f'{_gross_leverage:.1f}x'},
+            ])]
 
             # Breakeven (3m): only the Candidates scan computes it, so every row built from
             # the pool / saved book arrived without one and the b/e column was empty. Fill
@@ -1072,6 +1075,8 @@ def register_portfolio_callbacks(app) -> None:
                 # 0-1 fraction that would collapse to 0.0/0.1 at 1 decimal.
                 if col == 'weight':
                     df_display[col] = df_display[col].round(4)
+                elif col == 'Zscore':
+                    df_display[col] = df_display[col].round(2)
                 elif col in ('ratio_v2_v1', 'ratio_v3_v1'):
                     # hedge ratios drive leg volumes: 1.459 / 0.245, not "1.5" / "0.2"
                     df_display[col] = df_display[col].round(3)
@@ -1149,7 +1154,7 @@ def register_portfolio_callbacks(app) -> None:
 
             # Colors mirror guide/AlphaPortfolio.jsx STEP3_ROWS table:
             # translucent pill badges for regime/direction, sign-colored data cells.
-            _GREEN, _RED = '#34d399', '#f87171'
+            _GREEN, _RED = POS, NEG
             conditional_style = [
                 {'if': {'filter_query': '{style} = "momentum"', 'column_id': 'style'},
                  'backgroundColor': 'rgba(224,162,60,0.15)', 'color': THEME['accent'], 'fontWeight': '600'},
@@ -1157,9 +1162,9 @@ def register_portfolio_callbacks(app) -> None:
                  'backgroundColor': 'rgba(34,211,238,0.12)', 'color': THEME['cyan'], 'fontWeight': '600'},
 
                 {'if': {'filter_query': '{direction} = "BUY"', 'column_id': 'direction'},
-                 'backgroundColor': 'rgba(52,211,153,0.18)', 'color': _GREEN, 'fontWeight': '700'},
+                 'backgroundColor': 'rgba(65,176,120,0.18)', 'color': _GREEN, 'fontWeight': '700'},
                 {'if': {'filter_query': '{direction} = "SELL"', 'column_id': 'direction'},
-                 'backgroundColor': 'rgba(239,68,68,0.18)', 'color': _RED, 'fontWeight': '700'},
+                 'backgroundColor': 'rgba(213,107,107,0.18)', 'color': _RED, 'fontWeight': '700'},
 
                 {'if': {'filter_query': '{Zscore} > 0', 'column_id': 'Zscore'}, 'color': _GREEN, 'fontWeight': '600'},
                 {'if': {'filter_query': '{Zscore} < 0', 'column_id': 'Zscore'}, 'color': _RED, 'fontWeight': '600'},
@@ -1169,7 +1174,7 @@ def register_portfolio_callbacks(app) -> None:
 
                 {'if': {'column_id': 'stop_loss'}, 'color': _RED},
                 {'if': {'column_id': 'profit_target'}, 'color': _GREEN},
-                {'if': {'column_id': 'score'}, 'color': THEME['accent'], 'fontWeight': '600'},
+                {'if': {'column_id': 'score'}, 'fontWeight': '600'},
             ]
 
             total_row_idx = len(df_display) - 2      # TOTAL, then the NETTED margin row
@@ -1217,9 +1222,18 @@ def register_portfolio_callbacks(app) -> None:
                     'maxWidth': f'{_px}px',
                 })
 
+            def _scored_col(col_id, name):
+                # Display formats only; records (and the download) keep raw values.
+                col = {'name': name, 'id': col_id}
+                if col_id == 'weight':      # 0.1820 -> 18.2%
+                    col.update(type='numeric', format=Format(precision=1, scheme=Scheme.percentage))
+                elif col_id == 'Zscore':    # always 2 dp
+                    col.update(type='numeric', format=Format(precision=2, scheme=Scheme.fixed))
+                return col
+
             table = dash_table.DataTable(
                 id='alpha-scored-table',
-                columns=[{'name': _port_col_labels.get(c, c), 'id': c} for c in df_display.columns],
+                columns=[_scored_col(c, _port_col_labels.get(c, c)) for c in df_display.columns],
                 data=df_display.to_dict('records'),
                 style_table={'backgroundColor': 'transparent', 'minWidth': 'max-content'},
                 style_header={'backgroundColor': 'var(--surface-panel)', 'color': THEME['text_sub'],
@@ -1269,7 +1283,7 @@ def register_portfolio_callbacks(app) -> None:
                     title={'text': 'Portfolio Allocation: Weights vs Risk Contributions', 'font': {'size': 14, 'color': THEME['text_main']}},
                     xaxis={'title': 'Trade ID', 'tickangle': -45, 'color': THEME['text_main']},
                     yaxis={'title': 'Percentage (%)', 'color': THEME['text_main']},
-                    barmode='group', template='plotly_dark',
+                    barmode='group', template=THEME['chart_template'],
                     paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
                     height=400, margin={'l': 60, 'r': 20, 't': 50, 'b': 100},
                     legend={'orientation': 'h', 'y': 1.1, 'x': 0.5, 'xanchor': 'center'},
@@ -1312,7 +1326,7 @@ def register_portfolio_callbacks(app) -> None:
             return no_update
         try:
             if not optimized_results:
-                return html.Div("⚠ Run analysis first — no results to add.",
+                return html.Div(ui_status("warn", "Run analysis first — no results to add."),
                                  style={'color': THEME['warning'], 'fontWeight': '600'})
 
             df_scored = pd.DataFrame(optimized_results)
@@ -1335,12 +1349,12 @@ def register_portfolio_callbacks(app) -> None:
             _id_cols = [c for c in ('spread_type', 'ID') if c in _snap.columns] or ['ID']
             merged = _upsert_snapshot(_snap, _SUMMARY_ALPHA_PARQUET, _id_cols)
             print(f"Alpha snapshot merged: {_SUMMARY_ALPHA_PARQUET} ({len(merged)} rows after upsert)")
-            return html.Div(f"✓ Added to Portfolio Summary ({len(_snap)} rows)",
+            return html.Div(ui_status("ok", f"Added to Portfolio Summary ({len(_snap)} rows)"),
                              style={'color': THEME['success'], 'fontWeight': '700'})
         except Exception as e:
             import traceback
             traceback.print_exc()
-            return html.Div(f"✗ Error adding to portfolio: {e}", style={'color': THEME['warning'], 'fontWeight': '600'})
+            return html.Div(ui_status("error", f"Error adding to portfolio: {e}"), style={'color': THEME['warning'], 'fontWeight': '600'})
 
     @app.callback(
         Output('alpha-portfolio-download', 'data'),

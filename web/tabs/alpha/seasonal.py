@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from .data import THEME
+from web.tabs.ui.styles import GRID, ZERO_LINE
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -407,14 +408,14 @@ def build_seasonal_overlay_figure(
             title="Day of year",
             tickvals=_MONTH_START_DOY,
             ticktext=_MONTH_ABBR,
-            gridcolor="#1a3a6a",
-            zerolinecolor="#1a3a6a",
+            gridcolor=GRID,
+            zerolinecolor=ZERO_LINE,
             range=[1, 366],
         ),
         yaxis=dict(
             title="Δ spread (re-based to Jan-1)",
-            gridcolor="#1a3a6a",
-            zerolinecolor="#2a5a9a",
+            gridcolor=GRID,
+            zerolinecolor=ZERO_LINE,
         ),
         legend=dict(
             orientation="h",
@@ -662,13 +663,13 @@ def build_episode_overlay_figure(
         title=dict(text=title, font=dict(size=12, color=THEME["text_sub"])) if title else None,
         xaxis=dict(
             title="Days since issuance/roll",
-            gridcolor="#1a3a6a",
-            zerolinecolor="#1a3a6a",
+            gridcolor=GRID,
+            zerolinecolor=ZERO_LINE,
         ),
         yaxis=dict(
             title="Δ spread, bp (re-based to day 0)",
-            gridcolor="#1a3a6a",
-            zerolinecolor="#2a5a9a",
+            gridcolor=GRID,
+            zerolinecolor=ZERO_LINE,
         ),
         legend=dict(
             orientation="h",
@@ -1068,9 +1069,9 @@ def build_roll_cycle_figure(
         xaxis=dict(
             title="Days to front-contract maturity",
             autorange="reversed",
-            gridcolor="#1a3a6a", zerolinecolor="#2a5a9a",
+            gridcolor=GRID, zerolinecolor=ZERO_LINE,
         ),
-        yaxis=dict(title=y_title, gridcolor="#1a3a6a", zerolinecolor="#2a5a9a"),
+        yaxis=dict(title=y_title, gridcolor=GRID, zerolinecolor=ZERO_LINE),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1, font=dict(size=10)),
         margin=dict(l=50, r=70, t=40, b=40),
         hovermode="x unified",

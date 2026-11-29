@@ -17,17 +17,29 @@ from dash import dcc, html
 from dash.dependencies import Input, Output
 
 # ── Shared theme (aligned with the rest of Beta Book) ─────────────────────────
-THEME = {
-    "bg_main":       "#0a1428",
-    "bg_card":       "#122a4c",
-    "bg_input":      "#17345c",
-    "text_main":     "#ffffff",
-    "text_sub":      "#aab0c0",
-    "accent":        "#3498db",
-    "accent_light":  "#5dade2",
-    "table_header":  "#061E44",
-    "chart_template": "plotly_dark",
-}
+from web.tabs.ui.styles import book_theme, restyle_figure
+
+THEME = book_theme("market")
+
+
+def _place_group_labels(fig: dict) -> None:
+    """Put "FUNDING RATES" / "CURVE FACTORS" at the top-left of rows 2 and 3.
+
+    Figures pickled before 2026-11-29 placed them at y=0.685/0.355, inside the
+    row above. Row tops are read from the y-axis domains, so this also holds
+    if plotTrend's row heights change.
+    """
+    layout = fig.get("layout", {})
+    tops = sorted({round(ax["domain"][1], 6) for k, ax in layout.items()
+                   if k.startswith("yaxis") and isinstance(ax, dict) and ax.get("domain")},
+                  reverse=True)
+    if len(tops) < 3:
+        return
+    targets = {"FUNDING RATES": tops[1], "CURVE FACTORS": tops[2]}
+    for ann in layout.get("annotations") or []:
+        if isinstance(ann, dict) and ann.get("text") in targets:
+            ann["y"] = targets[ann["text"]]
+            ann["yanchor"] = "bottom"
 
 # Marker key — mirrors the hero chart's trace colors/symbols (see
 # curves/utils/plot.py TREND_THEME) so the legend lives outside the plot.
@@ -144,7 +156,7 @@ def _marker_key() -> html.Div:
             "padding": "6px 12px",
             "background": "var(--surface-panel)",
             "border": "1px solid var(--border-strong)",
-            "borderRadius": "5px",
+            "borderRadius": "4px",
         },
     )
 
@@ -289,8 +301,8 @@ def build_trend_layout() -> html.Div:
                                     figure={
                                         "data": [],
                                         "layout": {
-                                            "plot_bgcolor": THEME["bg_main"],
-                                            "paper_bgcolor": THEME["bg_card"],
+                                            "plot_bgcolor": 'rgba(0,0,0,0)',
+                                            "paper_bgcolor": 'rgba(0,0,0,0)',
                                             "font": {"color": THEME["text_main"]},
                                             "xaxis": {"color": THEME["text_sub"]},
                                             "yaxis": {"color": THEME["text_sub"]},
@@ -352,8 +364,8 @@ def register_trend_callbacks(app) -> None:
         return {
             "data": [],
             "layout": {
-                "plot_bgcolor": THEME["bg_main"],
-                "paper_bgcolor": THEME["bg_card"],
+                "plot_bgcolor": 'rgba(0,0,0,0)',
+                "paper_bgcolor": 'rgba(0,0,0,0)',
                 "font": {"color": THEME["text_sub"]},
                 "xaxis": {"visible": False},
                 "yaxis": {"visible": False},
@@ -445,8 +457,11 @@ def register_trend_callbacks(app) -> None:
                 import copy
                 fig = copy.deepcopy(fig)
 
-            # Figure already carries the Trend Dashboard styling applied in
-            # curves/utils/plot.py::plotTrend (TREND_THEME) — leave it as-is.
+            # Figure is pickled at EOD by curves/utils/plot.py::plotTrend
+            # (TREND_THEME); bring its background and fonts in line with the
+            # atlasnexus chart template. Trace colors/positions are unchanged.
+            fig = restyle_figure(fig)
+            _place_group_labels(fig)
             # The series title lives in the HTML header instead of the plot
             # (single header, no triple-repeated "10Y Treasury").
             info = [

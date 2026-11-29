@@ -12,8 +12,10 @@ from dash.exceptions import PreventUpdate
 
 from .pool import MAX_BOOK, add_to_portfolio, build_book, daily_key, is_daily_key, remove_from_portfolio, screen_rows
 from . import approvals
+from web.tabs.ui.styles import POS, NEG
+from web.tabs.ui.components import status as ui_status
 
-_GREEN, _RED, _AMBER = '#34d399', '#f87171', '#fbbf24'
+_GREEN, _RED, _AMBER = POS, NEG, '#fbbf24'
 _TH = {'padding': '5px 8px', 'textAlign': 'right', 'fontSize': '8px', 'color': 'var(--text-muted)',
        'textTransform': 'uppercase', 'letterSpacing': '0.05em', 'whiteSpace': 'nowrap'}
 
@@ -115,7 +117,7 @@ def book_view(book, capital, risk_pct, loss_limit_pct):
         out.append(_note(f"Not in today's {MAX_BOOK}: {', '.join(book['excluded'])} (more correlated with the others, "
                          f"by strategy P&L).", _AMBER))
     for w in book['warnings']:
-        out.append(_note(f"⚠ {w}", _AMBER))
+        out.append(_note(ui_status("warn", f"{w}"), _AMBER))
     out.append(_note("Signal = the approved strategy at its default parameters on the latest bars; positions are "
                      "closed before the close. Entry = close of the bar where the position was taken; stop / target levels are measured from it. "
                      "Stop distance = the approved strategy's stop loss when it has one, "

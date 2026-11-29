@@ -29,22 +29,12 @@ from plotly.subplots import make_subplots
 # Theme / Style constants — mirrors web/assets/colors.css design tokens.
 # Volatility accent is cyan (--accent-cyan), consistent with the Market book.
 # ---------------------------------------------------------------------------
-THEME = {
-    'bg_main': '#0e1d3a',     # --navy-800
-    'bg_card': '#122a4c',     # --navy-700 / --surface-panel
-    'bg_input': '#17345c',    # --navy-600 / --surface-input
-    'text_main': '#e9eef8',   # --text-primary
-    'text_sub': '#a4b6d2',    # --text-secondary
-    'border': '#2a517f',      # --border-strong
-    'border_sub': '#1e3a5f',  # --border-default
-    'accent': '#45b6e6',      # --accent-cyan (Volatility accent)
-    'success': '#2f9d6b',     # --accent-green
-    'warning': '#e0a23c',     # --accent-amber
-    'danger': '#d56b6b',      # --negative
-    'table_header': '#17345c',
-    'table_row_even': '#122a4c',
-    'table_row_odd': '#0e1d3a',
-}
+from web.tabs.ui.styles import TOKENS, book_theme
+from web.tabs.ui.styles import GRID
+from web.tabs.ui.components import icon as ui_icon
+from web.tabs.ui.components import loading as ui_loading
+
+THEME = book_theme("market", accent=TOKENS["cyan"])  # Volatility accent
 
 # ---------------------------------------------------------------------------
 # Ticker Options for Volatility Analysis
@@ -275,7 +265,7 @@ def backtest_strategy(df: pd.DataFrame, signals: pd.Series, transaction_cost: fl
 def _vol_card_header(title: str, badge_text: str | None = None) -> html.Div:
     """Card header row — title + optional meta badge. Matches the Alpha Book card pattern."""
     children_left = [
-        html.Span(title, style={'fontSize': '13px', 'fontWeight': '600', 'color': 'var(--text-primary)'}),
+        html.Span(title, style={'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}),
     ]
     if badge_text:
         children_left.append(html.Span(badge_text, style={
@@ -353,13 +343,13 @@ def build_volatility_layout() -> html.Div:
                         ),
                     ]),
                     html.Button(
-                        "▶ Run", id='vol-run-analysis-btn', n_clicks=0,
+                        [ui_icon("play"), "Run"], id='vol-run-analysis-btn', n_clicks=0,
                         style={'padding': '6px 12px', 'background': 'var(--positive)', 'color': 'var(--navy-950)',
                                'border': 'none', 'borderRadius': '4px', 'fontSize': '10px', 'fontWeight': '700',
                                'cursor': 'pointer', 'width': '100%'},
                     ),
                     html.Button(
-                        "↻ Refresh", id='vol-refresh-data-btn', n_clicks=0,
+                        [ui_icon("refresh"), "Refresh"], id='vol-refresh-data-btn', n_clicks=0,
                         style={'padding': '6px 12px', 'background': 'transparent', 'color': 'var(--text-muted)',
                                'border': '1px solid var(--border-default)', 'borderRadius': '4px', 'fontSize': '10px',
                                'cursor': 'pointer', 'width': '100%'},
@@ -370,7 +360,7 @@ def build_volatility_layout() -> html.Div:
                     # ── Performance (moved to bottom of controls) ────────────────
                     html.Div([
                         html.Div("Performance", style={'fontSize': '10px', 'fontWeight': '600', 'color': THEME['text_sub'], 'marginBottom': '8px'}),
-                        dcc.Loading(
+                        ui_loading(
                             id='vol-loading',
                             type='circle',
                             color=THEME['accent'],
@@ -381,7 +371,7 @@ def build_volatility_layout() -> html.Div:
                               'border': f"1px solid {THEME['border_sub']}", 'fontSize': '9px'}),
                 ], style={'padding': '12px 14px', 'display': 'flex', 'flexDirection': 'column', 'gap': '12px'}),
             ], style={'width': '220px', 'flexShrink': '0', 'border': '1px solid var(--border-strong)',
-                      'borderRadius': '8px', 'overflow': 'hidden'}),
+                      'borderRadius': '4px', 'overflow': 'hidden'}),
 
             # ── Chart cards (populated after Run) — right side ────────────────
             html.Div(id='vol-results-container', children=[], style={'flex': '1', 'minWidth': '0'}),
@@ -410,7 +400,7 @@ def _vol_chart_card(title: str, graph: dcc.Graph, legend_items: list[tuple[str, 
                    'color': 'var(--text-muted)', 'borderBottom': '1px solid var(--border-strong)'},
         ))
     children.append(html.Div(graph, style={'padding': '12px 16px'}))
-    return html.Div(children, style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px',
+    return html.Div(children, style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px',
                                       'overflow': 'hidden'})
 
 
@@ -479,11 +469,11 @@ def build_vol_results_display(
     fig_ts.update_layout(
         height=300,
         margin=dict(l=50, r=20, t=20, b=40),
-        plot_bgcolor=THEME['bg_main'],
-        paper_bgcolor=THEME['bg_main'],
+        plot_bgcolor='rgba(0,0,0,0)',
+        paper_bgcolor='rgba(0,0,0,0)',
         font=dict(color=THEME['text_main']),
-        xaxis=dict(gridcolor=THEME['bg_card']),
-        yaxis=dict(title='IV', gridcolor=THEME['bg_card']),
+        xaxis=dict(gridcolor=GRID),
+        yaxis=dict(title='IV', gridcolor=GRID),
         showlegend=False,
         hovermode='x unified',
     )
@@ -520,11 +510,11 @@ def build_vol_results_display(
     fig_bb.update_layout(
         height=350,
         margin=dict(l=50, r=20, t=20, b=40),
-        plot_bgcolor=THEME['bg_main'],
-        paper_bgcolor=THEME['bg_main'],
+        plot_bgcolor='rgba(0,0,0,0)',
+        paper_bgcolor='rgba(0,0,0,0)',
         font=dict(color=THEME['text_main']),
-        xaxis=dict(gridcolor=THEME['bg_card']),
-        yaxis=dict(title='1M IV', gridcolor=THEME['bg_card']),
+        xaxis=dict(gridcolor=GRID),
+        yaxis=dict(title='1M IV', gridcolor=GRID),
         legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='right', x=1),
         hovermode='x unified',
     )
@@ -541,11 +531,11 @@ def build_vol_results_display(
     fig_cum.update_layout(
         height=250,
         margin=dict(l=50, r=20, t=20, b=40),
-        plot_bgcolor=THEME['bg_main'],
-        paper_bgcolor=THEME['bg_main'],
+        plot_bgcolor='rgba(0,0,0,0)',
+        paper_bgcolor='rgba(0,0,0,0)',
         font=dict(color=THEME['text_main']),
-        xaxis=dict(gridcolor=THEME['bg_card']),
-        yaxis=dict(title='Cumulative Return', gridcolor=THEME['bg_card']),
+        xaxis=dict(gridcolor=GRID),
+        yaxis=dict(title='Cumulative Return', gridcolor=GRID),
         showlegend=False,
         hovermode='x unified',
     )
@@ -567,11 +557,11 @@ def build_vol_results_display(
     fig_slope.update_layout(
         height=200,
         margin=dict(l=50, r=20, t=20, b=40),
-        plot_bgcolor=THEME['bg_main'],
-        paper_bgcolor=THEME['bg_main'],
+        plot_bgcolor='rgba(0,0,0,0)',
+        paper_bgcolor='rgba(0,0,0,0)',
         font=dict(color=THEME['text_main']),
-        xaxis=dict(gridcolor=THEME['bg_card']),
-        yaxis=dict(title='Z-Score', gridcolor=THEME['bg_card']),
+        xaxis=dict(gridcolor=GRID),
+        yaxis=dict(title='Z-Score', gridcolor=GRID),
         showlegend=False,
     )
 

@@ -21,19 +21,20 @@ import plotly.express as px
 from dateutil.relativedelta import relativedelta
 from settings.fixed_income import IRSConfig, BondConfig, SpreadConfig
 from settings.general import GeneralConfig
+from web.tabs.ui.styles import POS, NEG
 
 app_color: Dict[str, str] = {"graph_bg": "#082255", "graph_line": "#007ACE"}
 OSPREAD = SpreadConfig.build_ospreado()
 
 # Signal color convention: 1=SELL/short, 0=NEUTRAL, -1=BUY/long
 color_mode: Dict[int, str] = {
-    1: "#c0392b",   # SELL    — matches --an-red
+    1: NEG,   # SELL    — matches --an-red
     0: "#2e86c1",   # NEUTRAL — matches --an-blue
-    -1: "#27ae60",  # BUY     — matches --an-green
+    -1: POS,  # BUY     — matches --an-green
 }
 
 # Common style constants
-GRID_COLOR: str = "#0f3174"
+GRID_COLOR: str = "rgba(164,182,210,0.08)"  # = web.tabs.ui.styles.GRID
 WHITE: str = "#fff"
 ACCENT: str = px.colors.diverging.balance[3]
 SHAPE_COLOR: str = "#aab0c0"  # aligned with --an-muted for stat-line overlays

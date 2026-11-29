@@ -7,6 +7,7 @@ from __future__ import annotations
 from dash import html, dash_table
 
 from ...data import THEME
+from web.tabs.ui.styles import POS, NEG
 
 
 def build_fx_hedge_ticket(rows):
@@ -28,9 +29,9 @@ def build_fx_hedge_ticket(rows):
         style_data_conditional=[
             {'if': {'row_index': 'even'}, 'backgroundColor': THEME['table_row_even']},
             {'if': {'filter_query': '{Direction} = "SELL FWD"', 'column_id': 'Direction'},
-             'color': THEME.get('danger', '#e74c3c'), 'fontWeight': 'bold'},
+             'color': NEG, 'fontWeight': 'bold'},
             {'if': {'filter_query': '{Direction} = "BUY FWD"', 'column_id': 'Direction'},
-             'color': THEME.get('success', '#27ae60'), 'fontWeight': 'bold'},
+             'color': POS, 'fontWeight': 'bold'},
         ],
         style_table={'overflowX': 'auto'},
     )

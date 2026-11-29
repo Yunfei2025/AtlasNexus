@@ -9,6 +9,7 @@ from dash import html, dash_table
 from multiasset.main import compute_irdl_hedge
 
 from ...data import THEME
+from web.tabs.ui.styles import POS, NEG
 
 
 def build_irdl_hedge_ticket(factor_risk, hedge_ratio_pct,
@@ -57,10 +58,10 @@ def build_irdl_hedge_ticket(factor_risk, hedge_ratio_pct,
             )
 
         _dir_color = {
-            'SHORT':     THEME.get('danger', '#e74c3c'),
-            'PAY FIXED': THEME.get('danger', '#e74c3c'),
-            'LONG':      THEME.get('success', '#27ae60'),
-            'RCV FIXED': THEME.get('success', '#27ae60'),
+            'SHORT':     NEG,
+            'PAY FIXED': NEG,
+            'LONG':      POS,
+            'RCV FIXED': POS,
         }
 
         return html.Div([
@@ -99,9 +100,9 @@ def build_irdl_hedge_ticket(factor_risk, hedge_ratio_pct,
                         for d, c in _dir_color.items()
                     ],
                     {'if': {'filter_query': '{Net IRDL Exp (DY)} > 0', 'column_id': 'Net IRDL Exp (DY)'},
-                     'color': THEME.get('success', '#27ae60')},
+                     'color': POS},
                     {'if': {'filter_query': '{Net IRDL Exp (DY)} < 0', 'column_id': 'Net IRDL Exp (DY)'},
-                     'color': THEME.get('danger', '#e74c3c')},
+                     'color': NEG},
                 ],
                 style_table={'overflowX': 'auto'},
             ),

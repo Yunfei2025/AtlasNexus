@@ -19,10 +19,11 @@ from futures.backtest.walkforward import (
 
 from .approvals import DESK_DIR, approve, approve_daily, candidate_exits, daily_gate, load_approved, load_approved_daily
 from .pool import add_to_portfolio
+from web.tabs.ui.styles import POS, NEG
 
 _TH = {'padding': '5px 8px', 'textAlign': 'right', 'fontSize': '8px', 'color': 'var(--text-muted)',
        'textTransform': 'uppercase', 'letterSpacing': '0.05em', 'whiteSpace': 'nowrap'}
-_GREEN, _RED, _AMBER_TXT = '#34d399', '#f87171', '#fbbf24'
+_GREEN, _RED, _AMBER_TXT = POS, NEG, '#fbbf24'
 
 
 def _num(v, fmt, color=True):

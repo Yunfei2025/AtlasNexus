@@ -29,6 +29,8 @@ from ._run_analysis import (
 )
 from ._irdl_hedge import build_irdl_hedge_ticket
 from ._fx_hedge import build_fx_hedge_ticket
+from web.tabs.ui.styles import POS, NEG
+from web.tabs.ui.components import status as ui_status
 
 
 def register_portfolio_run_callbacks(app):
@@ -71,8 +73,8 @@ def register_portfolio_run_callbacks(app):
             return "Edit Exposure inputs directly · re-runs preserve your values"
         # factor_scaling
         if not snapshot_data:
-            return "⚠ No signal snapshot — click 'Predict' in the Candidates tab first."
-        return f"✓ {len(snapshot_data)} factor signals loaded from Candidates tab."
+            return ui_status("warn", "No signal snapshot — click 'Predict' in the Candidates tab first.")
+        return ui_status("ok", f"{len(snapshot_data)} factor signals loaded from Candidates tab.")
 
     # ── 3.9  Max DV01 display hint ────────────────────────────────────────────
     @app.callback(
@@ -155,7 +157,7 @@ def register_portfolio_run_callbacks(app):
         try:
             # Validate asset pool
             if not asset_pool or len(asset_pool) == 0:
-                error_msg = html.Span("⚠ Please add assets to the pool before running analysis",
+                error_msg = html.Span(ui_status("warn", "Please add assets to the pool before running analysis"),
                                     style={'color': THEME['warning'], 'fontWeight': 'bold'})
                 return (html.Div("No assets in pool.", style={'color': THEME['warning']}),
                         error_msg, "", {}, {}, {})
@@ -185,7 +187,7 @@ def register_portfolio_run_callbacks(app):
             )
 
             if summary.empty:
-                error_msg = html.Span("⚠ No matching assets found in optimization results",
+                error_msg = html.Span(ui_status("warn", "No matching assets found in optimization results"),
                                     style={'color': THEME['warning'], 'fontWeight': 'bold'})
                 return (html.Div("No matching assets found.", style={'color': THEME['warning']}),
                         error_msg, "", {}, {}, {})
@@ -219,11 +221,11 @@ def register_portfolio_run_callbacks(app):
             _dv01_info = (f"  ·  Long {_long_pct:.1f}% (max {_cap_max:.0%}) · Short {_short_pct:.1f}% (max {_short_max:.0%})"
                           f"  ·  DV01 gross {total_dv01:.2f} MM (long {table_result['dv01_long']:.2f} / short {table_result['dv01_short']:.2f})"
                           f" / max {total_capital_cny * float(max_duration or 5) / 1e10:.2f} MM{dv01_cap_msg}")
-            _status_children = [html.Span(f"✓ Analysis completed!{_dv01_info}", style={'color': '#34d399', 'fontWeight': '700'})]
+            _status_children = [html.Span(ui_status("ok", f"Analysis completed!{_dv01_info}"), style={'color': POS, 'fontWeight': '700'})]
             for _ow in _opt_warnings:
                 _status_children.append(html.Span(
-                    f"  ⚠ Optimizer: {_ow[:120]}",
-                    style={'color': '#f87171', 'fontSize': '10px', 'marginLeft': '12px'},
+                    ui_status("warn", f"  Optimizer: {_ow[:120]}"),
+                    style={'color': NEG, 'fontSize': '10px', 'marginLeft': '12px'},
                 ))
             # Near-duplicate factors in the pool: informational only (the risk parity makes them share one budget)
             try:
@@ -274,7 +276,7 @@ def register_portfolio_run_callbacks(app):
             traceback.print_exc()
             print(f"{'='*80}\n")
 
-            error_msg = html.Span(f"✗ Error: {str(e)}", style={'color': THEME['danger'], 'fontWeight': 'bold'})
+            error_msg = html.Span(ui_status("error", f"Error: {str(e)}"), style={'color': THEME['danger'], 'fontWeight': 'bold'})
             return (html.Div(f"Error: {str(e)}", style={'color': THEME['danger']}),
                     error_msg, "", {}, {}, {})
 
@@ -291,7 +293,7 @@ def register_portfolio_run_callbacks(app):
         try:
             records = (allocation_results or {}).get('beta_snapshot') or []
             if not records:
-                return html.Span("⚠ Run analysis first — no results to add.",
+                return html.Span(ui_status("warn", "Run analysis first — no results to add."),
                                   style={'color': THEME['warning'], 'fontWeight': 'bold'})
 
             _snap = pd.DataFrame(records)
@@ -313,11 +315,11 @@ def register_portfolio_run_callbacks(app):
                 os.remove(_SUMMARY_BETA_DISPLAY_PARQUET)
             except FileNotFoundError:
                 pass
-            return html.Span(f"✓ Added to Portfolio Summary ({len(_snap)} rows)",
-                              style={'color': '#34d399', 'fontWeight': '700'})
+            return html.Span(ui_status("ok", f"Added to Portfolio Summary ({len(_snap)} rows)"),
+                              style={'color': POS, 'fontWeight': '700'})
         except Exception as e:
             traceback.print_exc()
-            return html.Span(f"✗ Error adding to portfolio: {e}", style={'color': THEME['danger'], 'fontWeight': 'bold'})
+            return html.Span(ui_status("error", f"Error adding to portfolio: {e}"), style={'color': THEME['danger'], 'fontWeight': 'bold'})
 
     # ── FX Hedge Ticket callback ──────────────────────────────────────────────
     @app.callback(

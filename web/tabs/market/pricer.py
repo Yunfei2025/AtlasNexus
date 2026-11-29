@@ -34,18 +34,10 @@ from settings.fixed_income import IRSConfig
 from settings.paths import DIR_INPUT
 
 # ── Shared theme ──────────────────────────────────────────────────────────────
-THEME = {
-    "bg_main":      "#0a1428",
-    "bg_card":      "#122a4c",
-    "bg_input":     "#17345c",
-    "text_main":    "#ffffff",
-    "text_sub":     "#aab0c0",
-    "accent":       "#3498db",
-    "accent_light": "#5dade2",
-    "table_header": "#061E44",
-    "positive":     "#27ae60",
-    "negative":     "#e74c3c",
-}
+from web.tabs.ui.styles import book_theme
+from web.tabs.ui.components import icon as ui_icon
+
+THEME = book_theme("market")
 
 # ── Dropdown options ──────────────────────────────────────────────────────────
 _L1_OPTIONS = [
@@ -721,14 +713,14 @@ def build_pricer_layout() -> html.Div:
                             html.Div(
                                 [
                                     html.Button(
-                                        "↻ Refresh",
+                                        [ui_icon("refresh"), "Refresh"],
                                         id="pricer-refresh-btn",
                                         n_clicks=0,
                                         style={
                                             "background":   "rgba(69,182,230,0.08)",
                                             "color":        "var(--accent-cyan)",
                                             "border":       "1px solid var(--accent-cyan)",
-                                            "borderRadius": "5px",
+                                            "borderRadius": "4px",
                                             "padding":      "7px 14px",
                                             "fontSize":     "11px",
                                             "cursor":       "pointer",

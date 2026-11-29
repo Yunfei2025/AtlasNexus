@@ -15,6 +15,7 @@ from ..data import (
     BOND_SIGNAL_LABELS,
     BOND_SIGNAL_BUCKETS,
 )
+from web.tabs.ui.styles import POS, NEG
 
 
 def _load_bond_signal_frame(bond_type: str):
@@ -133,7 +134,7 @@ def _build_bond_signal_mini_table(df: pd.DataFrame, columns: dict, title: str, i
                 'padding': '12px',
                 'textAlign': 'center',
                 'background': 'var(--surface-input)',
-                'borderRadius': '6px',
+                'borderRadius': '4px',
             },
         )
 
@@ -144,14 +145,14 @@ def _build_bond_signal_mini_table(df: pd.DataFrame, columns: dict, title: str, i
     col_cr3m = columns.get('cr3m')
 
     badge_bg = '#b91c1c' if is_sell else '#166534'
-    z_color  = '#f87171' if is_sell else '#34d399'
+    z_color  = NEG if is_sell else POS
 
     def _z_bg(z_val: float) -> str:
         if is_sell:
             alpha = min(abs(z_val) / 4, 1) * 0.3
-            return f'rgba(239,68,68,{alpha:.2f})'
+            return f'rgba(213,107,107,{alpha:.2f})'
         alpha = min(abs(z_val) / 3, 1) * 0.25
-        return f'rgba(52,211,153,{alpha:.2f})'
+        return f'rgba(65,176,120,{alpha:.2f})'
 
     _th = {
         'padding': '3px 6px',
@@ -175,7 +176,7 @@ def _build_bond_signal_mini_table(df: pd.DataFrame, columns: dict, title: str, i
         cr_val  = float(row[col_cr3m]) if col_cr3m and col_cr3m in df.columns and pd.notna(row.get(col_cr3m)) else None
         ttm_str = f"{float(row[col_ttm]):.2f}Y" if pd.notna(row[col_ttm]) else '—'
 
-        cr_color = '#34d399' if (cr_val is not None and cr_val >= 0) else '#f87171'
+        cr_color = POS if (cr_val is not None and cr_val >= 0) else NEG
         cr_str   = f"{cr_val:.2f}" if cr_val is not None else '—'
 
         rows.append(html.Tr([
@@ -230,7 +231,7 @@ def _build_bond_signal_cards(bond_type: str):
         ], style={
             'padding': '28px',
             'background': 'var(--surface-panel)',
-            'borderRadius': '8px',
+            'borderRadius': '4px',
             'border': '1px dashed var(--border-strong)',
             'textAlign': 'center',
         })
@@ -240,7 +241,7 @@ def _build_bond_signal_cards(bond_type: str):
     if columns is None:
         return html.Div(
             "Missing required columns for bond signals (ttm, z-score, code).",
-            style={'color': '#f87171', 'padding': '20px', 'textAlign': 'center'},
+            style={'color': NEG, 'padding': '20px', 'textAlign': 'center'},
         ), None
 
     col_ttm = columns['ttm']
@@ -306,8 +307,8 @@ def _build_bond_signal_cards(bond_type: str):
                     'borderRadius': '10px',
                     'fontSize': '9px',
                     'fontWeight': '700',
-                    'background': 'rgba(52,211,153,0.18)' if avg_z_pos else 'rgba(239,68,68,0.18)',
-                    'color': '#34d399' if avg_z_pos else '#f87171',
+                    'background': 'rgba(65,176,120,0.18)' if avg_z_pos else 'rgba(213,107,107,0.18)',
+                    'color': POS if avg_z_pos else NEG,
                 },
             )]
 
@@ -339,7 +340,7 @@ def _build_bond_signal_cards(bond_type: str):
             ], style={
                 'background': 'var(--surface-panel)',
                 'border': '1px solid var(--border-strong)',
-                'borderRadius': '8px',
+                'borderRadius': '4px',
                 'padding': '14px',
             })
         )

@@ -607,16 +607,17 @@ def plotTrend(dfp, dfv, dff):
         ann.font.size = 11
         ann.font.color = TREND_THEME["axis_text"]
 
-    # Group labels ("FUNDING RATES" / "CURVE FACTORS") above rows 2 and 3,
-    # echoing the mockup's section headers between chart rows.
+    # Group labels ("FUNDING RATES" / "CURVE FACTORS") at the top-left of rows
+    # 2 and 3, on the subplot-title line. Row tops: row_heights [.5,.25,.25]
+    # with vertical_spacing .1 put rows 2/3 at y = 0.3–0.5 and 0–0.2.
     fig.add_annotation(
         text="FUNDING RATES", xref="paper", yref="paper",
-        x=0, y=0.685, xanchor="left", yanchor="bottom", showarrow=False,
+        x=0, y=0.5, xanchor="left", yanchor="bottom", showarrow=False,
         font={"size": 10.5, "color": TREND_THEME["group_label"], "family": "-apple-system,Helvetica Neue,Arial,sans-serif"},
     )
     fig.add_annotation(
         text="CURVE FACTORS", xref="paper", yref="paper",
-        x=0, y=0.355, xanchor="left", yanchor="bottom", showarrow=False,
+        x=0, y=0.2, xanchor="left", yanchor="bottom", showarrow=False,
         font={"size": 10.5, "color": TREND_THEME["group_label"], "family": "-apple-system,Helvetica Neue,Arial,sans-serif"},
     )
 

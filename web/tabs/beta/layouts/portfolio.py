@@ -10,18 +10,21 @@ from settings.general import DEFAULT_BETA_CAPITAL_BN
 
 from ...ui.components import asset_pool_item
 from ..data import get_assets_from_factors, selected_factors
+from web.tabs.ui.components import loading as ui_loading
 
 
 _CARD_WRAP = {
     'border': '1px solid var(--border-strong)',
-    'borderRadius': '8px',
+    'borderRadius': '4px',
     'overflow': 'hidden',
 }
 
 _CARD_TITLE = {
-    'fontSize': '13px',
+    'fontSize': '11px',
     'fontWeight': '600',
-    'color': 'var(--text-primary)',
+    'letterSpacing': '0.09em',
+    'textTransform': 'uppercase',
+    'color': 'var(--text-secondary)',
 }
 
 _INLINE_LBL = {
@@ -147,7 +150,7 @@ def build_multiasset_portfolio_layout():
             className='asset-pool-list',
             style={'minHeight': '120px', 'overflowY': 'auto', 'display': 'grid',
                    'gridTemplateColumns': 'repeat(4, 1fr)', 'gap': '4px',
-                   'border': '1px solid var(--border-default)', 'borderRadius': '5px',
+                   'border': '1px solid var(--border-default)', 'borderRadius': '4px',
                    'padding': '6px', 'background': 'var(--surface-input)'},
         ),
     ], style={'flex': '1', 'padding': '16px 18px', 'borderRight': '1px solid var(--border-strong)'})
@@ -224,7 +227,7 @@ def build_multiasset_portfolio_layout():
                   'padding': '11px 16px', 'background': 'var(--surface-panel)',
                   'borderBottom': '1px solid var(--border-strong)'}),
 
-        dcc.Loading(
+        ui_loading(
             type='circle',
             color='var(--accent-blue)',
             style={'minHeight': '80px'},
@@ -295,7 +298,7 @@ def build_multiasset_portfolio_layout():
             ], style={'display': 'flex', 'gap': '12px', 'alignItems': 'flex-end',
                       'marginBottom': '16px', 'flexWrap': 'wrap'}),
 
-            dcc.Loading(
+            ui_loading(
                 type='circle',
                 color='var(--accent-blue)',
                 style={'minHeight': '60px'},

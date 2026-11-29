@@ -15,6 +15,7 @@ from multiasset.risk_loader import RiskFactorLoader
 from settings.paths import DIR_INPUT
 
 from ...data import THEME, SELECTED_FACTOR_POOL
+from web.tabs.ui.components import status as ui_status
 
 
 def _all_selected_factors() -> list:
@@ -181,8 +182,8 @@ def register_ui_callbacks(app):
                                f"(Data: {factor_data_start.strftime('%Y-%m-%d')} ~ {factor_data_end.strftime('%Y-%m-%d')}, "
                                f"limited by {latest_factor})")
             else:
-                min_date_info = "⚠️ Not enough factors available in data."
+                min_date_info = ui_status("warn", "Not enough factors available in data.")
         except Exception as e:
-            min_date_info = f"⚠️ Error calculating date range: {str(e)}"
+            min_date_info = ui_status("warn", f"Error calculating date range: {str(e)}")
 
         return min_date_info

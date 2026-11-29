@@ -11,6 +11,7 @@ from dash import dcc, html
 from dash.dependencies import Input, Output
 
 from .common import _fi_card_header
+from web.tabs.ui.components import icon as ui_icon
 
 
 def build_pairs_layout():
@@ -74,7 +75,7 @@ def build_pairs_layout():
                     ]),
 
                     html.Details([
-                        html.Summary("⚙ Configure", style={
+                        html.Summary([ui_icon("settings"), "Configure"], style={
                             'padding': '6px 12px', 'background': 'var(--surface-panel)',
                             'color': 'var(--text-secondary)', 'border': '1px solid var(--border-default)',
                             'borderRadius': '4px', 'fontSize': '10px', 'cursor': 'pointer', 'listStyle': 'none',
@@ -92,7 +93,7 @@ def build_pairs_layout():
                     ]),
 
                     html.Button(
-                        "↻ Refresh", id="pairs-refresh-btn", n_clicks=0,
+                        [ui_icon("refresh"), "Refresh"], id="pairs-refresh-btn", n_clicks=0,
                         style={'padding': '6px 12px', 'background': THEME['accent'], 'color': 'var(--navy-950)',
                                'border': 'none', 'borderRadius': '4px', 'fontSize': '10px', 'fontWeight': '700',
                                'cursor': 'pointer', 'width': '100%'},
@@ -124,7 +125,7 @@ def build_pairs_layout():
                               'border': f"1px solid {THEME['border_sub']}"}),
                 ], style={'padding': '12px 14px', 'display': 'flex', 'flexDirection': 'column', 'gap': '12px'}),
             ], style={'width': '280px', 'minWidth': '280px', 'flexShrink': '0', 'border': '1px solid var(--border-strong)',
-                      'borderRadius': '8px', 'overflow': 'visible'}),
+                      'borderRadius': '4px', 'overflow': 'visible'}),
 
             # ── Results panel: 2x2 grid for pair cards (right side) ──────────
             html.Div(
@@ -467,8 +468,8 @@ def register_pairs_callbacks(app) -> None:
 
                         # Update layout with AtlasNexus theme
                         fig.update_layout(
-                            paper_bgcolor='#0e1d3a',
-                            plot_bgcolor='#0e1d3a',
+                            paper_bgcolor='rgba(0,0,0,0)',
+                            plot_bgcolor='rgba(0,0,0,0)',
                             font=dict(family='-apple-system,system-ui,sans-serif', color='#6f83a3', size=12),
                             margin=dict(l=48, r=16, t=30, b=36),
                             hovermode='x unified',

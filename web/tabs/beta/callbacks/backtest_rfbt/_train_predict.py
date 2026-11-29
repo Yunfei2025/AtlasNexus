@@ -21,6 +21,7 @@ from ._rfbt_train_helpers import (
     _build_results_from_saved_artifact,
 )
 from ...data import THEME
+from web.tabs.ui.components import status as ui_status
 
 
 class NoModelForCurrentMonth(Exception):
@@ -147,10 +148,10 @@ def build_stale_data_warning():
             return None
         return html.Div([
             html.Div(
-                f"⚠️ factor-rates.pkl / factor-credit.pkl last updated "
+                ui_status("warn", f"factor-rates.pkl / factor-credit.pkl last updated "
                 f"{_last_date.date().isoformat()} ({_staleness_days} days stale). "
                 "Training now will produce a model keyed to that stale "
-                "month, not the current month.",
+                "month, not the current month."),
                 style={'marginBottom': '6px', 'fontWeight': '600'},
             ),
             html.Div(
@@ -160,7 +161,7 @@ def build_stale_data_warning():
             ),
         ], style={
             'color': THEME['warning'], 'backgroundColor': 'rgba(240, 120, 40, 0.12)',
-            'border': '1px solid rgba(240, 120, 40, 0.5)', 'borderRadius': '6px',
+            'border': '1px solid rgba(240, 120, 40, 0.5)', 'borderRadius': '4px',
             'padding': '12px 14px', 'marginBottom': '12px', 'fontSize': '11px',
             'lineHeight': '1.5',
         })
@@ -248,9 +249,9 @@ def run_predict(factors, current_cfg, end_date):
                 f"{n_cached} from cache + {n_new} newly trained & merged"
             )
             header_note = (
-                f"🔮 {n_cached} factor(s) predicted from saved model · "
-                f"🆕 {n_new} new factor(s) trained, saved & merged: "
-                f"{', '.join(missing_factors)}"
+                ui_status("info", f"{n_cached} factor(s) predicted from saved model · "
+                f"{n_new} new factor(s) trained, saved & merged: "
+                f"{', '.join(missing_factors)}")
             )
         else:
             persist_note = (
@@ -258,8 +259,8 @@ def run_predict(factors, current_cfg, end_date):
                 f"warning: new factors may not have saved correctly"
             )
             header_note = (
-                f"🔮 Predicted from saved model; some new factors may be "
-                f"missing (insufficient data or error)."
+                ui_status("info", f"Predicted from saved model; some new factors may be "
+                f"missing (insufficient data or error).")
             )
     else:
         n_cached = len(covered_factors)
@@ -279,8 +280,8 @@ def run_predict(factors, current_cfg, end_date):
         _train_txt = f"trained on data through {max(_thru)}" if _thru else "trained on prior months' data"
         _pred_month = f"{latest_month_key[:4]}-{latest_month_key[4:6]}"
         header_note = (
-            f"🔮 Predicted from saved model for {_pred_month} ({_train_txt}; "
-            f"no retrain — all {n_cached} factors already trained)."
+            ui_status("info", f"Predicted from saved model for {_pred_month} ({_train_txt}; "
+            f"no retrain — all {n_cached} factors already trained).")
         )
 
     return results, active_artifact, persist_note, header_note
@@ -374,8 +375,8 @@ def run_train(factors, current_cfg, end_date):
             f"saved model: {mkey} · {n_retrained} cached factor(s) retrained due feature drift"
         )
         header_note = (
-            f"⚡ Retrained {n_retrained} cached factor(s) due feature drift "
-            f"({', '.join(retrained_cached)})."
+            ui_status("info", f"Retrained {n_retrained} cached factor(s) due feature drift "
+            f"({', '.join(retrained_cached)}).")
         )
     elif n_cached and n_new:
         persist_note = (
@@ -383,21 +384,21 @@ def run_train(factors, current_cfg, end_date):
             f"{n_new} newly trained + {n_cached} from cache"
         )
         header_note = (
-            f"⚡ {n_new} factor(s) trained through {end_date} · "
-            f"🔮 {n_cached} factor(s) loaded from saved model "
-            f"({', '.join(cached_factors)})"
+            ui_status("info", f"{n_new} factor(s) trained through {end_date} · "
+            f"{n_cached} factor(s) loaded from saved model "
+            f"({', '.join(cached_factors)})")
         )
     elif n_cached:
         persist_note = f"saved model: {mkey} · all {n_cached} factor(s) already trained (no retrain needed)"
         header_note = (
-            f"🔮 All {n_cached} selected factor(s) already exist in the saved model "
-            f"({mkey}) — no retraining required."
+            ui_status("info", f"All {n_cached} selected factor(s) already exist in the saved model "
+            f"({mkey}) — no retraining required.")
         )
     else:
         persist_note = f"saved model: {mkey}" if mkey != '?' else "model save not found"
         header_note = (
-            f"⚡ Model trained on data through {end_date} (month-start cutoff — "
-            "no recent daily data used to avoid overfitting)."
+            ui_status("info", f"Model trained on data through {end_date} (month-start cutoff — "
+            "no recent daily data used to avoid overfitting).")
         )
 
     return results, latest_artifact, persist_note, header_note
@@ -449,7 +450,7 @@ def build_snapshot_records(factor_stats) -> list:
 def build_status_message(action, factor_stats, persist_note) -> str:
     mean_icir = (sum(s['icir'] for s in factor_stats.values()) /
                  len(factor_stats)) if factor_stats else 0.0
-    status_prefix = "🔮 Model predicted" if action == 'predict' else "⚡ Model trained"
+    status_prefix = "Model predicted" if action == 'predict' else "Model trained"
     _data_dates = [
         s['last_data_date'] for s in factor_stats.values()
         if s.get('last_data_date') is not None

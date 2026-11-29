@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 from dash import html, dash_table
 
 from ...data import THEME
+from web.tabs.ui.styles import GRID
 
 
 def empty_figure(title="Click 'Run Historical Analysis' to start") -> go.Figure:
@@ -17,8 +18,8 @@ def empty_figure(title="Click 'Run Historical Analysis' to start") -> go.Figure:
     fig.update_layout(
         title=title,
         template=THEME['chart_template'],
-        paper_bgcolor=THEME['bg_main'],
-        plot_bgcolor=THEME['bg_main'],
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
         font={'color': THEME['text_main']},
     )
     return fig
@@ -38,8 +39,8 @@ def warning_figure(title: str, annotation_text: str | None = None, themed: bool 
         layout_kwargs = dict(
             title=title,
             template=THEME['chart_template'],
-            paper_bgcolor=THEME['bg_main'],
-            plot_bgcolor=THEME['bg_main'],
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)',
             font={'color': THEME['text_main']},
         )
     else:
@@ -76,12 +77,12 @@ def build_allocation_figure(df_history, all_assets_ever, display_start, display_
         hovermode='x unified',
         template=THEME['chart_template'],
         height=400,
-        paper_bgcolor=THEME['bg_main'],
-        plot_bgcolor=THEME['bg_main'],
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
         font={'color': THEME['text_main']},
         legend=dict(orientation="h", y=1.02, x=1, xanchor="right", font={'color': THEME['text_main'], 'size': 10}),
-        xaxis=dict(gridcolor=THEME['table_header']),
-        yaxis=dict(gridcolor=THEME['table_header'])
+        xaxis=dict(gridcolor=GRID),
+        yaxis=dict(gridcolor=GRID)
     )
     return fig_alloc
 
@@ -121,12 +122,12 @@ def build_pnl_figure(df_pnl, all_assets_ever, display_start, display_end,
         hovermode='x unified',
         template=THEME['chart_template'],
         height=450,
-        paper_bgcolor=THEME['bg_main'],
-        plot_bgcolor=THEME['bg_main'],
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
         font={'color': THEME['text_main']},
         showlegend=False,
-        xaxis=dict(gridcolor=THEME['table_header']),
-        yaxis=dict(gridcolor=THEME['table_header'])
+        xaxis=dict(gridcolor=GRID),
+        yaxis=dict(gridcolor=GRID)
     )
 
     if nav_series is not None and nav_net_series is not None:
@@ -224,7 +225,7 @@ def build_metrics_kpis(metrics: dict) -> html.Div:
 
 def build_holdings_table(asset_holdings_rows) -> html.Div:
     return html.Div([
-        html.H5("📅 Monthly Asset Holdings", style={'color': THEME['text_main'], 'marginBottom': '10px', 'marginTop': '20px'}),
+        html.H5("Monthly Asset Holdings", style={'color': THEME['text_main'], 'marginBottom': '10px', 'marginTop': '20px'}),
         dash_table.DataTable(
             data=asset_holdings_rows,
             columns=[
@@ -260,4 +261,4 @@ def build_holdings_table(asset_holdings_rows) -> html.Div:
             ],
             style_table={'overflowX': 'auto', 'maxHeight': '400px', 'overflowY': 'auto'}
         )
-    ], style={'backgroundColor': THEME['bg_card'], 'padding': '15px', 'borderRadius': '5px'})
+    ], style={'backgroundColor': THEME['bg_card'], 'padding': '15px', 'borderRadius': '4px'})

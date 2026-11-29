@@ -8,6 +8,7 @@ from dash import html
 
 from multiasset.risk_loader import RiskFactorLoader
 from settings.paths import DIR_INPUT
+from web.tabs.ui.styles import POS, NEG
 
 
 _SUMMARY_BETA_PARQUET    = str(DIR_INPUT / 'summary_beta_portfolio.parquet')
@@ -117,10 +118,10 @@ def _price_progress_bar(
     target: float,
     stop: float,
     direction: str,
-    up_color: str = 'rgba(52,211,153,0.5)',
-    down_color: str = 'rgba(239,68,68,0.5)',
+    up_color: str = 'rgba(65,176,120,0.5)',
+    down_color: str = 'rgba(213,107,107,0.5)',
     current_color: str = 'var(--accent-amber)',
-    target_color: str = 'rgba(52,211,153,0.8)',
+    target_color: str = 'rgba(65,176,120,0.8)',
 ) -> html.Div:
     """Three-layer price-progress bar, matching guide/SummaryBooks.jsx exactly:
 
@@ -169,8 +170,8 @@ def _dir_badge(direction: str) -> html.Span:
     is_buy = str(direction).strip().upper() == 'BUY'
     return html.Span(direction, style={
         'padding': '2px 6px', 'borderRadius': '3px', 'fontSize': '9px', 'fontWeight': '600',
-        'background': 'rgba(52,211,153,0.15)' if is_buy else 'rgba(239,68,68,0.15)',
-        'color': '#34d399' if is_buy else '#f87171',
+        'background': 'rgba(65,176,120,0.15)' if is_buy else 'rgba(213,107,107,0.15)',
+        'color': POS if is_buy else NEG,
     })
 
 
@@ -181,7 +182,7 @@ _STYLE_REGIME_LABEL = {
 
 # Same pill shape as _dir_badge, generalised to colour by arbitrary content.
 _BADGE_PALETTE = {
-    'mean-reverting': ('rgba(52,211,153,0.15)', '#34d399'),
+    'mean-reverting': ('rgba(65,176,120,0.15)', POS),
     'momentum':       ('rgba(224,162,60,0.15)', '#e0a23c'),
 }
 _BADGE_DEFAULT = ('rgba(148,163,184,0.15)', '#94a3b8')
@@ -208,7 +209,7 @@ def _signed_value_style(value: float | None) -> dict:
     """Green/red text colour for a signed PnL-like value, per guide convention."""
     if value is None:
         return {}
-    return {'color': '#34d399' if value >= 0 else '#f87171', 'fontWeight': '600'}
+    return {'color': POS if value >= 0 else NEG, 'fontWeight': '600'}
 
 
 def _zscore_cell_style(zscore: float | None, max_abs: float = 2.0) -> dict:
@@ -218,8 +219,8 @@ def _zscore_cell_style(zscore: float | None, max_abs: float = 2.0) -> dict:
         return {}
     mag = min(abs(zscore) / max_abs, 1.0)
     if zscore > 0:
-        return {'background': f'rgba(52,211,153,{mag * 0.28:.3f})', 'color': '#34d399', 'fontWeight': '600'}
-    return {'background': f'rgba(239,68,68,{mag * 0.38:.3f})', 'color': '#f87171', 'fontWeight': '600'}
+        return {'background': f'rgba(65,176,120,{mag * 0.28:.3f})', 'color': POS, 'fontWeight': '600'}
+    return {'background': f'rgba(213,107,107,{mag * 0.38:.3f})', 'color': NEG, 'fontWeight': '600'}
 
 
 def _sortable_header(label: str, col_id: str, header_id_prefix: str, sort_state: dict,

@@ -138,7 +138,7 @@ def build_curves_layout():
                                 },
                                 figure=dict(
                                     layout=dict(
-                                        plot_bgcolor=CURVE_THEME["bg"], paper_bgcolor=CURVE_THEME["bg"]
+                                        plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)'
                                     )
                                 ),
                                 className="an-card",
@@ -156,7 +156,7 @@ def build_curves_layout():
                             "minWidth": "200px",
                             "flexShrink": "0",
                             "alignSelf": "stretch",
-                            "borderRadius": "6px",
+                            "borderRadius": "4px",
                             "border": "1px solid var(--border-strong)",
                         },
                     ),

@@ -38,6 +38,7 @@ from .graphs import (
     statistics,
     spreadts,
 )
+from web.tabs.ui.components import icon as ui_icon
 
 
 def _interval_block(include_long: bool = False):
@@ -86,12 +87,12 @@ def build_spread_tab():
             html.Div([
                 html.Div([html.H6("Daily Spread Statistics", className="graph__title")]),
                 dcc.Graph(id="graph-spread-bar", config={'displayModeBar': False}, figure=dict(layout=dict(
-                    plot_bgcolor=app_color["graph_bg"], paper_bgcolor=app_color["graph_bg"],
+                    plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
                 ))),
                 html.Div([html.H6("Spread Time Series", className="graph__title")]),
                 html.Div(id='ticker', className="graph__title"),
                 dcc.Graph(id="graph-spread", config={'displayModeBar': False}, figure=dict(layout=dict(
-                    plot_bgcolor=app_color["graph_bg"], paper_bgcolor=app_color["graph_bg"],
+                    plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
                 ))),
             ], className="three-fourths column futures__price__container"),
         ])
@@ -138,7 +139,7 @@ def build_curves_tab():
             html.Div([
                 html.Div([html.H6(id="curves-title", children="Real Time Curves", className="graph__title")]),
                 dcc.Graph(id="curves-graph", config={'displayModeBar': False}, figure=dict(layout=dict(
-                    plot_bgcolor=app_color["graph_bg"], paper_bgcolor=app_color["graph_bg"],
+                    plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
                 ))),
             ], className="three-fourths column futures__price__container"),
         ])
@@ -182,7 +183,7 @@ def build_trend_tab():
             html.Div([
                 html.Div([html.H6("Trends", className="graph__title")]),
                 dcc.Graph(id="trend-graph", config={'displayModeBar': False}, figure=dict(layout=dict(
-                    plot_bgcolor=app_color["graph_bg"], paper_bgcolor=app_color["graph_bg"],
+                    plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
                 ))),
             ], className="three-fourths column futures__price__container"),
         ])
@@ -198,7 +199,7 @@ def build_pairs_tab():
                        style={"color": "#ffffff", "font-size": "14px", "margin": "10px 0"}),
                 # Control panel for refresh
                 html.Div([
-                    html.Button("🔄 Refresh Plots", 
+                    html.Button([ui_icon("refresh"), "Refresh Plots"], 
                                id="pairs-refresh-btn", 
                                n_clicks=0,
                                style={

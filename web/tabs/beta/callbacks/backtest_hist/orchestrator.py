@@ -157,7 +157,7 @@ def run_historical_allocation(
 
     if len(selected_factors) < 2:
         raise BacktestInputError(
-            "⚠️ Please select at least 2 factors in the Factor tab first",
+            "Please select at least 2 factors in the Factor tab first",
             "Go to Factor tab and select factors for the analysis pool.",
         )
 
@@ -168,7 +168,7 @@ def run_historical_allocation(
     if len(available_factors) < 2:
         missing = [f for f in selected_factors if f not in risk_factors.columns]
         raise BacktestInputError(
-            f"⚠️ Only {len(available_factors)} of selected factors found in data",
+            f"Only {len(available_factors)} of selected factors found in data",
             f"Missing factors: {missing}",
         )
 

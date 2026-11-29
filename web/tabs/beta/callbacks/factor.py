@@ -22,6 +22,9 @@ from ..data import (
     SELECTED_FACTOR_POOL,
     get_assets_from_factors,
 )
+from web.tabs.ui.styles import POS
+from web.tabs.ui.styles import GRID
+from web.tabs.ui.components import status as ui_status
 
 
 def register_factor_callbacks(app):
@@ -140,7 +143,7 @@ def register_factor_callbacks(app):
         if not selected_factors:
             empty_fig = go.Figure()
             empty_fig.update_layout(title="Please select factors from the dropdowns above",
-                                xaxis={'visible': False}, yaxis={'visible': False}, template=THEME['chart_template'], paper_bgcolor=THEME['bg_main'], plot_bgcolor=THEME['bg_main'], font={'color': THEME['text_main']})
+                                xaxis={'visible': False}, yaxis={'visible': False}, template=THEME['chart_template'], paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', font={'color': THEME['text_main']})
             return empty_fig
         
         try:
@@ -183,10 +186,10 @@ def register_factor_callbacks(app):
                     bgcolor=THEME['bg_card'], activecolor=THEME['accent'], font=dict(size=11, color='#000'), x=0, y=1.02
                 ),
                 type="date",
-                gridcolor=THEME['table_header']
+                gridcolor=GRID
             )
 
-            yaxis_config = dict(gridcolor=THEME['table_header'], autorange=True)
+            yaxis_config = dict(gridcolor=GRID, autorange=True)
 
             # Default to 3M rather than "All" when data exists.
             if x_max_all is not None and x_min_all is not None:
@@ -213,7 +216,7 @@ def register_factor_callbacks(app):
             fig.update_layout(
                 xaxis_title="Date", yaxis_title="Value", hovermode='x unified',
                 template=THEME['chart_template'], height=520,
-                paper_bgcolor=THEME['bg_main'], plot_bgcolor=THEME['bg_main'],
+                paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
                 font={'color': THEME['text_main']},
                 margin=dict(t=60, b=50, l=60, r=30),
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1, font={'color': THEME['text_main']}),
@@ -335,11 +338,11 @@ def register_factor_callbacks(app):
         total = (len(ir_factors) + len(cr_factors) + len(fx_factors or [])
                  + len(eq_factors or []) + len(cmd_factors or []))
         if total == 0:
-            message = "⚠️ No factors selected. Please select at least 2 factors for correlation analysis."
+            message = ui_status("warn", "No factors selected. Please select at least 2 factors for correlation analysis.")
         elif total == 1:
             message = f"ℹ️ {total} factor selected. Need at least 2 for correlation analysis."
         else:
-            message = f"✅ {total} factors selected in pool (shared with Backtest tab)"
+            message = ui_status("ok", f"{total} factors selected in pool (shared with Backtest tab)")
 
         return message, store_data
     
@@ -391,7 +394,7 @@ def register_factor_callbacks(app):
             selected_factors.extend(cmd_factors)
         
         if len(selected_factors) < 2:
-            return html.Div(), html.Div("⚠️ Please select at least 2 factors for correlation analysis.",
+            return html.Div(), html.Div(ui_status("warn", "Please select at least 2 factors for correlation analysis."),
                           style={'color': THEME['warning'], 'padding': '20px', 'textAlign': 'center'}), html.Div(), []
 
         try:
@@ -405,7 +408,7 @@ def register_factor_callbacks(app):
             # Filter to only selected factors
             available_factors = [f for f in selected_factors if f in factor_levels.columns]
             if len(available_factors) < 2:
-                return html.Div(), html.Div(f"⚠️ Only {len(available_factors)} of selected factors have data. Need at least 2.",
+                return html.Div(), html.Div(ui_status("warn", f"Only {len(available_factors)} of selected factors have data. Need at least 2."),
                               style={'color': THEME['warning'], 'padding': '20px', 'textAlign': 'center'}), html.Div(), []
 
             factor_levels = factor_levels[available_factors]
@@ -635,7 +638,7 @@ def register_factor_callbacks(app):
             # below the table/matrix (matches the guide's layout).
             recommendation_div = html.Div([
                 html.Div("Diversified Asset Recommendation",
-                         style={'fontSize': '13px', 'fontWeight': '600', 'color': '#34d399', 'marginBottom': '8px'}),
+                         style={'fontSize': '13px', 'fontWeight': '600', 'color': POS, 'marginBottom': '8px'}),
                 html.Div(
                     f"Based on {len(top_factors_list)} low-correlation factors, {len(diversified_assets)} assets are recommended:",
                     style={'color': 'var(--text-muted)', 'fontSize': '11px', 'marginBottom': '10px'}
@@ -659,11 +662,11 @@ def register_factor_callbacks(app):
                     n_clicks=0,
                     disabled=len(diversified_assets) == 0,
                     style={
-                        'background': '#34d399' if diversified_assets else 'var(--text-muted)',
+                        'background': POS if diversified_assets else 'var(--text-muted)',
                         'color': '#06281c',
                         'padding': '8px 18px',
                         'border': 'none',
-                        'borderRadius': '5px',
+                        'borderRadius': '4px',
                         'cursor': 'pointer' if diversified_assets else 'not-allowed',
                         'fontWeight': '700',
                         'fontSize': '11px',

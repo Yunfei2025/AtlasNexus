@@ -25,6 +25,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from dash import dcc, html, dash_table
+from dash.dash_table.Format import Format, Scheme
 from dash.dependencies import Input, Output
 
 from settings.paths import DIR_INPUT, DIR_DATA
@@ -32,21 +33,10 @@ from settings.paths import DIR_INPUT, DIR_DATA
 _OTR_STICKY_STATE_PATH = str(DIR_INPUT / "market_otr_sticky_state.json")
 
 # ── Theme ────────────────────────────────────────────────────────────────────
-THEME = {
-    "bg_main":       "#0a1428",
-    "bg_card":       "#122a4c",
-    "bg_input":      "#17345c",
-    "text_main":     "#e9eef8",
-    "text_sub":      "#a4b6d2",
-    "accent":        "#3d8bd4",
-    "accent_light":  "#45b6e6",
-    "table_header":  "#1e3a5f",
-    "positive":      "#2f9d6b",
-    "negative":      "#d56b6b",
-    "positive_bar":  "rgba(44,110,77,0.55)",
-    "negative_bar":  "rgba(138,58,58,0.55)",
-    "neutral_bar":   "rgba(31,58,94,0.65)",
-}
+from web.tabs.ui.styles import book_theme
+from web.tabs.ui.components import icon as ui_icon
+
+THEME = book_theme("market")
 
 _ROW_KEY_COL = "__row_key"
 
@@ -155,6 +145,24 @@ def _bar_styles_zscore(
 
 
 # ── Shared table style helpers ────────────────────────────────────────────────
+# Fixed decimals per column (display only; cell values are unchanged). Text
+# placeholders such as "—" pass through as text.
+_DECIMALS = {
+    "Close (%)": 4, "Quote (%)": 4,           # rates: always 4 dp
+    "Chg (bp)": 2, "CR (3m, bp)": 2,           # bp figures: always 2 dp
+    "CGB_CR": 2, "CDB_CR": 2,
+}
+
+
+def _col(col_id: str, name: str | None = None) -> dict:
+    """DataTable column dict; numeric with fixed decimals when listed in _DECIMALS."""
+    col = {"name": name if name is not None else col_id, "id": col_id}
+    if col_id in _DECIMALS:
+        col["type"] = "numeric"
+        col["format"] = Format(precision=_DECIMALS[col_id], scheme=Scheme.fixed)
+    return col
+
+
 def _dt_style(
     id_: str,
     columns: list[dict],
@@ -585,7 +593,7 @@ def _render_bond_table(df: pd.DataFrame, table_id: str) -> Any:
 
     _ref_labels = {"Tenor": "Tenor", "CGB": "CGB", "CGB_CR": "CR,3m",
                    "CDB": "CDB", "CDB_CR": "CR,3m"}
-    cols_ref = [{"name": _ref_labels.get(c, c), "id": c} for c in df.columns]
+    cols_ref = [_col(c, _ref_labels.get(c, c)) for c in df.columns]
     ref_styles: list[dict] = []
     for cr_col in ["CGB_CR", "CDB_CR"]:
         if cr_col in df.columns:
@@ -638,7 +646,7 @@ def build_market_data_layout() -> html.Div:
                                "lineHeight": "var(--lh-snug)"},
                     ),
                     html.Button(
-                        "↻ Refresh",
+                        [ui_icon("refresh"), "Refresh"],
                         id="market-data-refresh-btn",
                         n_clicks=0,
                         style={
@@ -781,7 +789,7 @@ def register_market_data_callbacks(app) -> None:
         if df_mm.empty:
             tbl_mm = html.Span("Data unavailable", style={"color": THEME["text_sub"], "fontSize": "12px"})
         else:
-            cols_mm = [{"name": c, "id": c} for c in df_mm.columns]
+            cols_mm = [_col(c) for c in df_mm.columns]
             mm_styles: list[dict] = []
             for bar_col in ["Chg (bp)", "CR (3m, bp)"]:
                 if bar_col in df_mm.columns:

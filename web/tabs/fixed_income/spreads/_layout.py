@@ -6,6 +6,7 @@ from __future__ import annotations
 from dash import dcc, html
 
 from ..common import _fi_card_header
+from web.tabs.ui.components import icon as ui_icon
 
 
 def build_spreads_layout():
@@ -117,7 +118,7 @@ def build_spreads_layout():
                         ),
                     ]),
                     html.Button(
-                        "↻ Refresh", id="alpha-spread-refresh-btn", n_clicks=0,
+                        [ui_icon("refresh"), "Refresh"], id="alpha-spread-refresh-btn", n_clicks=0,
                         style={'padding': '6px 12px', 'background': 'var(--accent-amber)', 'color': 'var(--navy-950)',
                                'border': 'none', 'borderRadius': '4px', 'fontSize': '10px', 'fontWeight': '700',
                                'cursor': 'pointer', 'width': '100%'},
@@ -125,7 +126,7 @@ def build_spreads_layout():
                     html.Div(id="alpha-spread-updated-at", style={'fontSize': '8px', 'color': 'var(--text-muted)'}),
                 ], style={'padding': '12px 14px', 'display': 'flex', 'flexDirection': 'column', 'gap': '12px'}),
             ], style={'width': '220px', 'flexShrink': '0', 'border': '1px solid var(--border-strong)',
-                      'borderRadius': '8px', 'overflow': 'hidden'}),
+                      'borderRadius': '4px', 'overflow': 'hidden'}),
 
             # Daily Spread Statistics + Spread Time Series (stacked vertically on right)
             html.Div([
@@ -143,7 +144,7 @@ def build_spreads_layout():
                             style={'padding': '12px 16px', 'height': '350px'},
                         ),
                     ),
-                ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'overflow': 'hidden',
+                ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden',
                           'backgroundColor': 'transparent', 'flex': '1'}),
 
                 # Spread Time Series
@@ -167,7 +168,7 @@ def build_spreads_layout():
                         # panel, so two legible rows need more headroom.
                         style={'padding': '8px', 'height': '520px'},
                     ),
-                ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'overflow': 'hidden',
+                ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden',
                           'backgroundColor': 'transparent', 'flex': '1'}),
             ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '10px', 'flex': '1', 'minWidth': '0'}),
         ], style={'display': 'flex', 'gap': '12px', 'alignItems': 'flex-start'}),
@@ -178,7 +179,7 @@ def build_spreads_layout():
             html.Div([
                 html.Div([
                     html.Span(id="spread-seasonal-stats-title", children="Monthly Statistics",
-                              style={'fontSize': '13px', 'fontWeight': '600', 'color': 'var(--text-primary)'}),
+                              style={'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}),
                     html.Span(id="spread-seasonal-stats-badge", children="Directional bias", style={
                         'fontSize': '9px', 'color': 'var(--text-muted)', 'background': 'var(--surface-input)',
                         'padding': '2px 7px', 'borderRadius': '3px', 'border': '1px solid var(--border-default)',
@@ -187,7 +188,7 @@ def build_spreads_layout():
                           'padding': '11px 16px', 'background': 'var(--surface-panel)',
                           'borderBottom': '1px solid var(--border-strong)'}),
                 html.Div(id="spread-seasonal-stats", style={'padding': '12px 16px', 'overflow': 'auto', 'maxHeight': '340px'}),
-            ], style={'flex': '0 0 300px', 'border': '1px solid var(--border-strong)', 'borderRadius': '8px',
+            ], style={'flex': '0 0 300px', 'border': '1px solid var(--border-strong)', 'borderRadius': '4px',
                       'overflow': 'hidden', 'backgroundColor': 'transparent'}),
 
             # Seasonal Pattern — right, flex 1
@@ -203,7 +204,7 @@ def build_spreads_layout():
                     style={"height": "340px", 'padding': '8px'},
                 ),
             ], style={'flex': '1', 'minWidth': '0', 'border': '1px solid var(--border-strong)',
-                      'borderRadius': '8px', 'overflow': 'hidden', 'backgroundColor': 'transparent'}),
+                      'borderRadius': '4px', 'overflow': 'hidden', 'backgroundColor': 'transparent'}),
         ], style={'display': 'flex', 'gap': '12px', 'alignItems': 'stretch'}),
 
     ], style={'padding': '10px', 'display': 'flex', 'flexDirection': 'column', 'gap': '10px'})

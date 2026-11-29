@@ -25,6 +25,7 @@ from .daily import daily_state, fetch_tail
 from .monitor import is_night_day, live_state, night_led_state, night_state
 from .pool import CONTRACT_MULTIPLIER, MAX_BOOK, select_book, size_position
 from .today import _AMBER, _GREEN, _RED, _TH, _note, _row, _table, _td, signal_cell
+from web.tabs.ui.components import status as ui_status
 
 INTERVAL_CHOICES_MIN = (5, 10, 15)
 
@@ -105,7 +106,7 @@ def _tile(label, value, color='var(--text-primary)', sub=None):
                                'color': 'var(--text-muted)'}),
         html.Div(value, style={'fontSize': '16px', 'fontWeight': '700', 'color': color}),
         html.Div(sub or '', style={'fontSize': '9px', 'color': 'var(--text-muted)'}),
-    ], style={'padding': '6px 12px', 'border': '1px solid var(--border-default)', 'borderRadius': '6px',
+    ], style={'padding': '6px 12px', 'border': '1px solid var(--border-default)', 'borderRadius': '4px',
               'minWidth': '120px'})
 
 
@@ -140,7 +141,7 @@ def _ticket_card(a, day, muted=False):
                                          'color': 'var(--text-muted)' if muted else d_col, 'margin': '2px 0'}),
             html.Div(' · '.join(detail), style={'fontSize': '10px', 'color': 'var(--text-secondary)'})]
     if a.get('warn') and not muted:
-        body.append(html.Div(f"⚠ {a['warn']}", style={'fontSize': '10px', 'color': _AMBER, 'fontWeight': '600'}))
+        body.append(html.Div(ui_status("warn", f"{a['warn']}"), style={'fontSize': '10px', 'color': _AMBER, 'fontWeight': '600'}))
     controls = html.Div([
         dcc.Checklist(id={'type': 'fd-done', 'key': a['key'], 'day': day, 'lots': int(a['lots'])},
                       options=[{'label': ' Done', 'value': 'done'}],
@@ -180,7 +181,7 @@ def orders_view(actions_by_day, held, pnl_cny, loss_limit_cny, running):
     ], style={'display': 'flex', 'gap': '8px', 'flexWrap': 'wrap'})
     out = [strip]
     if used >= 1:
-        out.append(_note("⚠ Daily loss limit reached by your logged trades: stop opening new positions today.", _RED))
+        out.append(_note(ui_status("warn", "Daily loss limit reached by your logged trades: stop opening new positions today."), _RED))
     if todo:
         out += [_ticket_card(a, day) for day, a in todo]
     else:
@@ -249,11 +250,11 @@ def live_view(rows, fetch, state, now=None, sizing=None, health=None, stored=Non
         for r in rows:
             g = r.get('gap')
             if g:
-                out.append(_note(f"⚠ {r['product']}: the bar cache ends {g['last']:%m-%d} and is missing "
+                out.append(_note(ui_status("warn", f"{r['product']}: the bar cache ends {g['last']:%m-%d} and is missing "
                                  f"{', '.join(f'{d:%m-%d}' for d in g['missing'])}, so today's signals are replayed "
                                  f"across that gap and differ from what the Research backtest would trade (its bands "
                                  f"and averages need the previous sessions). Today (net) is not evidence and is kept "
-                                 f"out of the Monitor statuses. Update the tick files and Sync bar cache to fix it.",
+                                 f"out of the Monitor statuses. Update the tick files and Sync bar cache to fix it."),
                                  _AMBER))
             if r['exited_at'] is not None:
                 out.append(_note(f"{r['product']}: stop / target hit at {r['exited_at']:%H:%M}; flat until the "
@@ -585,9 +586,11 @@ function(n, data) {
 
 ALERTS_JS = """
 function(n) {
-    if (!window.Notification) { return '🔔 Not supported in this browser'; }
-    if (Notification.permission === 'granted') { return '🔔 Alerts on'; }
+    // Bell line icon (web/assets/icons.css) + label, same as the initial button.
+    var bell = {type: 'Span', namespace: 'dash_html_components', props: {className: 'an-icon an-icon-bell'}};
+    if (!window.Notification) { return [bell, 'Not supported in this browser']; }
+    if (Notification.permission === 'granted') { return [bell, 'Alerts on']; }
     Notification.requestPermission();
-    return '🔔 Allow in the browser prompt, then click again';
+    return [bell, 'Allow in the browser prompt, then click again'];
 }
 """

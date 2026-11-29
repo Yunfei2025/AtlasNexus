@@ -91,8 +91,8 @@ body, .app__container {
   --an-r: 4px;
   --an-t: 0.15s ease;
   --radius-xs: 3px;
-  --radius-sm: 5px;
-  --radius-md: 8px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
   --dur-fast:   0.1s;
   --dur-normal: 0.15s;
   --ease-standard: ease;
@@ -164,20 +164,22 @@ body, .app__container {
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
+  flex-wrap: wrap !important;
   max-width: var(--app-max-w) !important;
   margin: 0 auto !important;
-  padding: 26px var(--app-pad-x) 0 !important;
+  padding: 12px var(--app-pad-x) 6px !important;   /* compact: one ~40px row */
   box-sizing: border-box !important;
-  gap: 16px !important;
+  gap: 6px 16px !important;
 }
 
 /* Display-weight app title */
 .app__header__title {
-  font-family: var(--type-display-family) !important;
-  font-weight: var(--type-display-weight) !important;
-  font-size: var(--type-display-size) !important;
-  line-height: var(--type-display-lh) !important;
-  letter-spacing: var(--ls-display) !important;
+  font-family: var(--font-sans) !important;
+  font-weight: 600 !important;
+  font-size: 13px !important;
+  line-height: 20px !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
   color: var(--an-text) !important;
   margin: 0 !important;
 }
@@ -202,66 +204,59 @@ body, .app__container {
 .app__header__right {
   display: flex !important;
   align-items: center !important;
-  gap: 10px !important;
+  flex-wrap: wrap !important;
+  gap: 4px 14px !important;
 }
 
 .an-meta-chip {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 2px !important;
-  background: var(--surface-panel) !important;
-  border: 1px solid var(--border-default) !important;
-  border-radius: 4px !important;
-  padding: 5px 11px !important;
+  display: inline-flex !important;
+  align-items: baseline !important;
+  gap: 6px !important;
   user-select: none !important;
 }
 .an-meta-chip__label {
-  font-family: var(--type-th-family) !important;
-  font-weight: var(--type-th-weight) !important;
-  font-size: var(--type-th-size) !important;
-  line-height: var(--type-th-lh) !important;
-  color: var(--text-faint) !important;
+  font-family: var(--font-mono) !important;
+  font-weight: 400 !important;
+  font-size: 11px !important;
+  letter-spacing: 0.04em !important;
+  color: var(--text-muted) !important;
 }
 .an-meta-chip__value {
-  font-family: var(--type-meta-family) !important;
-  font-weight: var(--type-meta-weight) !important;
-  font-size: var(--type-meta-size) !important;
-  line-height: var(--type-meta-lh) !important;
-  color: var(--text-secondary) !important;
+  font-family: var(--font-mono) !important;
+  font-weight: 500 !important;
+  font-size: 11px !important;
+  color: var(--an-text) !important;
 }
 
 .an-header-divider {
   width: 1px !important;
-  height: 34px !important;
+  height: 12px !important;
   background: var(--border-default) !important;
   flex-shrink: 0 !important;
 }
 
 .an-live-clock {
-  font-family: var(--type-meta-family) !important;
-  font-weight: var(--type-meta-weight) !important;
-  font-size: var(--type-meta-size) !important;
-  line-height: var(--type-meta-lh) !important;
+  font-family: var(--font-mono) !important;
+  font-weight: 400 !important;
+  font-size: 11px !important;
   color: var(--text-secondary) !important;
-  letter-spacing: 0.04em !important;
-  min-width: 68px !important;
-  text-align: center !important;
+  font-variant-numeric: tabular-nums !important;
+  white-space: nowrap !important;
 }
 
 .an-manual-btn {
   display: inline-flex !important;
   align-items: center !important;
-  gap: 5px !important;
-  font-family: var(--type-th-family) !important;
+  font-family: var(--font-sans) !important;
   font-weight: 600 !important;
-  font-size: 11px !important;
-  letter-spacing: 0.06em !important;
+  font-size: 10px !important;
+  letter-spacing: 0.08em !important;
   text-transform: uppercase !important;
-  color: var(--an-text) !important;
-  background: var(--surface-panel) !important;
-  border: 1px solid var(--border-default) !important;
-  border-radius: 4px !important;
-  padding: 6px 12px !important;
+  color: var(--text-secondary) !important;
+  background: transparent !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 2px !important;
+  padding: 2px 7px !important;
   text-decoration: none !important;
   white-space: nowrap !important;
   cursor: pointer !important;
@@ -286,40 +281,50 @@ body, .app__container {
   display: inline-flex !important;
   align-items: center !important;
   gap: 5px !important;
+  font-family: var(--font-mono) !important;
   font-size: 11px !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.06em !important;
-  padding: 2px 9px !important;
-  border-radius: 20px !important;
-  border: 1px solid transparent !important;
+  font-weight: 400 !important;
+  letter-spacing: 0 !important;
+  color: var(--text-secondary) !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
   white-space: nowrap !important;
-  transition: opacity var(--an-t) !important;
 }
 .an-status-pill .dot {
   width: 6px !important;
   height: 6px !important;
   border-radius: 50% !important;
-  background: currentColor !important;
+  background: var(--text-faint) !important;
+  flex-shrink: 0 !important;
 }
-.an-status-pill.ok     { 
-  background: rgba(39,174,96,.12) !important;
-  color: #27ae60 !important;
-  border-color: rgba(39,174,96,.3) !important;
+.an-status-pill.ok .dot { background: var(--positive, #41b078) !important; }
+.an-status-pill.warn .dot { background: var(--accent-amber, #e0a23c) !important; }
+.an-status-pill.error .dot { background: var(--negative, #d56b6b) !important; }
+.an-status-pill.idle .dot { background: var(--text-faint, #4a5d7c) !important; }
+
+/* Header status strip (Wind, bar cache, running job): inline items with a gap */
+.an-header-status {
+  display: inline-flex !important;
+  align-items: center !important;
+  flex-wrap: wrap !important;
+  gap: 4px 14px !important;
 }
-.an-status-pill.warn   { 
-  background: rgba(243,156,18,.12) !important;
-  color: #f39c12 !important;
-  border-color: rgba(243,156,18,.3) !important;
+
+/* Trading session label in the header (DAY / NIGHT / LUNCH / PRE-OPEN / CLOSED) */
+.an-session {
+  font-family: var(--font-mono) !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.08em !important;
+  padding: 1px 5px !important;
+  border-radius: 2px !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-muted) !important;
 }
-.an-status-pill.error  { 
-  background: rgba(192,57,43,.12) !important;
-  color: #e74c3c !important;
-  border-color: rgba(192,57,43,.3) !important;
-}
-.an-status-pill.idle   {
-  background: rgba(100,115,140,.08) !important;
-  color: var(--an-muted) !important;
-  border-color: rgba(100,115,140,.25) !important;
+.an-session.live {
+  color: var(--positive, #41b078) !important;
+  border-color: rgba(65,176,120,0.45) !important;
 }
 
 /* ── Buttons ──────────────────────────────────────────────────── */
@@ -343,6 +348,84 @@ button:disabled {
   opacity: 0.45 !important;
   cursor: not-allowed !important;
   filter: none !important;
+}
+
+/* ── Loading bar (web.tabs.ui.components.loading) ─────────────────
+   Replaces dcc.Loading spinners: a 2px accent bar sweeping across the top
+   of the area while the dimmed content stays in place.                  */
+.an-loadbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+}
+.an-loadbar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 35%;
+  background: var(--book-accent, var(--an-blue));
+  animation: an-loadbar-sweep 1.1s ease-in-out infinite;
+}
+@keyframes an-loadbar-sweep {
+  from { left: -35%; }
+  to   { left: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .an-loadbar::before { animation: none; left: 0; width: 100%; opacity: 0.6; }
+}
+
+/* ── Button colors (UI polish step 7) ─────────────────────────────
+   Color only where it means something. Plain buttons (no class) are a
+   neutral outline; each panel's main run action is filled with the book
+   accent (--book-accent on #an-main-content); destructive actions get a red
+   outline. Buttons whose style carries state (book toggles, column pills,
+   table sort headers, x-delete buttons, data-viewer tree) are left alone.
+   Keep the exemption list free of #id selectors: an id there would raise
+   the neutral rule's specificity above the primary/danger rules below.   */
+.app__content button:not([class]):not(
+    [id*="-sort-th"], [id^="summary-book-"], [id^="summary-col-pill"], [id*="an-dv-"],
+    [id*="curated-del"], [id*="alpha-candidate-remove"], [id*="row-delete"],
+    [id="risk-inventory-toggle-btn"]) {
+  background: var(--surface-input) !important;
+  background-image: none !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-strong) !important;
+}
+.app__content button:not([class]):not(
+    [id*="-sort-th"], [id^="summary-book-"], [id^="summary-col-pill"], [id*="an-dv-"],
+    [id*="curated-del"], [id*="alpha-candidate-remove"], [id*="row-delete"],
+    [id="risk-inventory-toggle-btn"]):hover {
+  border-color: var(--text-secondary) !important;
+  filter: none !important;
+}
+/* Primary run actions — one per panel */
+.app__content :is(
+    #an-btn-eod, #an-btn-backtest,
+    #alpha-scan-btn, #alpha-pca-scan-btn, #alpha-corr-btn, #alpha-score-btn,
+    #bt-run-individual-btn, #bt-run-portfolio-btn,
+    #factor-predict-btn, #rank-correlations-btn, #beta-run-button,
+    #rfbt-run-btn, #run-history-button,
+    #bf-run-button, #bf-wf-run, #bf-wf-approve,
+    #fd-pf-add, #fd-live-start, #vol-run-analysis-btn,
+    #summary-combo-run, #tickets-generate-btn) {
+  background: var(--book-accent, var(--an-blue)) !important;
+  background-image: none !important;
+  border: 1px solid var(--book-accent, var(--an-blue)) !important;
+  color: #0a1428 !important;
+  font-weight: 600 !important;
+}
+/* Destructive actions */
+.app__content :is(#alpha-clear-basket-btn, #summary-delete-all-btn, #fd-mon-halt-now,
+    [id*="fd-pf-remove"], button.an-btn-danger) {
+  background: transparent !important;
+  background-image: none !important;
+  border: 1px solid var(--negative, #d56b6b) !important;
+  color: var(--negative, #d56b6b) !important;
 }
 
 /* ── dcc.Dropdown (React-Select 2.x) ──────────────────────────── */
@@ -544,44 +627,64 @@ input.dash-input-element[type="number"]::-webkit-inner-spin-button {
   background: var(--an-navy-500) !important;
 }
 
-/* ── DataTable ────────────────────────────────────────────────── */
+/* ── DataTable (blotter style) ────────────────────────────────────
+   Horizontal rules only, mono tabular figures, uppercase sans headers.
+   Text color is NOT forced here: tables color P&L / BUY / SELL cells
+   inline (style_data_conditional, style_cell), and an !important color
+   would override those. Numeric columns are right-aligned by
+   an_table_align.js, which adds .an-num to their cells.            */
 .dash-table-container .dash-spreadsheet-container {
-  border: 1px solid var(--an-border2) !important;
-  border-radius: var(--an-r) !important;
+  border: 1px solid var(--border-default, #1e3a5f) !important;
+  border-radius: 3px !important;
   overflow: hidden !important;
 }
 
 /* Header row */
 .dash-table-container .dash-header {
-  background: var(--an-navy-700) !important;
-  color: var(--an-muted) !important;
-  font-family: var(--font-mono) !important;
-  font-size: 11px !important;
+  background: var(--an-navy-800) !important;
+  color: var(--text-muted, #6f83a3) !important;
+  font-family: var(--font-sans) !important;
+  font-size: 10px !important;
   font-weight: 600 !important;
-  letter-spacing: 0.07em !important;
+  letter-spacing: 0.09em !important;
   text-transform: uppercase !important;
-  border-top: 1px solid var(--an-border2) !important;
-  border-left: 1px solid var(--an-border2) !important;
-  border-bottom: 1px solid var(--an-border) !important;
-  border-right: 1px solid var(--an-border2) !important;
+  border: none !important;
+  border-bottom: 1px solid var(--border-strong, #2a517f) !important;
   padding: 7px 10px !important;
+  white-space: nowrap !important;
 }
 
-/* Data cells — IMPORTANT: no !important on background to allow style_data_conditional to work */
+/* Data cells — no !important on background or color, so conditional styles win */
 .dash-table-container .dash-cell {
-  color: var(--an-text) !important;
+  color: var(--an-text);
   font-family: var(--font-mono) !important;
-  border-top: 1px solid var(--an-border2) !important;
-  border-left: 1px solid var(--an-border2) !important;
-  border-bottom: 1px solid var(--an-border2) !important;
-  border-right: 1px solid var(--an-border2) !important;
+  font-variant-numeric: tabular-nums !important;
+  border: none !important;
+  border-bottom: 1px solid rgba(255,255,255,0.06) !important;
   font-size: 12px !important;
+  line-height: 16px !important;
   padding: 5px 10px !important;
+}
+
+/* Label columns left, numeric columns (marked by an_table_align.js) right */
+.dash-table-container .dash-cell:not(.an-num),
+.dash-table-container .dash-header:not(.an-num) {
+  text-align: left !important;
+}
+.dash-table-container .dash-header:not(.an-num) > div {
+  justify-content: flex-start !important;
+}
+.dash-table-container .dash-cell.an-num,
+.dash-table-container .dash-header.an-num {
+  text-align: right !important;
+}
+.dash-table-container .dash-header.an-num > div {
+  justify-content: flex-end !important;
 }
 
 /* Row hover — subtle background */
 .dash-table-container .dash-spreadsheet-inner tr:hover .dash-cell {
-  background: rgba(42,82,152,.18) !important;
+  background: rgba(255,255,255,0.035) !important;
 }
 
 /* BUT if a cell has no conditional, fall back to navy */
@@ -701,58 +804,63 @@ pre {
   border-radius: var(--an-r) !important;
 }
 .an-tab {
-  background: linear-gradient(
-    180deg,
-    var(--an-navy-300) 0%,
-    #2b3b58 100%
-  ) !important;
-  color: var(--an-muted) !important;
-  border: 1px solid var(--an-border2) !important;
-  border-bottom: none !important;
+  background: transparent !important;
+  color: var(--text-muted) !important;
+  border: none !important;
+  border-bottom: 2px solid transparent !important;
   font-size: 13px !important;
   font-weight: 500 !important;
   letter-spacing: 0.01em !important;
-  padding: 10px 20px !important;
-  border-radius: 4px 4px 0 0 !important;
-  transition: background 0.15s, color 0.15s !important;
+  padding: 9px 16px !important;
+  border-radius: 0 !important;
+  transition: color 0.15s, border-color 0.15s !important;
   /* ↓ prevent Dash flex-stretch */
   flex: 0 0 auto !important;
-  min-width: 110px !important;
+  min-width: 0 !important;
   text-align: center !important;
   white-space: nowrap !important;
 }
 .an-tab:hover {
-  background: var(--an-navy-500) !important;
+  background: transparent !important;
   color: var(--an-text) !important;
 }
 .an-tab--selected {
-  background: var(--an-navy-800) !important;
+  background: transparent !important;
   color: var(--an-text) !important;
-  border: 1px solid var(--an-border2) !important;
+  border: none !important;
   border-bottom: 2px solid var(--book-accent, var(--an-blue)) !important;
-  border-left: none !important;
-  border-top: none !important;
   font-size: 13px !important;
   font-weight: 600 !important;
   letter-spacing: 0.01em !important;
-  padding: 10px 20px !important;
-  border-radius: 4px 4px 0 0 !important;
+  padding: 9px 16px !important;
+  border-radius: 0 !important;
   /* ↓ prevent Dash flex-stretch */
   flex: 0 0 auto !important;
-  min-width: 110px !important;
+  min-width: 0 !important;
   text-align: center !important;
   white-space: nowrap !important;
 }
 
-/* Tab container: left-align, don't distribute */
-.an-tabs > div[role="tablist"] {
+/* Main tab row: ruled above (separates the header) and below. Dash 4 renders
+   tabs as div.tab-container (no role="tablist"), so target that. */
+.tab-container.an-tabs {
   display: flex !important;
   flex-direction: row !important;
   justify-content: flex-start !important;   /* ← left-align, don't distribute */
   align-items: stretch !important;
   flex-wrap: wrap !important;
+  border-top: 1px solid var(--an-border2) !important;
   border-bottom: 1px solid var(--an-border2) !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-radius: 0 !important;
   width: 100% !important;
+}
+/* Selected underline sits on the row's line instead of above it */
+.tab-container.an-tabs > .an-tab,
+.tab-container.an-tabs > .an-tab--selected,
+.tab-container:has(> .tab.an-subtab) > .tab.an-subtab {
+  margin-bottom: -1px !important;
 }
 
 /* ── Sub-tabs (dcc.Tab via className — replaces summary_subtab_style dicts) ── */
@@ -762,7 +870,7 @@ div.tab.an-subtab {
   color: var(--an-muted) !important;
   font-size: 12px !important;
   font-weight: 500 !important;
-  padding: 10px 24px !important;
+  padding: 7px 18px !important;
   border: none !important;
   border-bottom: 2px solid transparent !important;
   letter-spacing: 0.03em !important;
@@ -789,9 +897,9 @@ div.tab.an-subtab--selected {
 .tab.an-subtab--green.an-subtab--selected  { border-bottom-color: var(--an-green)  !important; color: var(--an-green)  !important; }
 .tab.an-subtab--purple.an-subtab--selected { border-bottom-color: var(--an-purple) !important; color: var(--an-purple) !important; }
 
-/* Sub-tab container: left-align, border-bottom as the track */
+/* Sub-tab row: left-align, ruled below */
 .tab-container.an-subtab,
-div[role="tablist"]:has(> .tab.an-subtab) {
+.tab-container:has(> .tab.an-subtab) {
   display: flex !important;
   flex-direction: row !important;
   justify-content: flex-start !important;
@@ -799,13 +907,45 @@ div[role="tablist"]:has(> .tab.an-subtab) {
   gap: 0 !important;
 }
 
+/* ── Page titles: one size for every subtab's H1 (inline sizes varied 20–22px) ── */
+.app__content h1 {
+  font-family: var(--font-sans) !important;
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  line-height: 1.3 !important;
+}
+
+/* ── Text / number inputs (Dash 4 dcc.Input) ──────────────────────
+   dcc.Input renders <div class="dash-input-container" style=…><input/></div>.
+   The Python style (border, padding, radius) lands on the wrapper, so the
+   inner <input> must not draw a second box. Height matches dropdowns (34px). */
+.dash-input-container {
+  display: flex;             /* not !important: an inline display:none (hidden legacy inputs) must win */
+  align-items: center !important;
+  min-height: 34px !important;
+  box-sizing: border-box !important;
+}
+.dash-input-container > input.dash-input-element {
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 0 4px !important;
+  height: auto !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  background: transparent !important;
+}
+.dash-input-container:focus-within {
+  border-color: var(--an-cyan) !important;
+  box-shadow: 0 0 0 2px rgba(69,182,230,.18) !important;
+}
+
 /* ── Card panels (replaces _card_style / _card_hdr Python dicts) ───────── */
 .an-card {
   background: var(--surface-panel) !important;   /* navy-700 */
   border: 1px solid var(--an-border2) !important; /* all sides */
-  border-left: none !important;                   /* remove accent left bar */
-  border-top: 2px solid var(--book-accent, var(--an-blue)) !important; /* top accent */
-  border-radius: var(--radius-md) !important;    /* 8px all corners */
+  border-radius: var(--radius-md) !important;    /* 4px; plain 1px border, no accent bar */
   padding: 0 !important;                          /* tables sit flush */
   margin: 0 !important;                           /* use gap instead of margin */
   overflow: hidden !important;
@@ -936,8 +1076,8 @@ div[role="tablist"]:has(> .tab.an-subtab) {
   gap: 4px !important;
   background: var(--surface-input) !important;
   border: 1px solid var(--border-default) !important;
-  border-radius: 6px !important;
-  padding: 4px !important;
+  border-radius: 4px !important;
+  padding: 3px !important;
   margin-bottom: 0 !important;
 }
 .tab.an-pill-toggle,
@@ -958,45 +1098,67 @@ div.tab.an-pill-toggle {
 }
 .tab.an-pill-toggle:hover,
 div.tab.an-pill-toggle:hover {
-  background: rgba(47, 157, 107, 0.16) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
   color: var(--text-primary) !important;
 }
+/* Selected side: raised neutral background + accent text (not a solid color block) */
 .tab.an-pill-toggle--selected,
 div.tab.an-pill-toggle--selected {
-  background: var(--book-accent, var(--accent-green)) !important;
-  color: var(--text-on-accent) !important;
+  background: var(--an-navy-500) !important;
+  color: var(--book-accent, var(--accent-green)) !important;
   font-weight: 600 !important;
 }
 .tab.an-pill-toggle--selected:hover,
 div.tab.an-pill-toggle--selected:hover {
-  background: var(--book-accent, var(--accent-green)) !important;
+  background: var(--an-navy-500) !important;
 }
 
 /* ── KPI metric grid (Beta backtest results strip) ──────────────────────── */
+/* KPI tile row (backtest headlines, portfolio summary). One bordered strip;
+   the 1px grid gap over the border-colored background draws the separators,
+   so wrapped rows stay ruled too. Use web.tabs.ui.components.kpi_row(). */
 .an-kpi-grid {
   display: grid !important;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) !important;
-  gap: 12px !important;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important;
+  gap: 1px !important;
+  background: var(--border-default) !important;
+  border: 1px solid var(--border-default) !important;
+  border-radius: 4px !important;
+  overflow: hidden !important;
+  margin-bottom: 14px !important;
 }
 .an-kpi-cell {
   background: var(--surface-panel) !important;
-  border: 1px solid var(--border-strong) !important;
-  border-radius: 8px !important;
-  padding: 12px 8px !important;
-  text-align: center !important;
+  padding: 10px 12px !important;
+  text-align: left !important;
+  min-width: 0 !important;
 }
 .an-kpi-cell__label {
   font-size: 10px !important;
   font-weight: 600 !important;
-  letter-spacing: 0.06em !important;
+  letter-spacing: 0.09em !important;
   text-transform: uppercase !important;
   color: var(--text-muted) !important;
-  margin-bottom: 6px !important;
+  margin-bottom: 4px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
 }
 .an-kpi-cell__value {
+  font-family: var(--font-mono) !important;
+  font-variant-numeric: tabular-nums !important;
   font-size: 18px !important;
-  font-weight: 600 !important;
+  font-weight: 500 !important;
   line-height: 1.2 !important;
+  color: var(--an-text);
+  white-space: nowrap !important;
+}
+.an-kpi-cell__sub {
+  font-family: var(--font-mono) !important;
+  font-size: 11px !important;
+  color: var(--text-muted) !important;
+  margin-top: 3px !important;
+  line-height: 1.35 !important;
 }
 
 /* ── Segmented control (dcc.RadioItems rendered as pill buttons) ────────── */
@@ -1087,24 +1249,35 @@ label:not(.selected):hover .an-segmented__label {
   border-collapse: collapse !important;
   width: 100% !important;
 }
+/* Same blotter look as DataTable. Color is not forced (cells set it inline). */
 .app__container th {
-  background: var(--an-navy-500) !important;
-  color: var(--an-muted) !important;
-  font-size: var(--fs-caption) !important;
+  background: var(--an-navy-800) !important;
+  color: var(--text-muted, #6f83a3) !important;
+  font-family: var(--font-sans) !important;
+  font-size: 10px !important;
   font-weight: 600 !important;
-  letter-spacing: var(--ls-caps) !important;
+  letter-spacing: 0.09em !important;
   text-transform: uppercase !important;
-  padding: 8px 10px !important;
-  border-bottom: 1px solid var(--an-navy-500) !important;
+  padding: 7px 10px !important;
+  border-bottom: 1px solid var(--border-strong, #2a517f) !important;
+  white-space: nowrap;
 }
 .app__container td {
-  padding: 6px 10px !important;
-  border-bottom: 1px solid rgba(26,58,110,.5) !important;
-  font-size: var(--fs-body) !important;
-  color: var(--an-text) !important;
+  padding: 5px 10px !important;
+  border-bottom: 1px solid rgba(255,255,255,0.06) !important;
+  font-size: 12px !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--an-text);
+}
+.app__container td.an-num {
+  font-family: var(--font-mono) !important;
+}
+.app__container td.an-num,
+.app__container th.an-num {
+  text-align: right !important;
 }
 .app__container tr:hover td {
-  background: rgba(26,58,110,.4) !important;
+  background: rgba(255,255,255,0.035) !important;
 }
 
 /* -------------------------------------------------------------------------- */

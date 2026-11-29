@@ -16,6 +16,7 @@ from dash.dependencies import Input, Output
 
 from ..data import DIVERSIFICATION_RECOMMENDATIONS, selected_factors
 from ..layouts.portfolio import pool_display_from_factors
+from web.tabs.ui.components import status as ui_status
 
 # Candidates checklist id -> predicate on a factor code (see layouts/factor.py)
 _IR_DOMICILES = ('CN', 'US', 'EU', 'JP', 'UK')
@@ -74,7 +75,7 @@ def register_portfolio_pool_callbacks(app):
             return ["", *([dash.no_update] * n_outputs)]
         factors = DIVERSIFICATION_RECOMMENDATIONS.get('factors', [])
         if not factors:
-            return ["⚠ No recommended factors available. Please run correlation analysis first.",
+            return [ui_status("warn", "No recommended factors available. Please run correlation analysis first."),
                     *([dash.no_update] * n_outputs)]
         values = _checklist_values(factors)
-        return [f"✓ {sum(len(v) for v in values)} factors selected; the Portfolio asset pool follows.", *values]
+        return [ui_status("ok", f"{sum(len(v) for v in values)} factors selected; the Portfolio asset pool follows."), *values]

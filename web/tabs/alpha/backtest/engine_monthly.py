@@ -178,6 +178,55 @@ def build_monthly_style_schedule(
     return schedule, month_to_style
 
 
+def _align_to(ts: Optional[pd.Series], index: pd.Index) -> Optional[pd.Series]:
+    """Forward-fill ``ts`` onto ``index`` (tz-naive datetimes); None passes through."""
+    if ts is None:
+        return None
+    t = ts.copy()
+    if not isinstance(t.index, pd.DatetimeIndex):
+        t.index = pd.to_datetime(t.index, errors='coerce')
+    if getattr(t.index, 'tz', None) is not None:
+        t.index = t.index.tz_localize(None)
+    return t.reindex(index, method='ffill')
+
+
+def mr_signals(
+    s: pd.Series,
+    ou_mean: Optional[float],
+    mr_lookback: int,
+    mr_vol_span: int,
+    cr_long: Optional[pd.Series],
+    carry_z_weight: float,
+) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """(zscore, composite_z, ewm_std): the MR signals ``run_monthly_style_backtest`` trades on.
+
+    The stop is checked on ``zscore``; entries and the target on ``composite_z``. Shared with
+    Books (``backtest_state.mr_exit_levels_bp``) so its stop/target levels are the backtest's own.
+    ``cr_long`` is the BUY carry already aligned to ``s.index`` (see ``_align_to``).
+    """
+    rolling_mean = blended_mr_mean(s, ou_mean, lookback=int(mr_lookback))
+    ewm_std = s.ewm(span=max(int(mr_vol_span), 2), min_periods=max(int(mr_vol_span), 2)).std()
+    zscore = (s - rolling_mean) / ewm_std.replace(0, np.nan)
+    zscore = zscore.replace([np.inf, -np.inf], np.nan)
+
+    # Carry-adjusted composite z-score for MR entries/exits (opt-in via
+    # carry_z_weight). Ported from the parked
+    # engine_hybrid prototype: carry is scaled to the ~30d entry-decision
+    # horizon, expressed in the same units as ewm_std, clipped to ±1.5 so a
+    # single instrument's carry can shift but not dominate the price signal.
+    # NOTE on units: carry is in % of reference notional, ewm_std is a spread level in % - they differ by
+    # the duration (P&L is dspread x duration_mult), so this over-weights carry by about that factor.
+    # Dividing by duration_mult is the dimensionally right form, but with the same weight it removes most of
+    # the tilt and cuts the saved default book's Sharpe 2.91 -> 2.61 (2.56 with no tilt at all): the weight
+    # and the +-1.5 clip are tuned against the current scale. Re-tune them together if this is ever changed.
+    if carry_z_weight and cr_long is not None:
+        carry_sigma = ((cr_long * 30.0 / 90.0) / ewm_std.replace(0, np.nan)).clip(-1.5, 1.5).fillna(0.0)
+        composite_z = zscore - float(carry_z_weight) * carry_sigma
+    else:
+        composite_z = zscore
+    return zscore, composite_z, ewm_std
+
+
 def run_monthly_style_backtest(
     spread_ts: pd.Series,
     month_to_style: Dict[pd.Period, str],
@@ -314,10 +363,12 @@ def run_monthly_style_backtest(
     # even though the spread is still moving in relative terms. EWMA reacts
     # within its span instead of carrying stale high-vol history, which keeps
     # the z-score's entry rate roughly stable across vol regimes.
-    rolling_mean = blended_mr_mean(s, ou_mean, lookback=int(mr_lookback))
-    ewm_std = s.ewm(span=max(int(mr_vol_span), 2), min_periods=max(int(mr_vol_span), 2)).std()
-    zscore = (s - rolling_mean) / ewm_std.replace(0, np.nan)
-    zscore = zscore.replace([np.inf, -np.inf], np.nan)
+    # The carry-adjusted composite (see mr_signals) is built below once carry is aligned.
+    cr_long = _align_to(carry_roll_ts, s.index)
+    cr_sell = _align_to(carry_roll_sell_ts, s.index)
+    cr_fallback = (carry_roll_bp or 0.0) / 100.0
+    zscore, composite_z, ewm_std = mr_signals(s, ou_mean, int(mr_lookback), int(mr_vol_span),
+                                              cr_long, carry_z_weight)
 
     trend_state, z_mom, _sigma_ewm = _z_momentum_state(
         s, theta_z=float(theta_z), mom_window=int(mom_window), vol_window=int(vol_window)
@@ -357,36 +408,6 @@ def run_monthly_style_backtest(
         flip_age[_i] = _since
         flip_run_id[_i] = _run
         _since += 1
-
-    def _align(ts: Optional[pd.Series]) -> Optional[pd.Series]:
-        if ts is None:
-            return None
-        t = ts.copy()
-        if not isinstance(t.index, pd.DatetimeIndex):
-            t.index = pd.to_datetime(t.index, errors='coerce')
-        if getattr(t.index, 'tz', None) is not None:
-            t.index = t.index.tz_localize(None)
-        return t.reindex(s.index, method='ffill')
-
-    cr_long = _align(carry_roll_ts)
-    cr_sell = _align(carry_roll_sell_ts)
-    cr_fallback = (carry_roll_bp or 0.0) / 100.0
-
-    # Carry-adjusted composite z-score for MR entries/exits (opt-in via
-    # carry_z_weight, see docstring above). Ported from the parked
-    # engine_hybrid prototype: carry is scaled to the ~30d entry-decision
-    # horizon, expressed in the same units as ewm_std, clipped to ±1.5 so a
-    # single instrument's carry can shift but not dominate the price signal.
-    # NOTE on units: carry is in % of reference notional, ewm_std is a spread level in % - they differ by
-    # the duration (P&L is dspread x duration_mult), so this over-weights carry by about that factor.
-    # Dividing by duration_mult is the dimensionally right form, but with the same weight it removes most of
-    # the tilt and cuts the saved default book's Sharpe 2.91 -> 2.61 (2.56 with no tilt at all): the weight
-    # and the +-1.5 clip are tuned against the current scale. Re-tune them together if this is ever changed.
-    if carry_z_weight and cr_long is not None:
-        carry_sigma = ((cr_long * 30.0 / 90.0) / ewm_std.replace(0, np.nan)).clip(-1.5, 1.5).fillna(0.0)
-        composite_z = zscore - float(carry_z_weight) * carry_sigma
-    else:
-        composite_z = zscore
 
     price_arr = s.to_numpy(dtype=float)
     idx_arr = s.index

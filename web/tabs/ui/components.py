@@ -26,6 +26,8 @@ from typing import Any
 
 from dash import html, dcc
 
+from .styles import POS
+
 # ── Colour / style constants (mirror tokens/colors.css via --an-* shim) ───────
 
 _NAVY_800   = "#0e1d3a"   # --an-navy-800
@@ -86,7 +88,7 @@ _BASE_CARD: dict[str, Any] = {
     "padding":      "14px 15px",
     "background":   _NAVY_700,
     "margin":       "10px 12px",
-    "borderRadius": "6px",
+    "borderRadius": "4px",
     "border":       f"1px solid rgba(42,82,152,0.3)",
 }
 
@@ -267,7 +269,7 @@ def stat(
 
     Example:
         stat("Latest EOD", "2026-06-17")
-        stat("Status",     "completed", value_color="#27ae60")
+        stat("Status",     "completed", value_color=POS)
     """
     return html.Div(
         [
@@ -319,3 +321,68 @@ def input_number(
     """
     style = {**_BASE_INPUT, **(style_overrides or {})}
     return dcc.Input(type="number", style=style, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Icons and status messages (replace emoji). Icons are CSS masks defined in
+# web/assets/icons.css, so they take the surrounding text color.
+# ---------------------------------------------------------------------------
+_STATUS_ICON = {"ok": "check", "error": "x", "warn": "alert", "info": "info"}
+
+
+def icon(name: str, tone: str | None = None) -> html.Span:
+    """Line icon, e.g. ``html.Button([icon("save"), "Save Result"], ...)``.
+
+    Names: check x alert info play stop refresh save download upload file
+    search chart plus clipboard trash bell settings.
+    """
+    cls = f"an-icon an-icon-{name}"
+    if tone:
+        cls += f" an-tone-{tone}"
+    return html.Span(className=cls)
+
+
+def status(tone: str, text: Any) -> html.Span:
+    """Status message with a colored leading icon.
+
+    ``tone``: "ok" (green check), "error" (red cross), "warn" (amber triangle),
+    "info" (grey info). The text keeps its parent's color.
+    """
+    return html.Span([icon(_STATUS_ICON.get(tone, "info"), tone), text], className="an-msg")
+
+
+def kpi_row(cells: list) -> html.Div:
+    """Row of KPI tiles (one ruled strip; styles in design.css .an-kpi-*).
+
+    Each cell is ``(label, value)``, ``(label, value, color)`` or a dict with
+    keys ``label``, ``value`` and optional ``color`` / ``sub`` (a small line
+    under the value) / ``badge`` (a component placed after the value).
+    """
+    tiles = []
+    for c in cells:
+        if not isinstance(c, dict):
+            c = dict(zip(("label", "value", "color"), c))
+        value_style = {"color": c["color"]} if c.get("color") else None
+        value = [c["value"]] + ([c["badge"]] if c.get("badge") is not None else [])
+        tile = [html.Div(c["label"], className="an-kpi-cell__label"),
+                html.Div(value, className="an-kpi-cell__value", style=value_style)]
+        if c.get("sub"):
+            tile.append(html.Div(c["sub"], className="an-kpi-cell__sub"))
+        tiles.append(html.Div(tile, className="an-kpi-cell"))
+    return html.Div(tiles, className="an-kpi-grid")
+
+
+def loading(*args, **kwargs):
+    """dcc.Loading with the app's one loading style.
+
+    A thin accent bar (web/assets/design.css .an-loadbar) over the area; the
+    current content stays visible but dimmed instead of disappearing, and
+    nothing shows for callbacks that finish within 300 ms. ``type`` and
+    ``color`` from older call sites are ignored.
+    """
+    kwargs.pop("type", None)
+    kwargs.pop("color", None)
+    kwargs.setdefault("custom_spinner", html.Div(className="an-loadbar"))
+    kwargs.setdefault("overlay_style", {"visibility": "visible", "opacity": 0.55})
+    kwargs.setdefault("delay_show", 300)
+    return dcc.Loading(*args, **kwargs)

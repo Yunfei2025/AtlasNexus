@@ -6,6 +6,7 @@ from __future__ import annotations
 from dash import dcc, html
 
 from ..data import SELECTED_FACTOR_POOL
+from web.tabs.ui.components import loading as ui_loading
 
 
 _LBL = {
@@ -25,14 +26,16 @@ _CARD_HEADER = {
 }
 
 _CARD_TITLE = {
-    'fontSize': '13px',
+    'fontSize': '11px',
     'fontWeight': '600',
-    'color': 'var(--text-primary)',
+    'letterSpacing': '0.09em',
+    'textTransform': 'uppercase',
+    'color': 'var(--text-secondary)',
 }
 
 _CARD_WRAP = {
     'border': '1px solid var(--border-strong)',
-    'borderRadius': '8px',
+    'borderRadius': '4px',
     'overflow': 'hidden',
 }
 
@@ -207,13 +210,13 @@ def build_multiasset_factor_layout():
                         title="Train model using data up to the first day of the current month. "
                               "No recent daily data — reduces overfitting.",
                         style={'flex': '1', 'padding': '7px 0', 'background': 'var(--accent-purple, #7c70d6)',
-                               'color': '#fff', 'border': 'none', 'borderRadius': '5px',
+                               'color': '#fff', 'border': 'none', 'borderRadius': '4px',
                                'fontSize': '11px', 'fontWeight': '700', 'cursor': 'pointer'}),
             html.Button("Predict", id='factor-predict-btn', n_clicks=0,
                         title="Use the latest saved model to refresh the current signal view. "
                               "If parameters changed, retrain first.",
                         style={'flex': '1', 'padding': '7px 0', 'background': 'var(--accent-blue)',
-                               'color': '#fff', 'border': 'none', 'borderRadius': '5px',
+                               'color': '#fff', 'border': 'none', 'borderRadius': '4px',
                                'fontSize': '11px', 'fontWeight': '700', 'cursor': 'pointer'}),
         ], style={'display': 'flex', 'gap': '6px'}),
         html.Div(
@@ -243,7 +246,7 @@ def build_multiasset_factor_layout():
 
     # ── Left column: signal cards + status, then lowest-correlations table ──
     signal_state_left = html.Div([
-        dcc.Loading(
+        ui_loading(
             type='circle',
             color='var(--accent-blue)',
             style={'minHeight': '80px'},
@@ -253,7 +256,7 @@ def build_multiasset_factor_layout():
                 html.Div(id='factor-signal-container', style={'minHeight': '80px'}),
             ]),
         ),
-        dcc.Loading(
+        ui_loading(
             id="loading-correlation-table",
             type="circle",
             color='var(--accent-blue)',
@@ -304,7 +307,7 @@ def build_multiasset_factor_layout():
 
         dcc.Store(id='low-corr-factors-store', data=[]),
 
-        dcc.Loading(
+        ui_loading(
             id="loading-correlations",
             type="circle",
             color='var(--accent-blue)',

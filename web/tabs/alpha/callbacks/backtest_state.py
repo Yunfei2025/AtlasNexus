@@ -161,6 +161,119 @@ def window_start(ts: pd.Series, period: Optional[int]) -> Optional[pd.Timestamp]
     return pd.Timestamp(ts.index[-int(period)])
 
 
+def _instrument_inputs(spread_type: str, instrument: str):
+    """(params, allow_short, carry_ts, carry_bp, ou_mean) for ``run_instrument_backtest``: saved params over
+    the spread-type preset, and carry / OU anchor already in the engine's sign convention."""
+    params = dict(_TENOR_PRESET if spread_type == 'TenorSpread'
+                  else _SWAP_PRESET if spread_type == 'SwapSpread' else _DEFAULT_PRESET)
+    saved = load_instrument_params(spread_type, instrument) or {}
+    for k in params:
+        if saved.get(k) is not None:
+            params[k] = saved[k]
+    allow_short = bool(saved['allow_short']) if saved.get('allow_short') is not None else True
+    allow_short = allow_short and short_allowed(instrument)
+
+    is_yield_based = spread_type in YIELD_BASED_SPREAD_TYPES
+    carry_ts: Optional[pd.Series] = None
+    carry_bp = 0.0
+    ou_mean: Optional[float] = None
+    cr_df = load_carry_roll_timeseries(spread_type)
+    if isinstance(cr_df, pd.DataFrame) and not cr_df.empty and instrument in cr_df.columns:
+        carry_ts = cr_df[instrument].dropna()
+    snap = load_spread_data(spread_type)
+    if isinstance(snap, pd.DataFrame) and instrument in snap.index:
+        row = snap.loc[instrument]
+        for c in ('carry_roll', 'carry', 'CarryRoll3m', 'CarryRoll', 'Carry', 'carry_roll_3m'):
+            if c in row.index and row.get(c) is not None and np.isfinite(float(row.get(c))):
+                carry_bp = float(row.get(c))
+                break
+        if str(row.get('stationary', '')).strip().upper() == 'YES' and 'mean' in row.index:
+            m = row.get('mean')
+            if m is not None and np.isfinite(float(m)):
+                ou_mean = float(m)
+
+    # Carry sign convention (see backtest_tab): XsYs names are stored flipped.
+    if carry_needs_negate(spread_type, instrument):
+        carry_ts = -carry_ts if carry_ts is not None else None
+        carry_bp = -carry_bp
+    if ou_mean is not None and is_yield_based:
+        ou_mean = -ou_mean
+    return params, allow_short, carry_ts, carry_bp, ou_mean
+
+
+def mr_exit_levels_bp(spread_type: str, instrument: str, direction: str) -> Optional[dict]:
+    """Spread levels (bp, display units) at which the backtest would exit an open MR trade on the next close.
+
+    Solves the backtest's own exit tests for a hypothetical next-day close x, with the mean, EWMA sigma and
+    carry tilt recomputed including x (engine_monthly.mr_signals): ``stop`` is the level where the raw z hits
+    -stop_z (BUY) / +stop_z (SELL), ``target`` where the carry-adjusted z reaches -exit_z / +exit_z. So a
+    Books 'stop hit' is a backtest stop-out. Either is None when the next close cannot reach it (z is bounded
+    for a one-day move; e.g. stop_z above ~5.5 at span 60). The target only fires after ``min_hold`` days
+    (returned too). ``direction`` is the book's BUY/SELL (= engine LONG/SHORT). None if it cannot be computed.
+    """
+    from ..backtest.engine_monthly import _clean_series, _align_to, mr_signals, MR_VOL_SPAN
+    try:
+        spread_ts = load_spread_timeseries(spread_type)
+        if spread_ts is None or instrument not in spread_ts.columns:
+            return None
+        params, _short, carry_ts, _cbp, ou_mean = _instrument_inputs(spread_type, instrument)
+        sign = -1.0 if spread_type in YIELD_BASED_SPREAD_TYPES else 1.0
+        s = _clean_series(sign * spread_ts[instrument])
+        if len(s) < 60:
+            return None
+        nxt = s.index[-1] + pd.offsets.BDay(1)
+        s_ext = pd.concat([s, pd.Series([s.iloc[-1]], index=[nxt])])
+        cr_long = _align_to(carry_ts, s_ext.index)
+        last = s_ext.index[-1]
+        cz_w = float(params['carry_z_weight'])
+
+        def _z(x: float) -> tuple[float, float]:
+            s_ext.iloc[-1] = x
+            z, cz, _ = mr_signals(s_ext, ou_mean, int(params['mr_lookback']), MR_VOL_SPAN, cr_long, cz_w)
+            return float(z.loc[last]), float(cz.loc[last])
+
+        long_ = str(direction).strip().upper() == 'BUY'
+        sd = float(s.ewm(span=MR_VOL_SPAN, min_periods=MR_VOL_SPAN).std().iloc[-1])
+        if not np.isfinite(sd) or sd <= 0:
+            return None
+        x0 = float(s.iloc[-1])
+
+        def _solve(which: int, z_hit: float, step_sign: float) -> Optional[float]:
+            # Exit test as a function of x: z_hit - f(x) for LONG stop (f <= z_hit means hit), etc.
+            def _hit(x: float) -> bool:
+                v = _z(x)[which]
+                return v <= z_hit if step_sign < 0 else v >= z_hit
+            if _hit(x0):
+                return x0
+            lo, hi = x0, None
+            for k in range(1, 81):                       # walk out up to 40 sigma in half-sigma steps
+                x = x0 + step_sign * 0.5 * k * sd
+                if _hit(x):
+                    hi = x
+                    break
+                lo = x
+            if hi is None:
+                return None
+            for _ in range(40):
+                mid = 0.5 * (lo + hi)
+                if _hit(mid):
+                    hi = mid
+                else:
+                    lo = mid
+            return hi
+
+        exit_z, stop_z = float(params['exit_z']), float(params['stop_z'])
+        if long_:   # LONG loses as the engine series falls: stop on z <= -stop_z, target on cz >= -exit_z
+            stop_x, target_x = _solve(0, -stop_z, -1.0), _solve(1, -exit_z, +1.0)
+        else:
+            stop_x, target_x = _solve(0, stop_z, +1.0), _solve(1, exit_z, -1.0)
+        to_bp = lambda x: None if x is None else round(sign * x * 100.0, 2)
+        return {'stop': to_bp(stop_x), 'target': to_bp(target_x),
+                'stop_z': stop_z, 'exit_z': exit_z, 'min_hold': int(params['min_hold'])}
+    except Exception:
+        return None
+
+
 def run_instrument_backtest(spread_type: str, instrument: str, period: int = _PERIOD,
                             start=None, end=None) -> Optional[dict]:
     """Run the Backtest tab's individual monthly-style backtest for one instrument
@@ -188,42 +301,8 @@ def run_instrument_backtest(spread_type: str, instrument: str, period: int = _PE
         elif len(ts.tail(period).dropna()) < 60:
             return None
 
-        params = dict(_TENOR_PRESET if spread_type == 'TenorSpread'
-                      else _SWAP_PRESET if spread_type == 'SwapSpread' else _DEFAULT_PRESET)
-        saved = load_instrument_params(spread_type, instrument) or {}
-        for k in params:
-            if saved.get(k) is not None:
-                params[k] = saved[k]
-        allow_short = bool(saved['allow_short']) if saved.get('allow_short') is not None else True
-        allow_short = allow_short and short_allowed(instrument)
-
+        params, allow_short, carry_ts, carry_bp, ou_mean = _instrument_inputs(spread_type, instrument)
         is_yield_based = spread_type in YIELD_BASED_SPREAD_TYPES
-        carry_ts: Optional[pd.Series] = None
-        carry_bp = 0.0
-        ou_mean: Optional[float] = None
-        cr_df = load_carry_roll_timeseries(spread_type)
-        if isinstance(cr_df, pd.DataFrame) and not cr_df.empty and instrument in cr_df.columns:
-            carry_ts = cr_df[instrument].dropna()
-        snap = load_spread_data(spread_type)
-        if isinstance(snap, pd.DataFrame) and instrument in snap.index:
-            row = snap.loc[instrument]
-            for c in ('carry_roll', 'carry', 'CarryRoll3m', 'CarryRoll', 'Carry', 'carry_roll_3m'):
-                if c in row.index and row.get(c) is not None and np.isfinite(float(row.get(c))):
-                    carry_bp = float(row.get(c))
-                    break
-            if str(row.get('stationary', '')).strip().upper() == 'YES' and 'mean' in row.index:
-                m = row.get('mean')
-                if m is not None and np.isfinite(float(m)):
-                    ou_mean = float(m)
-
-        # Carry sign convention (see backtest_tab): XsYs names are stored flipped.
-        negate_carry = carry_needs_negate(spread_type, instrument)
-        if negate_carry:
-            carry_ts = -carry_ts if carry_ts is not None else None
-            carry_bp = -carry_bp
-        if ou_mean is not None and is_yield_based:
-            ou_mean = -ou_mean
-
         bc_long, bc_short = backtest_borrow_cost_bp(spread_type, instrument)
         results = _run_monthly_style_switch_backtest(
             ts=-ts if is_yield_based else ts,

@@ -22,6 +22,7 @@ from ._figures import (
     empty_figure, error_figure, warning_figure,
     build_allocation_figure, build_pnl_figure, build_metrics_kpis, build_holdings_table,
 )
+from web.tabs.ui.components import status as ui_status
 
 
 def register_backtest_hist_callbacks(app):
@@ -114,9 +115,9 @@ def register_backtest_hist_callbacks(app):
         unreplicated = result.get('unreplicated_factors') or []
         if unreplicated:
             warning_banner = html.Div(
-                f"⚠️ No saved FactorModel signal for: {', '.join(unreplicated)} — "
+                ui_status("warn", f"No saved FactorModel signal for: {', '.join(unreplicated)} — "
                 f"these factors contributed no sleeve to this run. Run + Save "
-                f"them in the Individual Factors tab first.",
+                f"them in the Individual Factors tab first."),
                 style={'color': THEME['warning'], 'padding': '10px', 'marginBottom': '10px',
                        'border': f"1px solid {THEME['warning']}", 'borderRadius': '4px'},
             )
@@ -166,10 +167,10 @@ def register_backtest_hist_callbacks(app):
                 cash_benchmark=results_payload.get('cash_benchmark'),
                 alloc_mode=results_payload.get('alloc_mode'),
             )
-            return f"✅ Saved at {pd.Timestamp.now().strftime('%H:%M:%S')} — {describe_last_save()}"
+            return ui_status("ok", f"Saved at {pd.Timestamp.now().strftime('%H:%M:%S')} — {describe_last_save()}")
         except Exception as e:
             traceback.print_exc()
-            return f"⚠️ Save failed: {e}"
+            return ui_status("warn", f"Save failed: {e}")
 
     # 7. Download Data — month-end cumulative P&L and position (million CNY), one sheet each,
     # Total column first, then one column per asset.

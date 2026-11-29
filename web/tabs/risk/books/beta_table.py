@@ -24,6 +24,7 @@ from web.tabs.beta.callbacks._common import (
 )
 from ..helpers import _row_key, _load_beta_user_overrides, beta_direction, beta_long_short_totals, beta_mtm_mm
 from .close_reminder import _num as _num_or_none, beta_rebalance_plan
+from web.tabs.ui.styles import NEG
 
 
 def register_beta_book_table_callbacks(app):
@@ -199,14 +200,14 @@ def register_beta_book_table_callbacks(app):
                 'Rates':        'rgba(61,139,212,0.55)',
                 'Commodities':  'rgba(224,162,60,0.55)',
                 'Equities':     'rgba(168,107,214,0.55)',
-                'Credit':       'rgba(52,211,153,0.55)',
+                'Credit':       'rgba(65,176,120,0.55)',
             }
             _ASSET_TYPE_BADGE_BG = {
                 'FX':           'rgba(34,211,238,0.15)',
                 'Rates':        'rgba(61,139,212,0.15)',
                 'Commodities':  'rgba(224,162,60,0.15)',
                 'Equities':     'rgba(168,107,214,0.15)',
-                'Credit':       'rgba(52,211,153,0.15)',
+                'Credit':       'rgba(65,176,120,0.15)',
             }
             _ASSET_TYPE_TEXT = {
                 'FX':           '#22d3ee',
@@ -409,7 +410,7 @@ def register_beta_book_table_callbacks(app):
                                   if is_stale else None,
                             style={
                                 'background': 'none', 'border': 'none',
-                                'color': '#f87171' if is_stale else THEME['text_sub'],
+                                'color': NEG if is_stale else THEME['text_sub'],
                                 'cursor': 'pointer', 'fontSize': '14px', 'padding': '0 4px',
                                 'fontWeight': 'bold' if is_stale else 'normal',
                             }),
@@ -461,8 +462,8 @@ def register_beta_book_table_callbacks(app):
                     # visible at a glance without hiding it — the user asked
                     # to see and choose to delete stale rows, not have them
                     # silently dropped.
-                    row_style['background'] = 'rgba(239,68,68,0.10)'
-                    row_style['borderLeft'] = '2px solid rgba(239,68,68,0.6)'
+                    row_style['background'] = 'rgba(213,107,107,0.10)'
+                    row_style['borderLeft'] = '2px solid rgba(213,107,107,0.6)'
                 body_trs.append(html.Tr(
                     [_cell(row_idx, c, row, a) for c, a in _cols],
                     style=row_style,
@@ -524,7 +525,7 @@ def register_beta_book_table_callbacks(app):
                                style={'fontSize': '12px', 'marginBottom': '3px'}) for k, v in _msgs],
                     *([_trade_line] if _trade_line is not None else []),
                 ], style={'backgroundColor': 'rgba(255,165,0,0.08)', 'border': f"1px solid {THEME['warning']}",
-                          'borderRadius': '5px', 'padding': '10px 14px', 'marginBottom': '12px'})
+                          'borderRadius': '4px', 'padding': '10px 14px', 'marginBottom': '12px'})
             elif _plan['status'] == 'ok':
                 _banner = html.Div(
                     f"Beta book on target (zone {_plan['zone_mm']:,.0f} MM; targets {_plan['snapshot_date']:%Y-%m-%d}, "

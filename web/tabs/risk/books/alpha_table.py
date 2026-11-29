@@ -22,10 +22,11 @@ from web.tabs.beta.callbacks._common import _SUMMARY_ALPHA_PARQUET, _SUMMARY_ALP
 _SUMMARY_ALPHA_PARQUAT = _SUMMARY_ALPHA_PARQUET
 from .close_reminder import alpha_close_ticket, format_ticket
 from ..helpers import _compute_alpha_carry_mtm, _persist_alpha_summary_rows, _alpha_progress_direction, _alpha_spread_pnl_bp, _coerce_float, _load_leg_data, _resolve_legs, _leg_volume_ratio, _row_key, normalize_risk_ticker
+from web.tabs.ui.styles import POS, NEG
 
 
-_BAR_STOP = '#ef4444'
-_BAR_TARGET = '#34d399'
+_BAR_STOP = NEG
+_BAR_TARGET = POS
 _BAR_NOW = 'var(--accent-amber)'
 
 
@@ -44,7 +45,7 @@ def _stop_target_bar(entry: float, cur: float, stop: float, target: float, direc
     pad = ((hi - lo) or 1.0) * 0.07               # keep the end ticks inside the bar
     lo, hi = lo - pad, hi + pad
     pos = lambda x: (x - lo) / (hi - lo) * 100.0
-    fill_color = 'rgba(52,211,153,0.5)' if pnl >= 0 else 'rgba(239,68,68,0.5)'
+    fill_color = 'rgba(65,176,120,0.5)' if pnl >= 0 else 'rgba(213,107,107,0.5)'
     tick = lambda x, color, w, grow: html.Div(style={
         'position': 'absolute', 'top': f'-{grow}px', 'bottom': f'-{grow}px', 'left': f'{pos(x):.1f}%',
         'width': f'{w}px', 'background': color, 'borderRadius': '1px', 'transform': 'translateX(-50%)'})
@@ -90,8 +91,8 @@ def _progress_legend() -> html.Div:
             tick(_BAR_STOP, 'stop (left)'),
             tick(_BAR_TARGET, 'target (right)'),
             tick(_BAR_NOW, 'now'),
-            swatch('rgba(52,211,153,0.5)', 'profit since entry'),
-            swatch('rgba(239,68,68,0.5)', 'loss'),
+            swatch('rgba(65,176,120,0.5)', 'profit since entry'),
+            swatch('rgba(213,107,107,0.5)', 'loss'),
             html.Span("now outside the ticks = past stop / target", style={'whiteSpace': 'nowrap'}),
         ], style={**sub, 'marginBottom': '4px'}),
         html.Div([
@@ -566,7 +567,27 @@ def register_alpha_book_table_callbacks(app):
                             _sig_now = _resolve_alpha_metric(spread_type, trade_id, 'spread', scale_to_bp=True)
                             if _sig_now is not None:
                                 _mean_bp += cp_bp - _sig_now
-                        if _mean_bp is not None and _sig_bp and _entry_bp is not None:
+                        # Names with saved backtest params: Stop / Target are the spread levels at which the
+                        # backtest itself would exit on the next close (its own mean, EWMA sigma and carry
+                        # tilt -- backtest_state.mr_exit_levels_bp), not a saved distance re-anchored on
+                        # the entry price. A Books stop alert then means the backtest stops out too.
+                        _bt_lv = None
+                        if spread_type in ('TenorSpread', 'SwapSpread') and _entry_bp is not None:
+                            from web.tabs.alpha.data.saved_state import has_saved_state
+                            if has_saved_state(spread_type, trade_id):
+                                from web.tabs.alpha.callbacks.backtest_state import mr_exit_levels_bp
+                                _bt_lv = mr_exit_levels_bp(spread_type, trade_id, _direction_u)
+                        if _bt_lv is not None:
+                            stop_level, target_level = _bt_lv['stop'], _bt_lv['target']
+                            _is_buy = _direction_u == 'BUY'
+                            # Signed distances from entry in the alert's convention (BUY: stop = entry + d,
+                            # target = entry - d; SELL mirrored). May be negative once the level has
+                            # drifted through the entry price.
+                            _stop_mag = None if stop_level is None else (
+                                stop_level - _entry_bp if _is_buy else _entry_bp - stop_level)
+                            _target_mag = None if target_level is None else (
+                                _entry_bp - target_level if _is_buy else target_level - _entry_bp)
+                        elif _mean_bp is not None and _sig_bp and _entry_bp is not None:
                             from web.tabs.alpha.callbacks.backtest_state import mr_exit_stop_z
                             _ez, _sz = mr_exit_stop_z(spread_type, trade_id)
                             _sg = abs(float(_sig_bp))
@@ -757,15 +778,17 @@ def register_alpha_book_table_callbacks(app):
                 _stop_level = None
                 _target_level = None
                 if _op is not None:
+                    # Distances are signed (see the row builder: a backtest-derived level can sit on
+                    # the other side of the entry), so no abs() here.
                     if _stop_dist is not None:
-                        _stop_level = (_op + abs(_stop_dist) if _direction_actual == 'BUY'
-                                       else _op - abs(_stop_dist))
+                        _stop_level = (_op + _stop_dist if _direction_actual == 'BUY'
+                                       else _op - _stop_dist)
                     elif _saved_stop_level is not None:
                         _stop_level = _saved_stop_level
 
                     if _target_dist is not None:
-                        _target_level = (_op - abs(_target_dist) if _direction_actual == 'BUY'
-                                         else _op + abs(_target_dist))
+                        _target_level = (_op - _target_dist if _direction_actual == 'BUY'
+                                         else _op + _target_dist)
                     elif _saved_target_level is not None:
                         _target_level = _saved_target_level
                 _days = None
@@ -930,10 +953,10 @@ def register_alpha_book_table_callbacks(app):
                         _at_target = False
                     if _at_target:   # 0 bp to go: already at the exit level, not a missing target
                         return html.Td('at target', title='Spread already inside the exit band (0 bp to go)',
-                                       style={**base_style, 'color': '#34d399', 'fontStyle': 'italic'})
-                    return html.Td(val, style={**base_style, 'color': '#34d399'})
+                                       style={**base_style, 'color': POS, 'fontStyle': 'italic'})
+                    return html.Td(val, style={**base_style, 'color': POS})
                 if col == 'Stop (bp)':
-                    return html.Td(val, style={**base_style, 'color': '#f87171'})
+                    return html.Td(val, style={**base_style, 'color': NEG})
                 if col == 'Progress':
                     try:
                         entry  = float(row.get('_entry_level', '') or '')
@@ -986,16 +1009,21 @@ def register_alpha_book_table_callbacks(app):
             _reminder_banner = None
             if _alert_rows:
                 _sev_style = {
-                    'stop':   {'color': THEME['danger'],  'icon': '🛑'},
-                    'target': {'color': THEME['success'], 'icon': '✅'},
-                    'hold':   {'color': THEME['warning'], 'icon': '⏰'},
+                    'stop':   {'color': THEME['danger'],  'badge': 'STOP'},
+                    'target': {'color': THEME['success'], 'badge': 'TARGET'},
+                    'hold':   {'color': THEME['warning'], 'badge': 'TIME'},
                 }
                 _items = []
                 _rows_by_id = {r.get('ID'): r for r in display_rows}
                 for _tid, _msg, _sev in _alert_rows:
                     _st = _sev_style[_sev]
                     _children = [
-                        html.Span(f"{_st['icon']} ", style={'fontSize': '13px'}),
+                        html.Span(_st['badge'], style={
+                            'fontFamily': 'var(--font-mono)', 'fontSize': '10px', 'fontWeight': '600',
+                            'letterSpacing': '0.06em', 'color': _st['color'],
+                            'border': f"1px solid {_st['color']}", 'borderRadius': '2px',
+                            'padding': '0 5px', 'marginRight': '8px', 'display': 'inline-block',
+                            'minWidth': '52px', 'textAlign': 'center'}),
                         html.Span(_display_id(_rows_by_id.get(_tid, {}).get('Spread Type', ''), _tid),
                                   style={'fontWeight': 'bold', 'color': _st['color'], 'marginRight': '6px'}),
                         html.Span(_msg, style={'color': THEME['text_main']}),
@@ -1008,7 +1036,7 @@ def register_alpha_book_table_callbacks(app):
                             _booked = all(t['booked'] for t in _tk)
                             _children.append(html.Div(
                                 f"Close: {format_ticket(_tk)}" + ('' if _booked else '  (indicative: Volume not entered, using target size)'),
-                                style={'color': THEME['text_sub'], 'fontSize': '11px', 'marginLeft': '22px', 'marginTop': '2px'}))
+                                style={'color': THEME['text_sub'], 'fontSize': '11px', 'marginLeft': '60px', 'marginTop': '2px'}))  # past the badge
                     _items.append(html.Div(_children, style={'marginBottom': '6px', 'fontSize': '12px'}))
                 _reminder_banner = html.Div([
                     html.Div("Exit Reminders", style={
@@ -1018,7 +1046,7 @@ def register_alpha_book_table_callbacks(app):
                     }),
                     *_items,
                 ], style={'backgroundColor': 'rgba(239,85,59,0.08)', 'border': f"1px solid {THEME['danger']}",
-                          'borderRadius': '5px', 'padding': '10px 14px', 'marginBottom': '12px'})
+                          'borderRadius': '4px', 'padding': '10px 14px', 'marginBottom': '12px'})
     
             _active_target = next((r for r in display_rows if _row_key(r, -1) == active_date_row), None) \
                 if active_date_row is not None else None

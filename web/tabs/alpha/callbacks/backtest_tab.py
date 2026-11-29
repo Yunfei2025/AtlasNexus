@@ -33,6 +33,9 @@ from ..backtest import (
     build_monthly_style_schedule, canonical_style, run_monthly_style_backtest,
 )
 from ..scoring import build_default_category_portfolio
+from web.tabs.ui.styles import GRID
+from web.tabs.ui.components import status as ui_status
+from web.tabs.ui.components import kpi_row
 
 # Portfolio-source dropdown value -> spread_type passed to
 # build_default_category_portfolio. Keyed by dropdown value, not label, so a
@@ -436,7 +439,7 @@ def register_backtest_callbacks(app) -> None:
         ):
             if has_saved_state(spread_type, instrument):
                 saved_badge = html.Span(
-                    "✓ Reviewed & saved — portfolio backtest uses this instrument's own parameters/regime schedule.",
+                    ui_status("ok", "Reviewed & saved — portfolio backtest uses this instrument's own parameters/regime schedule."),
                     style={'color': THEME['success'], 'fontSize': '11px'},
                 )
             else:
@@ -610,7 +613,7 @@ def register_backtest_callbacks(app) -> None:
             return html.Div(), ""
 
         if not spread_type or not instrument:
-            return html.Div("Please select spread type and instrument.", style={'color': THEME['warning']}), ""
+            return html.Div("Please select spread type and instrument.", style={'color': THEME['text_sub']}), ""
 
         ts = None
         display_instrument = instrument
@@ -1397,55 +1400,35 @@ def register_backtest_callbacks(app) -> None:
             fig.add_hline(y=0, line_dash='dot', line_color=THEME['text_sub'])
             fig.update_layout(
                 title=f'Portfolio Cumulative PnL — {len(weighted_equity)} trades (signal-driven, weighted by allocation)',
-                xaxis={'title': '', 'gridcolor': THEME['bg_card'], 'tickformat': '%b\n%Y'},
-                yaxis={'title': f'PnL (MM) @ {_budget:,.0f}MM max margin', 'gridcolor': THEME['bg_card']},
-                template='plotly_dark', paper_bgcolor=THEME['bg_card'], plot_bgcolor=THEME['bg_card'],
+                xaxis={'title': '', 'gridcolor': GRID, 'tickformat': '%b\n%Y'},
+                yaxis={'title': f'PnL (MM) @ {_budget:,.0f}MM max margin', 'gridcolor': GRID},
+                template=THEME['chart_template'], paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
                 height=420, margin={'l': 60, 'r': 180, 't': 50, 'b': 40},
                 legend=dict(orientation='v', yanchor='top', y=0.99, xanchor='left', x=1.01,
                             font=dict(size=9), bgcolor='rgba(0,0,0,0)', tracegroupgap=1),
             )
             chart = dcc.Graph(figure=fig, config={'displayModeBar': False})
 
-            label_style = {'color': THEME['text_sub'], 'fontSize': '11px', 'textTransform': 'uppercase',
-                           'letterSpacing': '.05em'}
-            val_style   = {'color': THEME['text_main'], 'fontWeight': '700', 'fontSize': '20px', 'marginTop': '4px'}
-            item_style  = {'display': 'flex', 'flexDirection': 'column', 'backgroundColor': THEME['bg_main'],
-                           'padding': '12px 16px', 'borderRadius': '6px',
-                           'border': f'1px solid {THEME["table_header"]}', 'flex': '1', 'minWidth': '150px'}
-            _sub_style = {'fontSize': '11px', 'color': THEME['text_sub'], 'marginTop': '3px'}
-            stats = html.Div([
-                html.Div([
-                    html.Span("Total Return", style=label_style),
-                    html.Span(f"{total_pnl * _bp_to_mm:+,.1f} MM", style={**val_style, 'color': THEME['success'] if total_pnl > 0 else THEME['danger']}),
-                    html.Span(f"{total_pnl_pct:+.2f}% of notional ({total_pnl:+.1f} bp) · {total_pnl * _bp_to_mm / _budget * 100:+.1f}% of max margin", style=_sub_style),
-                ], style=item_style),
-                html.Div([
-                    html.Span("Avg Annual Return (ROA)", style=label_style),
-                    html.Span(f"{roa_annual_pct:+.2f}%", style={**val_style, 'color': THEME['success'] if roa_annual_pct > 0 else THEME['danger']}),
-                    html.Span(f"{avg_pnl * 252.0 * _bp_to_mm:+,.1f} MM/yr ({avg_pnl * 252.0:+.1f} bp/yr)", style=_sub_style),
-                ], style=item_style),
-                html.Div([
-                    html.Span("Return on Margin (ROE)", style=label_style),
-                    html.Span(
-                        f"{roe_annual_pct:+.1f}%" if roe_annual_pct is not None else "n/a",
-                        style={**val_style, 'color': (THEME['success'] if roe_annual_pct and roe_annual_pct > 0 else THEME['danger']) if roe_annual_pct is not None else THEME['text_sub']},
-                    ),
-                    html.Span(
-                        f"margin ≈ {margin_ratio_per_notional * 100:.2f}% of notional (DV01 proxy)"
-                        if margin_ratio_per_notional > 0 else "margin estimate unavailable",
-                        style=_sub_style,
-                    ),
-                ], style=item_style),
-                html.Div([html.Span("Sharpe Ratio",     style=label_style), html.Span(f"{sharpe:.2f}",         style=val_style)], style=item_style),
-                html.Div([html.Span("Win Rate (daily)", style=label_style), html.Span(f"{win_rate:.1f}%",      style=val_style)], style=item_style),
-                html.Div([
-                    html.Span("Max Drawdown", style=label_style),
-                    html.Span(f"-{max_drawdown * _bp_to_mm:,.1f} MM", style={**val_style, 'color': THEME['danger']}),
-                    html.Span(f"-{max_drawdown * _bp_to_mm:,.1f} MM ({max_drawdown:.1f} bp)", style=_sub_style),
-                ], style=item_style),
-                html.Div([html.Span("Annual Vol",       style=label_style), html.Span(f"{std_pnl * np.sqrt(252) / 100.0:.2f}%",    style=val_style)], style=item_style),
-                html.Div([html.Span("Trades loaded",    style=label_style), html.Span(f"{len(weighted_equity)}/{len(valid_assets)}", style=val_style)], style=item_style),
-            ], style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '10px', 'marginBottom': '14px'})
+            # Headline numbers as a KPI tile row (same values, sub-lines and colors as before).
+            _pos_neg = lambda v: THEME['positive'] if v > 0 else THEME['negative']
+            stats = kpi_row([
+                {'label': "Sharpe Ratio", 'value': f"{sharpe:.2f}"},
+                {'label': "Total Return", 'value': f"{total_pnl * _bp_to_mm:+,.1f} MM", 'color': _pos_neg(total_pnl),
+                 'sub': f"{total_pnl_pct:+.2f}% of notional ({total_pnl:+.1f} bp) · "
+                        f"{total_pnl * _bp_to_mm / _budget * 100:+.1f}% of max margin"},
+                {'label': "Avg Annual Return (ROA)", 'value': f"{roa_annual_pct:+.2f}%", 'color': _pos_neg(roa_annual_pct),
+                 'sub': f"{avg_pnl * 252.0 * _bp_to_mm:+,.1f} MM/yr ({avg_pnl * 252.0:+.1f} bp/yr)"},
+                {'label': "Return on Margin (ROE)",
+                 'value': f"{roe_annual_pct:+.1f}%" if roe_annual_pct is not None else "n/a",
+                 'color': _pos_neg(roe_annual_pct) if roe_annual_pct is not None else THEME['text_sub'],
+                 'sub': (f"margin ≈ {margin_ratio_per_notional * 100:.2f}% of notional (DV01 proxy)"
+                         if margin_ratio_per_notional > 0 else "margin estimate unavailable")},
+                {'label': "Max Drawdown", 'value': f"-{max_drawdown * _bp_to_mm:,.1f} MM", 'color': THEME['negative'],
+                 'sub': f"-{max_drawdown * _bp_to_mm:,.1f} MM ({max_drawdown:.1f} bp)"},
+                {'label': "Annual Vol", 'value': f"{std_pnl * np.sqrt(252) / 100.0:.2f}%"},
+                {'label': "Win Rate (daily)", 'value': f"{win_rate:.1f}%"},
+                {'label': "Trades loaded", 'value': f"{len(weighted_equity)}/{len(valid_assets)}"},
+            ])
 
             contrib_table = dash_table.DataTable(
                 columns=[{'name': c, 'id': c} for c in ['Asset', 'Direction', 'Input Dir', 'Style', 'Weight', '# Trades', 'Win Rate', 'Wtd PnL (MM)']],

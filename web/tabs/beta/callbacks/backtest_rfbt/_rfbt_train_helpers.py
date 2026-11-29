@@ -19,6 +19,8 @@ from dash import html, dcc
 from settings.paths import DIR_INPUT
 from multiasset.factor_model import rolling_spearman_ic, mean_ic_at_effective_horizon
 from ...data import THEME
+from web.tabs.ui.styles import POS, NEG
+from web.tabs.ui.styles import GRID
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -122,8 +124,8 @@ def _render_signal_cards(factor_stats: Dict, artifact=None) -> html.Div:
     server round-trip or clientside callback.
     """
     _IR_PREFIXES = ('IRDL', 'IRSL', 'IRCV', 'CRDL', 'CRSL', 'CRCV')
-    _POS = '#34d399'
-    _NEG = '#f87171'
+    _POS = POS
+    _NEG = NEG
     _NEUTRAL = 'var(--text-muted)'
 
     def _sc(factor, stats):
@@ -223,7 +225,7 @@ def _render_signal_cards(factor_stats: Dict, artifact=None) -> html.Div:
         if driver_chart is None:
             return html.Div(card_body, style={
                 'border': f'2px solid {dir_color}',
-                'borderRadius': '6px',
+                'borderRadius': '4px',
                 'background': 'var(--surface-input)',
                 'minWidth': '130px',
                 'flex': '1',
@@ -239,7 +241,7 @@ def _render_signal_cards(factor_stats: Dict, artifact=None) -> html.Div:
             }),
         ], style={
             'border': f'2px solid {dir_color}',
-            'borderRadius': '6px',
+            'borderRadius': '4px',
             'background': 'var(--surface-input)',
             'minWidth': '130px',
             'flex': '1',
@@ -419,9 +421,9 @@ def _shorten_driver_feature(fn: str, risk_factor: str) -> str:
 
 _DRIVER_LEGEND = html.Div([
     html.Div([
-        html.Span("■ Green bar  ", style={'color': '#34d399', 'fontWeight': 'bold'}),
+        html.Span("■ Green bar  ", style={'color': POS, 'fontWeight': 'bold'}),
         html.Span("Positive IC — feature rises → factor return ↑  (pro-factor / trend-following)"),
-        html.Span("     ■ Red bar  ", style={'color': '#f87171', 'fontWeight': 'bold'}),
+        html.Span("     ■ Red bar  ", style={'color': NEG, 'fontWeight': 'bold'}),
         html.Span("Negative IC — feature rises → factor return ↓  (contra-factor / mean-reversion)"),
     ], style={'marginBottom': '5px'}),
     html.Div(
@@ -456,7 +458,7 @@ def _build_single_driver_chart(risk_factor: str, fa) -> Optional[html.Div]:
     contribs = [abs(c) / total_abs * 100 for c in coefs_all]
     cats = [_classify_driver_feature(f) for f in feats_all]
 
-    bar_colors = ['#34d399' if c > 0 else '#f87171' for c in coefs_all]
+    bar_colors = [POS if c > 0 else NEG for c in coefs_all]
     hover_texts = [
         (f"<b>{f}</b><br>"
          f"IC (Spearman): {c:+.4f}<br>"
@@ -489,11 +491,11 @@ def _build_single_driver_chart(risk_factor: str, fa) -> Optional[html.Div]:
                     x=0.01, y=0.98, xanchor='left', yanchor='top'),
         height=fig_h,
         template=THEME['chart_template'],
-        paper_bgcolor='#122a4c',
-        plot_bgcolor='#122a4c',
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
         font={'color': '#e9eef8', 'size': 9},
         margin=dict(l=8, r=60, t=24, b=20),
-        xaxis=dict(range=[0, 115], gridcolor='#0e1d3a', ticksuffix='%',
+        xaxis=dict(range=[0, 115], gridcolor=GRID, ticksuffix='%',
                     title=dict(text='Contribution (%)', font={'size': 8})),
         yaxis=dict(gridcolor='rgba(0,0,0,0)', automargin=True, tickfont={'size': 8}),
         showlegend=False,

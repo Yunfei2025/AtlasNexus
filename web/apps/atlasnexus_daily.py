@@ -27,10 +27,8 @@ from web.tabs.ui.styles import (
     ATLAS_PLOTLY_TEMPLATE,
 )
 
-# Register AtlasNexus Plotly theme globally so all figures pick it up.
-import plotly.io as _pio
-_pio.templates["atlas"] = ATLAS_PLOTLY_TEMPLATE
-_pio.templates.default = "plotly_dark+atlas"
+# Importing web.tabs.ui.styles registers the "atlasnexus" Plotly template and
+# makes it the default for every figure.
 
 # We intentionally create a new Dash instance to avoid interfering with existing apps.
 from dash import Dash as _Dash
@@ -86,6 +84,7 @@ from web.tabs.market import (
     build_pricer_layout,
     register_pricer_callbacks,
 )
+from web.tabs.ui.components import icon as ui_icon, status as ui_status
 
 
 # Refresh interval constants (milliseconds) — tune these in one place
@@ -120,7 +119,7 @@ app = _Dash(
     url_base_pathname="/dashboard/",
 )
 
-app.title = "AtlasNexus Daily Console"
+app.title = "AtlasNexus"
 
 
 @app.server.after_request
@@ -140,6 +139,18 @@ def _serve_cover():
     if cover_file.exists():
         return send_file(str(cover_file))
     abort(404)
+
+
+# Live data for the cover page: as-of date, EOD status and a CN rates ticker
+# built from EOD artifacts (see web/services/cover_status.py).
+@app.server.route("/cover-status.json")
+def _serve_cover_status():
+    from flask import jsonify
+    from web.services.cover_status import cover_status
+    try:
+        return jsonify(cover_status())
+    except Exception:
+        return jsonify({"asof": None, "eod_status": None, "eod_time": None, "ticker": []})
 
 
 # Serve the pairs regression plots HTML as a static-like endpoint so iframes
@@ -182,11 +193,7 @@ def build_header():
             # ---- Left: title ----
             html.Div(
                 [
-                    html.H4([
-                        "AtlasNexus ",
-                        html.Span("·", className="sep"),
-                        " Daily",
-                    ], className="app__header__title"),
+                    html.H4("AtlasNexus", className="app__header__title"),
                 ],
                 className="app__header__desc",
             ),
@@ -362,14 +369,14 @@ def build_tabs_panel():
                                 ], style={'width': '56px'}),
                             ], style={'display': 'flex', 'gap': '10px'}),
                             html.Button(
-                                "▶  Run Backfill",
+                                [ui_icon("play"), "Run Backfill"],
                                 id="an-btn-backtest",
                                 n_clicks=0,
                                 style={**_btn_style, 'background': '#0e3a3f', 'borderColor': '#36a6b8',
                                        'fontWeight': '600', 'width': '100%'},
                             ),
                             html.Button(
-                                "▶  Futures Stats Update",
+                                [ui_icon("play"), "Futures Stats Update"],
                                 id="an-btn-futures-stats-update",
                                 n_clicks=0,
                                 title="Compute Bond-Futures/TermBasis/FuturesSwap spreads → futures-spds.pkl",
@@ -717,8 +724,10 @@ def _tick(n):
     asof_value = get_data_generation_date("TBond") or (meta.asof if meta and meta.asof else "—")
     status_raw = (meta.status if meta and meta.status else "unknown")
     status_ok = status_raw.lower() == "completed"
-    status_value = f"✓  {status_raw.upper()}" if status_ok else status_raw.upper()
-    status_color = "var(--accent-green)" if status_ok else "var(--text-secondary)"
+    status_text = f"EOD {status_raw.lower()}"
+    finished = _local_hhmm(getattr(meta, "generated_at", None)) if meta else None
+    if finished:
+        status_text += f" {finished}"
 
     chips = html.Div(
         [
@@ -726,16 +735,83 @@ def _tick(n):
                 html.Span("AS OF", className="an-meta-chip__label"),
                 html.Span(asof_value, className="an-meta-chip__value"),
             ], className="an-meta-chip"),
-            html.Div([
-                html.Span("STATUS", className="an-meta-chip__label"),
-                html.Span(status_value, className="an-meta-chip__value",
-                           style={"color": status_color}),
-            ], className="an-meta-chip"),
+            html.Span([html.Span(className="dot"), status_text],
+                      className=f"an-status-pill {'ok' if status_ok else 'warn'}"),
         ],
-        style={"display": "flex", "alignItems": "center", "gap": "10px"},
+        style={"display": "flex", "alignItems": "center", "gap": "14px"},
     )
 
-    return now, chips
+    session = _trading_session(_china_now())
+    clock = html.Span(
+        [html.Span(session, className=f"an-session{' live' if session in ('DAY', 'NIGHT') else ''}",
+                   title="China futures session (Asia/Shanghai time)"),
+         html.Span(now, title="Local time on this computer")],
+        style={"display": "inline-flex", "alignItems": "center", "gap": "8px"},
+    )
+    return clock, chips
+
+
+def _local_hhmm(iso_utc):
+    """'2026-11-27T10:35:12' (UTC, as RunManifest writes it) -> '18:35' local time."""
+    import datetime
+    if not iso_utc:
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(str(iso_utc).replace("Z", "+00:00"))
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=datetime.timezone.utc)
+        return t.astimezone().strftime("%H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
+def _china_now():
+    """Current time in Asia/Shanghai (naive), whatever this computer's timezone is."""
+    import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
+
+
+def _trading_session(now):
+    """CN futures session label; ``now`` is Asia/Shanghai time (see _china_now).
+
+    DAY 09:00–11:30 and 13:00–15:15, LUNCH between, NIGHT 21:00–02:30
+    (a Friday night runs into Saturday early morning), PRE-OPEN 08:55–09:00,
+    otherwise CLOSED. Exchange holidays are not known here.
+    """
+    import datetime
+    t, wd = now.time(), now.weekday()   # Mon=0 … Sun=6
+    T = datetime.time
+    if wd < 5:
+        if T(8, 55) <= t < T(9, 0):
+            return "PRE-OPEN"
+        if T(9, 0) <= t < T(11, 30) or T(13, 0) <= t < T(15, 15):
+            return "DAY"
+        if T(11, 30) <= t < T(13, 0):
+            return "LUNCH"
+        if t >= T(21, 0):
+            return "NIGHT"
+    if t < T(2, 30) and 1 <= wd <= 5:   # after midnight, Tue–Sat, continues the previous night
+        return "NIGHT"
+    return "CLOSED"
+
+
+_BAR_CACHE_STATE = {"mtime": None, "last": None}
+
+
+def _bar_cache_last():
+    """Newest cached futures minute bar (Timestamp), re-read only when index.json changes."""
+    try:
+        from futures.backtest import minute_bars as _mb
+        paths = [os.path.join(str(_mb.BAR_DIR), "index.json"), os.path.join(str(_mb.SLICE_DIR), "index.json")]
+        mtime = tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in paths)
+        if mtime != _BAR_CACHE_STATE["mtime"]:
+            lasts = [m.get("last") for m in _mb.load_index().values() if m.get("last")]
+            _BAR_CACHE_STATE["last"] = max(lasts) if lasts else None
+            _BAR_CACHE_STATE["mtime"] = mtime
+        return _BAR_CACHE_STATE["last"]
+    except Exception:
+        return None
 
 
 @app.callback(
@@ -764,25 +840,40 @@ def _header_status(n, job_id):
         if wind_disabled:
             wind_cls, wind_dot, wind_txt = "warn", "dot", "Wind disabled"
         elif wind_rt._WIND_AVAILABLE is True:
-            wind_cls, wind_dot, wind_txt = "ok", "dot", "Wind \u2713"
+            wind_cls, wind_dot, wind_txt = "ok", "dot", "Wind"
         elif wind_can_connect:
             wind_cls, wind_dot, wind_txt = "warn", "dot", "Wind offline"
         else:
-            wind_cls, wind_dot, wind_txt = "idle", "dot", "Wind \u2014"
+            wind_cls, wind_dot, wind_txt = "idle", "dot", "Wind idle"
     except Exception:
-        wind_cls, wind_dot, wind_txt = "idle", "dot", "Wind ?"
+        wind_cls, wind_dot, wind_txt = "idle", "dot", "Wind unknown"
 
     pills.append(html.Span(
         [html.Span(className=f"dot"), wind_txt],
         className=f"an-status-pill {wind_cls}",
     ))
 
+    # ---- Futures bar cache freshness (newest cached minute bar) ----
+    last_bar = _bar_cache_last()
+    if last_bar:
+        try:
+            from settings.general import DateConfig
+            prev_workday = DateConfig.get_date_mappings()["dp"].date()
+            last_day = datetime.date.fromisoformat(str(last_bar)[:10])
+            bar_cls = "ok" if last_day >= prev_workday else "warn"
+        except Exception:
+            last_day, bar_cls = None, "idle"
+        label = f"Bars {last_day:%m-%d}" if last_day else "Bars ?"
+        pills.append(html.Span([html.Span(className="dot"), label],
+                               className=f"an-status-pill {bar_cls}",
+                               title=f"Newest cached futures minute bar: {last_bar}"))
+
     # ---- Active job ----
     running = list_running_jobs()
     if running:
         jtype = _cmd_type(running[0].get("cmd", [])) or "job"
         pills.append(html.Span(
-            [html.Span(className="dot"), f"\u25b6 {jtype}"],
+            [html.Span(className="dot"), f"{jtype} running"],
             className="an-status-pill warn",
         ))
     elif job_id:
@@ -1133,21 +1224,21 @@ def _gen_factor_series(n_clicks):
         df_cr = generate_factor_credit(DIR_INPUT, save=True)
         touch_factor_series_refresh_marker()
         return (
-            f"✅ Saved ({df.shape[1]} factors, {len(df)} days; credit: {df_cr.shape[1]} factors, {len(df_cr)} days)",
+            ui_status("ok", f"Saved ({df.shape[1]} factors, {len(df)} days; credit: {df_cr.shape[1]} factors, {len(df_cr)} days)"),
             html.Div(
-                "✅ Factor cache refreshed. Training will use the rebuilt factor series.",
+                ui_status("ok", "Factor cache refreshed. Training will use the rebuilt factor series."),
                 style={'color': '#3ac1a4', 'padding': '12px 14px', 'border': '1px solid rgba(58, 193, 164, 0.45)',
-                       'borderRadius': '6px', 'backgroundColor': 'rgba(58, 193, 164, 0.1)', 'fontSize': '11px',
+                       'borderRadius': '4px', 'backgroundColor': 'rgba(58, 193, 164, 0.1)', 'fontSize': '11px',
                        'lineHeight': '1.5'}
             ),
             "Factor cache refreshed — ready for the next model train.",
         )
     except Exception as exc:
         return (
-            f"❌ {exc}",
-            html.Div(f"⚠️ Refresh failed: {exc}", style={'color': '#fbbf24', 'padding': '12px 14px',
+            ui_status("error", f"{exc}"),
+            html.Div(ui_status("warn", f"Refresh failed: {exc}"), style={'color': '#fbbf24', 'padding': '12px 14px',
                                                         'border': '1px solid rgba(251, 191, 36, 0.5)',
-                                                        'borderRadius': '6px', 'backgroundColor': 'rgba(251, 191, 36, 0.12)',
+                                                        'borderRadius': '4px', 'backgroundColor': 'rgba(251, 191, 36, 0.12)',
                                                         'fontSize': '11px', 'lineHeight': '1.5'}),
             "Factor refresh failed.",
         )

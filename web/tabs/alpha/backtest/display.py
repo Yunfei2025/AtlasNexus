@@ -11,6 +11,8 @@ import pandas as pd
 from dash import dcc, html, dash_table
 
 from ..data import THEME, YIELD_BASED_SPREAD_TYPES
+from web.tabs.ui.styles import GRID
+from web.tabs.ui.components import kpi_row
 
 
 def _coerce_datetime_series(series: pd.Series | None) -> pd.Series | None:
@@ -29,14 +31,6 @@ def _coerce_datetime_series(series: pd.Series | None) -> pd.Series | None:
 
 _STAT_LBL = {'fontSize': '10px', 'fontWeight': '600', 'letterSpacing': '0.05em',
              'textTransform': 'uppercase', 'color': 'var(--text-muted)'}
-_STAT_VAL = {'fontFamily': 'var(--font-mono, monospace)', 'fontWeight': '600', 'fontSize': '13px'}
-
-
-def _stat_pair(label: str, value: str, color: str) -> html.Div:
-    return html.Div([
-        html.Span(f"{label}: ", style=_STAT_LBL),
-        html.Span(value, style={**_STAT_VAL, 'color': color}),
-    ])
 
 
 def _entries_by_side(trades_df):
@@ -83,17 +77,21 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
     if results['n_trades'] == 0 and not open_trade:
         return html.Div("No trades generated with current parameters.", style={'color': THEME['warning'], 'padding': '20px'})
 
+    # Headline numbers as a KPI tile row (same values and color rules as the
+    # former label: value pairs).
     metrics_div = html.Div([
-        html.Div(title, style={'fontSize': '11px', 'color': 'var(--text-muted)', 'marginBottom': '10px'}),
-        html.Div([
-            _stat_pair("Total Trades", f"{results['n_trades']}", 'var(--text-primary)'),
-            _stat_pair("Win Rate", f"{results['win_rate']:.1f}%", 'var(--accent-green)' if results['win_rate'] > 50 else 'var(--negative)'),
-            _stat_pair("Total PnL", f"{results['total_pnl']:.1f} bp", 'var(--accent-green)' if results['total_pnl'] > 0 else 'var(--negative)'),
-            _stat_pair("Avg PnL", f"{results['avg_pnl']:.2f} bp", 'var(--text-primary)'),
-            _stat_pair("Avg Hold", f"{results['avg_hold']:.0f} days", 'var(--text-primary)'),
-            _stat_pair("Sharpe (ann.)", f"{results['sharpe']:.2f}", 'var(--accent-green)' if results['sharpe'] > 1 else 'var(--text-primary)'),
-            _stat_pair("Max DD", f"{results['max_drawdown']:.1f} bp", 'var(--accent-amber)'),
-        ], style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '20px'}),
+        html.Div(title, style={'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em',
+                               'textTransform': 'uppercase', 'color': 'var(--text-secondary)',
+                               'marginBottom': '8px'}),
+        kpi_row([
+            ("Sharpe (ann.)", f"{results['sharpe']:.2f}", 'var(--positive)' if results['sharpe'] > 1 else None),
+            ("Total PnL", f"{results['total_pnl']:.1f} bp", 'var(--positive)' if results['total_pnl'] > 0 else 'var(--negative)'),
+            ("Max DD", f"{results['max_drawdown']:.1f} bp", 'var(--accent-amber)'),
+            ("Win Rate", f"{results['win_rate']:.1f}%", 'var(--positive)' if results['win_rate'] > 50 else 'var(--negative)'),
+            ("Total Trades", f"{results['n_trades']}", None),
+            ("Avg PnL", f"{results['avg_pnl']:.2f} bp", None),
+            ("Avg Hold", f"{results['avg_hold']:.0f} days", None),
+        ]),
         html.Div(
             [
                 html.Span("Open Position: ", style=_STAT_LBL),
@@ -102,10 +100,9 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
                     style={'color': 'var(--accent-amber)' if open_trade else 'var(--text-muted)', 'fontSize': '12px'}
                 )
             ],
-            style={'display': 'block' if open_trade else 'none', 'marginTop': '8px'}
+            style={'display': 'block' if open_trade else 'none', 'marginTop': '-6px', 'marginBottom': '8px'}
         ),
-    ], style={'background': 'var(--surface-panel)', 'border': '1px solid var(--border-strong)',
-              'borderRadius': '6px', 'padding': '12px 16px', 'marginBottom': '15px'})
+    ], style={'marginBottom': '15px'})
 
     # A monthly style-routed run carries *both* signal series, so presence of
     # 'trend_state_ts' alone no longer implies a trend chart. Pick the panel from
@@ -234,23 +231,23 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
     _common_layout = dict(
         title='Instrument History', height=_chart_height,
         margin=dict(l=50, r=20, t=40, b=40),
-        plot_bgcolor=THEME['bg_main'], paper_bgcolor=THEME['bg_main'],
+        plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
         font=dict(color=THEME['text_main']),
         legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='right', x=1, font=dict(size=10), bgcolor='rgba(0,0,0,0)'),
     )
     if _has_cr:
         instrument_fig.update_layout(
             **_common_layout,
-            xaxis=dict(gridcolor=THEME['bg_card'], showticklabels=False, **_xaxis_range),
-            xaxis2=dict(gridcolor=THEME['bg_card'], tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
-            yaxis=dict(title='Spread (bp)', gridcolor=THEME['bg_card']),
-            yaxis2=dict(title='CR+Roll 3m (bp)', gridcolor=THEME['bg_card']),
+            xaxis=dict(gridcolor=GRID, showticklabels=False, **_xaxis_range),
+            xaxis2=dict(gridcolor=GRID, tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
+            yaxis=dict(title='Spread (bp)', gridcolor=GRID),
+            yaxis2=dict(title='CR+Roll 3m (bp)', gridcolor=GRID),
         )
     else:
         instrument_fig.update_layout(
             **_common_layout,
-            xaxis=dict(gridcolor=THEME['bg_card'], tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
-            yaxis=dict(title='Spread (bp)', gridcolor=THEME['bg_card']),
+            xaxis=dict(gridcolor=GRID, tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
+            yaxis=dict(title='Spread (bp)', gridcolor=GRID),
         )
     instrument_div = html.Div([dcc.Graph(figure=instrument_fig, config={'displayModeBar': False}, style={'height': f'{_chart_height}px'})], style={'marginBottom': '15px'})
 
@@ -404,10 +401,10 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
         signal_fig.update_layout(
             title=score_title, height=230,
             margin=dict(l=50, r=20, t=40, b=40),
-            plot_bgcolor=THEME['bg_main'], paper_bgcolor=THEME['bg_main'],
+            plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
             font=dict(color=THEME['text_main']),
-            xaxis=dict(gridcolor=THEME['bg_card'], tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
-            yaxis=dict(title=yaxis_label, gridcolor=THEME['bg_card']),
+            xaxis=dict(gridcolor=GRID, tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
+            yaxis=dict(title=yaxis_label, gridcolor=GRID),
             showlegend=_show_legend,
             legend=dict(orientation='h', yanchor='bottom', y=1.10, xanchor='right', x=1, font=dict(size=10)),
         )
@@ -448,10 +445,10 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
         position_fig.update_layout(
             title='Position History', height=160,
             margin=dict(l=50, r=20, t=40, b=40),
-            plot_bgcolor=THEME['bg_main'], paper_bgcolor=THEME['bg_main'],
+            plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
             font=dict(color=THEME['text_main']),
-            xaxis=dict(gridcolor=THEME['bg_card'], tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
-            yaxis=dict(title='Position', gridcolor=THEME['bg_card'], tickvals=[-1, 0, 1], range=[-1.2, 1.2]),
+            xaxis=dict(gridcolor=GRID, tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
+            yaxis=dict(title='Position', gridcolor=GRID, tickvals=[-1, 0, 1], range=[-1.2, 1.2]),
         )
         position_div = html.Div([dcc.Graph(figure=position_fig, config={'displayModeBar': False}, style={'height': '160px'})], style={'marginBottom': '15px'})
 
@@ -504,10 +501,10 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
     equity_fig.update_layout(
         title='Cumulative PnL Breakdown (bp)', height=250,
         margin=dict(l=50, r=20, t=40, b=40),
-        plot_bgcolor=THEME['bg_main'], paper_bgcolor=THEME['bg_main'],
+        plot_bgcolor='rgba(0,0,0,0)', paper_bgcolor='rgba(0,0,0,0)',
         font=dict(color=THEME['text_main']),
-        xaxis=dict(gridcolor=THEME['bg_card'], tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
-        yaxis=dict(title='bp', gridcolor=THEME['bg_card']),
+        xaxis=dict(gridcolor=GRID, tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
+        yaxis=dict(title='bp', gridcolor=GRID),
         legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='right', x=1, font=dict(size=10), bgcolor='rgba(0,0,0,0)'),
     )
     equity_div = html.Div([dcc.Graph(figure=equity_fig, config={'displayModeBar': False}, style={'height': '250px'})], style={'marginBottom': '15px'})
@@ -572,7 +569,7 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
                 page_size=10,
                 sort_action='native',
             ),
-        ], style={'backgroundColor': THEME['bg_card'], 'padding': '15px', 'borderRadius': '5px'})
+        ], style={'backgroundColor': THEME['bg_card'], 'padding': '15px', 'borderRadius': '4px'})
 
     review_table = html.Div()
     if isinstance(monthly_style_schedule, pd.DataFrame) and not monthly_style_schedule.empty:
@@ -615,7 +612,7 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
                     sort_action='native',
                 ),
             ], style={'backgroundColor': THEME['bg_card'], 'padding': '15px',
-                      'borderRadius': '5px', 'marginTop': '15px'})
+                      'borderRadius': '4px', 'marginTop': '15px'})
         except Exception:
             review_table = html.Div()
 

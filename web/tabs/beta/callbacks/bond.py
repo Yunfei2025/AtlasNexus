@@ -12,6 +12,7 @@ from dash.dependencies import Input, Output
 
 from ..data import BOND_SIGNAL_LABELS
 from ..layouts import _build_bond_signal_cards
+from web.tabs.ui.styles import NEG
 
 
 def register_bond_callbacks(app):
@@ -46,7 +47,7 @@ def register_bond_callbacks(app):
         except Exception as e:
             traceback.print_exc()
             return (
-                html.Div(f"Error loading bond signals: {e}", style={'color': '#f87171', 'padding': '20px'}),
+                html.Div(f"Error loading bond signals: {e}", style={'color': NEG, 'padding': '20px'}),
                 f"Load failed · {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
             )
 

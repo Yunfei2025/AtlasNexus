@@ -17,6 +17,7 @@ from multiasset.budget import derive_vol_sqrt_budgets
 from multiasset.backtest_cache import scalar_to_coeff
 
 from ...data import THEME, compute_factor_vol_map, selected_factors
+from web.tabs.ui.styles import POS, NEG
 
 _IR_LABEL_PREFIXES = ('IRDL', 'IRSL', 'IRCV', 'CRDL', 'CRSL', 'CRCV')
 _IR_PREFIXES = ('IRDL', 'IRSL', 'IRCV')
@@ -112,19 +113,19 @@ def scalar_meta(c, factor):
     is_yield = prefix in _IR_LABEL_PREFIXES and not is_slope and not is_curve
     if raw > 0:
         if is_slope:
-            return (f'{strength}Steepener', THEME.get('success', '#2ecc71'))
+            return (f'{strength}Steepener', POS)
         if is_curve:
-            return (f'{strength}Concave', THEME.get('success', '#2ecc71'))
+            return (f'{strength}Concave', POS)
         if is_yield:
-            return (f'{strength}Bullish', THEME.get('success', '#2ecc71'))
-        return (f'{strength}Long', THEME.get('success', '#2ecc71'))
+            return (f'{strength}Bullish', POS)
+        return (f'{strength}Long', POS)
     if is_slope:
-        return (f'{strength}Flattener', THEME.get('danger', '#e74c3c'))
+        return (f'{strength}Flattener', NEG)
     if is_curve:
-        return (f'{strength}Convex', THEME.get('danger', '#e74c3c'))
+        return (f'{strength}Convex', NEG)
     if is_yield:
-        return (f'{strength}Bearish', THEME.get('danger', '#e74c3c'))
-    return (f'{strength}Short', THEME.get('danger', '#e74c3c'))
+        return (f'{strength}Bearish', NEG)
+    return (f'{strength}Short', NEG)
 
 
 def build_risk_budget_rows(asset_pool, rp_budgets, snapshot_data, allocation_mode,

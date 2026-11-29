@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from ...data import THEME
+from web.tabs.ui.styles import GRID
 
 
 def _sig_color(v):
@@ -167,8 +168,8 @@ def build_per_factor_charts(results, factor_stats) -> list:
     Position | IC | PnL, all sharing an x-axis."""
     _panel_base = dict(
         template=THEME['chart_template'],
-        paper_bgcolor=THEME['bg_main'],
-        plot_bgcolor=THEME['bg_main'],
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
         font={'color': THEME['text_main']},
         hovermode='x unified',
         margin=dict(l=60, r=30, t=50, b=30),
@@ -254,7 +255,7 @@ def build_per_factor_charts(results, factor_stats) -> list:
                 opacity=0.55, name='PnL (gross)', showlegend=False,
             ), row=5, col=1)
 
-        grid = dict(gridcolor=THEME['table_header'])
+        grid = dict(gridcolor=GRID)
         fig.update_xaxes(**grid)
         fig.update_yaxes(**grid)
         fig.update_layout(
@@ -272,7 +273,7 @@ def build_per_factor_charts(results, factor_stats) -> list:
             ], style={
                 'backgroundColor': THEME['bg_card'],
                 'border': f'1px solid {THEME["table_header"]}',
-                'borderRadius': '8px',
+                'borderRadius': '4px',
                 'padding': '12px',
                 'marginBottom': '20px',
             })

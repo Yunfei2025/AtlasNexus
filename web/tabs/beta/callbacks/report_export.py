@@ -23,6 +23,7 @@ from web.services.artifacts import project_root
 from web.services.report_render import render_report_pdf
 
 from ..data import THEME
+from web.tabs.ui.components import status as ui_status
 
 REPORT_DIR = project_root() / "docs" / "report"
 REPORT_DATA_PATH = REPORT_DIR / "report-data.json"
@@ -120,7 +121,7 @@ def build_allocation_panel(weights_final: dict, weights_prev: dict | None,
                style={'color': THEME['text_sub'], 'fontSize': '11px', 'fontStyle': 'italic',
                       'marginBottom': '10px'}),
         table,
-    ], style={'backgroundColor': THEME['bg_card'], 'padding': '15px', 'borderRadius': '5px'})
+    ], style={'backgroundColor': THEME['bg_card'], 'padding': '15px', 'borderRadius': '4px'})
 
 
 def _last_month_slice(nav_dates: list[str], nav_values: list[float]) -> tuple[pd.Series, pd.Series]:
@@ -433,7 +434,7 @@ def register_report_export_callbacks(app):
             "下期展望：建议关注跨资产相关性与利率方向变化，作为下一次风险预算再平衡的关键变量。",
         ]
         return panel, "\n".join(draft), {'display': 'block', 'backgroundColor': THEME['bg_card'],
-                                          'padding': '15px', 'borderRadius': '5px', 'marginBottom': '15px'}
+                                          'padding': '15px', 'borderRadius': '4px', 'marginBottom': '15px'}
 
     @app.callback(
         Output('report-meta-store', 'data'),
@@ -447,7 +448,7 @@ def register_report_export_callbacks(app):
     def generate_report(n_clicks, results, commentary_text):
         if not results:
             return None, True, html.Span(
-                "⚠️ Run the backtest first (no results cached).", style={'color': THEME['warning']})
+                ui_status("warn", "Run the backtest first (no results cached)."), style={'color': THEME['warning']})
 
         try:
             nav_gross = pd.Series(results['nav_gross_values'],
@@ -478,12 +479,12 @@ def register_report_export_callbacks(app):
             return (
                 {'path': str(REPORT_PDF_PATH)},
                 False,
-                html.Span(f"✅ Report generated: {REPORT_PDF_PATH.name}", style={'color': THEME['success']}),
+                html.Span(ui_status("ok", f"Report generated: {REPORT_PDF_PATH.name}"), style={'color': THEME['success']}),
             )
         except Exception as e:
             import traceback
             traceback.print_exc()
-            return None, True, html.Span(f"❌ Error: {e}", style={'color': THEME['danger']})
+            return None, True, html.Span(ui_status("error", f"Error: {e}"), style={'color': THEME['danger']})
 
     @app.callback(
         Output('report-download', 'data'),

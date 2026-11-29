@@ -10,6 +10,9 @@ import dash_bootstrap_components as dbc
 
 from ..data import THEME, FUTURES_AVAILABLE, SELECTED_FACTOR_POOL
 from ...ui.components import button as an_button
+from web.tabs.ui.styles import NEG
+from web.tabs.ui.components import icon as ui_icon
+from web.tabs.ui.components import loading as ui_loading
 
 # Conditionally import futures discovery helper
 if FUTURES_AVAILABLE:
@@ -36,14 +39,14 @@ def build_factor_history_layout():
     }
     _card_wrap = {
         'border': '1px solid var(--border-strong)',
-        'borderRadius': '8px',
+        'borderRadius': '4px',
         'overflow': 'hidden',
     }
 
     # LEFT SIDEBAR: Controls card
     sidebar = html.Div([
         html.Div(
-            html.Span("Controls", style={'fontSize': '13px', 'fontWeight': '600', 'color': 'var(--text-primary)'}),
+            html.Span("Controls", style={'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}),
             style=_card_header
         ),
         html.Div([
@@ -106,7 +109,7 @@ def build_factor_history_layout():
         # Chart card
         html.Div([
             html.Div(
-                html.Span("Historical Performance", style={'fontSize': '13px', 'fontWeight': '600', 'color': 'var(--text-primary)'}),
+                html.Span("Historical Performance", style={'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}),
                 style=_card_header
             ),
             html.Div([
@@ -187,15 +190,14 @@ def build_multiasset_backtest_layout():
     # Shared style tokens — CSS-var based, mirrors the JSX mockup's panels/inputs
     _inp = {
         'background': 'var(--surface-input)', 'border': '1px solid var(--border-default)',
-        'borderRadius': '6px', 'padding': '8px 10px', 'color': 'var(--text-primary)',
+        'borderRadius': '4px', 'padding': '8px 10px', 'color': 'var(--text-primary)',
         'fontSize': '13px', 'boxSizing': 'border-box',
     }
     _card = {
         'background': 'var(--surface-panel)', 'border': '1px solid var(--border-strong)',
-        'borderRadius': '6px', 'padding': '14px 16px',
+        'borderRadius': '4px', 'padding': '14px 16px',
     }
-    _hdr = {'margin': '0 0 10px', 'fontSize': '14px', 'fontWeight': '600',
-            'color': 'var(--text-primary)'}
+    _hdr = {'margin': '0 0 10px', 'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}
     _lbl = {'fontSize': '10px', 'fontWeight': '600', 'letterSpacing': '0.05em',
             'textTransform': 'uppercase', 'color': 'var(--text-muted)',
             'display': 'block', 'marginBottom': '6px'}
@@ -205,7 +207,7 @@ def build_multiasset_backtest_layout():
     }
     _subsection = {
         'background': 'var(--surface-raised)', 'border': '1px solid var(--border-default)',
-        'borderRadius': '6px', 'padding': '10px 12px',
+        'borderRadius': '4px', 'padding': '10px 12px',
     }
 
     def _segmented(input_id, options, value):
@@ -383,25 +385,25 @@ def build_multiasset_backtest_layout():
                 # --- Actions ---
                 html.Div([
                     an_button(
-                        "▶ Run Historical Analysis", id='run-history-button', n_clicks=0,
+                        [ui_icon("play"), "Run Historical Analysis"], id='run-history-button', n_clicks=0,
                         variant="success", style_overrides={'padding': '10px 12px', 'fontSize': '11px', 'width': '100%'},
                     ),
                     an_button(
-                        "💾 Save Result", id='save-history-backtest-button', n_clicks=0,
+                        [ui_icon("save"), "Save Result"], id='save-history-backtest-button', n_clicks=0,
                         variant="secondary", style_overrides={'padding': '10px 12px', 'fontSize': '11px', 'width': '100%'},
                     ),
                     html.Span(id='save-history-backtest-status',
                               style={'color': 'var(--text-muted)', 'fontSize': '11px', 'display': 'block'}),
                     an_button(
-                        "⬇️ Download Data", id='download-history-data-button', n_clicks=0,
+                        [ui_icon("download"), "Download Data"], id='download-history-data-button', n_clicks=0,
                         variant="secondary", style_overrides={'padding': '10px 12px', 'fontSize': '11px', 'width': '100%'},
                     ),
                     an_button(
-                        "📄 Generate Report", id='gen-report-button', n_clicks=0,
+                        [ui_icon("file"), "Generate Report"], id='gen-report-button', n_clicks=0,
                         variant="secondary", style_overrides={'padding': '10px 12px', 'fontSize': '11px', 'width': '100%'},
                     ),
                     an_button(
-                        "⬇️ Download Report", id='dl-report-button', n_clicks=0, disabled=True,
+                        [ui_icon("download"), "Download Report"], id='dl-report-button', n_clicks=0, disabled=True,
                         variant="success", style_overrides={'padding': '10px 12px', 'fontSize': '11px', 'width': '100%'},
                     ),
                     html.Div(id='report-status-message', style={'marginTop': '10px', 'fontSize': '13px'}),
@@ -414,7 +416,7 @@ def build_multiasset_backtest_layout():
                 html.Div(id='performance-metrics-container',
                          style={'marginBottom': '15px'}),
 
-                dcc.Loading(
+                ui_loading(
                     id="loading-history",
                     type="circle",
                     color=THEME['accent'],
@@ -437,7 +439,7 @@ def build_multiasset_backtest_layout():
                         id='report-commentary-input',
                         style={'width': '100%', 'height': '110px', 'fontSize': '13px',
                                'background': 'var(--surface-input)', 'color': 'var(--text-primary)',
-                               'border': '1px solid var(--border-default)', 'borderRadius': '6px',
+                               'border': '1px solid var(--border-default)', 'borderRadius': '4px',
                                'padding': '8px', 'boxSizing': 'border-box'},
                     ),
                 ], id='report-commentary-container', style={**_card, 'display': 'none', 'marginTop': '15px'}),
@@ -490,17 +492,16 @@ def build_risk_factor_backtest_layout():
     # Shared dark-input style — CSS-var based, matches the JSX mockup's inputs/dropdowns
     _inp = {
         'width': '100%', 'background': 'var(--surface-input)',
-        'border': '1px solid var(--border-default)', 'borderRadius': '6px',
+        'border': '1px solid var(--border-default)', 'borderRadius': '4px',
         'padding': '8px 10px', 'color': 'var(--text-primary)', 'fontSize': '13px',
         'boxSizing': 'border-box',
     }
     # Card container — mirrors the JSX mockup's panel styling
     _card = {
         'background': 'var(--surface-panel)', 'border': '1px solid var(--border-strong)',
-        'borderRadius': '6px', 'padding': '14px 16px',
+        'borderRadius': '4px', 'padding': '14px 16px',
     }
-    _hdr = {'margin': '0 0 10px', 'fontSize': '14px', 'fontWeight': '600',
-            'color': 'var(--text-primary)'}
+    _hdr = {'margin': '0 0 10px', 'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}
     _lbl = {'fontSize': '10px', 'fontWeight': '600', 'letterSpacing': '0.05em',
             'textTransform': 'uppercase', 'color': 'var(--text-muted)',
             'display': 'block', 'marginBottom': '6px'}
@@ -510,7 +511,7 @@ def build_risk_factor_backtest_layout():
     }
     _subsection = {
         'background': 'var(--surface-raised)', 'border': '1px solid var(--border-default)',
-        'borderRadius': '6px', 'padding': '10px 12px',
+        'borderRadius': '4px', 'padding': '10px 12px',
     }
 
     return html.Div([
@@ -727,7 +728,7 @@ def build_risk_factor_backtest_layout():
 
                 html.Div([
                     an_button(
-                        "▶ Run Backtest",
+                        [ui_icon("play"), "Run Backtest"],
                         id='rfbt-run-btn', n_clicks=0,
                         variant="success",
                         title="Runs the walk-forward backtest and shows the diagnostics "
@@ -736,7 +737,7 @@ def build_risk_factor_backtest_layout():
                         style_overrides={'padding': '9px 18px', 'fontSize': '13px', 'flex': '1'},
                     ),
                     an_button(
-                        "💾 Save",
+                        [ui_icon("save"), "Save"],
                         id='rfbt-save-btn', n_clicks=0,
                         variant="secondary",
                         disabled=True,
@@ -752,7 +753,7 @@ def build_risk_factor_backtest_layout():
 
             # ============================= RIGHT: results =============================
             html.Div([
-                dcc.Loading(
+                ui_loading(
                     type='circle',
                     color=THEME['accent'],
                     style={'minHeight': '200px'},
@@ -775,7 +776,7 @@ def build_factor_backtest_layout():
     Full-width Backtest Results chart at the bottom.
     """
     if not FUTURES_AVAILABLE:
-        return html.Div("Futures backtest modules not available.", style={'color': '#f87171'})
+        return html.Div("Futures backtest modules not available.", style={'color': NEG})
 
     try:
         # Ensure futures/backtest is in sys.path so internal imports in layout.py work
@@ -860,11 +861,7 @@ def build_factor_backtest_layout():
 
     sidebar = html.Div([
         html.Div([
-            html.Span("Controls", style={
-                'color': 'var(--text-primary)',
-                'fontSize': '13px',
-                'fontWeight': '600',
-            }),
+            html.Span("Controls", style={'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}),
         ], style={'padding': '11px 16px', 'background': 'var(--surface-panel)',
                   'borderBottom': '1px solid var(--border-strong)'}),
 
@@ -1012,7 +1009,7 @@ def build_factor_backtest_layout():
         ]),
 
         # ── Buttons ───────────────────────────────────────────────────
-        html.Button("▶ Run Backtest", id='bf-run-button', style={
+        html.Button([ui_icon("play"), "Run Backtest"], id='bf-run-button', style={
             'width': '100%', 'padding': '7px',
             'fontSize': '11px', 'fontWeight': '700',
             'letterSpacing': '0.04em',
@@ -1020,7 +1017,7 @@ def build_factor_backtest_layout():
             'color': '#04261a', 'border': 'none',
             'borderRadius': '4px', 'cursor': 'pointer',
         }),
-        html.Button("💾 Save Params & Best", id='bf-save-button', title=(
+        html.Button([ui_icon("save"), "Save Params & Best"], id='bf-save-button', title=(
             "Save the current parameters and the best strategy (highest Sharpe) of the last run "
             "for this product; the chart then opens on that strategy."), style={
             'width': '100%', 'padding': '6px',
@@ -1040,7 +1037,7 @@ def build_factor_backtest_layout():
     ], style={
         'width': '440px', 'flexShrink': '0',
         'border': '1px solid var(--border-strong)',
-        'borderRadius': '8px',
+        'borderRadius': '4px',
         'overflow': 'hidden',
     })
 
@@ -1053,7 +1050,7 @@ def build_factor_backtest_layout():
     _head = {'display': 'flex', 'alignItems': 'center', 'gap': '10px', 'padding': '9px 12px 9px 16px',
              'background': 'var(--surface-panel)', 'borderBottom': '1px solid var(--border-strong)',
              'borderRadius': '8px 8px 0 0'}
-    _title = {'fontSize': '13px', 'fontWeight': '600', 'color': 'var(--text-primary)'}
+    _title = {'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}
     wf_card = html.Div([
         html.Div([
             html.Span("Walk-forward & Approval", style=_title),
@@ -1066,7 +1063,7 @@ def build_factor_backtest_layout():
                           value=['on'],
                           labelStyle={'fontSize': '10px', 'color': 'var(--text-muted)', 'cursor': 'pointer'},
                           inputStyle={'marginRight': '4px', 'cursor': 'pointer'}),
-            html.Button("▶ Run walk-forward", id='bf-wf-run', n_clicks=0, title=(
+            html.Button([ui_icon("play"), "Run walk-forward"], id='bf-wf-run', n_clicks=0, title=(
                 "Evaluate 7 strategies x 3 bar sizes on every stored contract of this product (intraday mode). "
                 "With 'search stop / target' each candidate also tries 12 stop / target settings (incl. none) and "
                 "keeps the best; otherwise the Controls' stop / target is used for all."),
@@ -1074,12 +1071,12 @@ def build_factor_backtest_layout():
         ], style=_head),
         html.Div([
             html.Div(id='bf-wf-approved-note', style={'fontSize': '10px', 'color': 'var(--text-secondary)', 'marginBottom': '8px'}),
-            dcc.Loading(type='circle', color='var(--accent-blue)', style={'minHeight': '60px'},
+            ui_loading(type='circle', color='var(--accent-blue)', style={'minHeight': '60px'},
                         children=html.Div(id='bf-wf-container')),
             html.Div([
                 dcc.Dropdown(id='bf-wf-pick', placeholder="Candidate to approve (only those passing the gates)",
                              clearable=False, style={'flex': 1, 'fontSize': '10px'}),
-                html.Button("✔ Approve", id='bf-wf-approve', n_clicks=0, style=_btn, title=(
+                html.Button([ui_icon("check"), "Approve"], id='bf-wf-approve', n_clicks=0, style=_btn, title=(
                     "Approve this candidate and put the product in the Portfolio (replacing its earlier strategy, "
                     "if any). Take it out again in the Portfolio tab.")),
                 dcc.ConfirmDialogProvider(
@@ -1088,13 +1085,13 @@ def build_factor_backtest_layout():
                         "needs, so the night part is barely tested. It still has to pass every day gate. The "
                         "approval is recorded as forced, and Today, the Monitor and the orders will trade it on "
                         "night + day bars."),
-                    children=html.Button("⚠ Force approve (night + day)", style=_btn, title=(
+                    children=html.Button([ui_icon("alert"), "Force approve (night + day)"], className="an-btn-danger", style=_btn, title=(
                         "Only for the night + day table (tick 'include night session'): approves a candidate "
                         "that passes every day gate but has too few night days.")))
             ], style={'display': 'flex', 'gap': '8px', 'alignItems': 'center', 'marginTop': '10px'}),
             html.Div(id='bf-wf-approve-note', style={'fontSize': '9px', 'color': 'var(--text-muted)', 'marginTop': '4px'}),
         ], style={'padding': '10px 16px 12px'}),
-    ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'minWidth': '0', 'height': '100%',
+    ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'minWidth': '0', 'height': '100%',
               'boxSizing': 'border-box'})
 
     # One results card for whatever ran: a custom run (Run Backtest) or a candidate clicked in the walk-forward
@@ -1103,7 +1100,7 @@ def build_factor_backtest_layout():
             html.Span("Backtest Results", style=_title),
             html.Span(id='bf-results-symbol', style={**_badge, 'marginLeft': 'auto'}),
         ], style={**_head, 'padding': '11px 16px'}),
-        dcc.Loading(
+        ui_loading(
             type='circle', color='var(--accent-blue)', style={'minHeight': '400px'},
             children=html.Div([
                 html.Div(id='bf-perf-results-container', style={'padding': '12px 16px 0'}),
@@ -1111,7 +1108,7 @@ def build_factor_backtest_layout():
             ]),
         ),
         dcc.Store(id='bf-drill'),
-    ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'minWidth': '0'})
+    ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'minWidth': '0'})
 
     return html.Div([
         html.Div([
@@ -1138,11 +1135,11 @@ def build_pool_correlation_card():
     _seg_label = {'fontSize': '10px', 'color': 'var(--text-muted)', 'cursor': 'pointer', 'marginRight': '8px'}
     corr_card = html.Div([
         html.Div([
-            html.Span("Pool Correlation", style={'fontSize': '13px', 'fontWeight': '600', 'color': 'var(--text-primary)'}),
+            html.Span("Pool Correlation", style={'fontSize': '11px', 'fontWeight': '600', 'letterSpacing': '0.09em', 'textTransform': 'uppercase', 'color': 'var(--text-secondary)'}),
             html.Span("5 least correlated", id='bf-corr-badge', style={'fontSize': '9px', 'color': 'var(--text-muted)',
                      'background': 'var(--surface-input)', 'padding': '2px 7px', 'borderRadius': '3px',
                      'border': '1px solid var(--border-default)'}),
-            html.Button("↻ Reload", id='bf-corr-refresh', title=(
+            html.Button([ui_icon("refresh"), "Reload"], id='bf-corr-refresh', title=(
                 "Re-read the local daily data file and recompute (nothing is fetched)."), style={
                 'marginLeft': 'auto', 'padding': '3px 9px', 'fontSize': '10px', 'fontWeight': '600',
                 'background': 'var(--surface-input)', 'color': 'var(--text-secondary)',
@@ -1168,10 +1165,10 @@ def build_pool_correlation_card():
                     style={'display': 'flex', 'marginLeft': 'auto'},
                 ),
             ], style={'display': 'flex', 'alignItems': 'center', 'flexWrap': 'wrap', 'gap': '4px 12px'}),
-            dcc.Loading(type='circle', color='var(--accent-blue)', children=[
+            ui_loading(type='circle', color='var(--accent-blue)', children=[
                 dcc.Graph(id='bf-corr-graph', config={'displayModeBar': False}, style={'height': '230px'}),
                 html.Div(id='bf-corr-note', style={'fontSize': '9px', 'color': 'var(--text-muted)', 'lineHeight': '1.4'}),
             ]),
         ], style={'padding': '8px 12px 10px'}),
-    ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '8px', 'overflow': 'hidden'})
+    ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden'})
     return corr_card

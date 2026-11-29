@@ -13,6 +13,7 @@ import plotly.graph_objects as go
 
 from ..data import THEME, display_key, get_realtime_spread_bp
 from .helpers import _ALPHA_CORR_COLORSCALE, _get_upstream_regime, _load_alpha_book_positions, _merge_curated_entries
+from web.tabs.ui.components import status as ui_status
 
 
 def register_portfolio_callbacks(app) -> None:
@@ -29,7 +30,7 @@ def register_portfolio_callbacks(app) -> None:
         if active_subtab != 'portfolio' and not clicked:
             raise PreventUpdate
         positions = _load_alpha_book_positions()
-        status = (f"✓ {len(positions)} saved position(s) loaded at {pd.Timestamp.now():%H:%M:%S}"
+        status = (ui_status("ok", f"{len(positions)} saved position(s) loaded at {pd.Timestamp.now():%H:%M:%S}")
                   if clicked else no_update)
         return positions, status
 
@@ -299,8 +300,8 @@ def register_portfolio_callbacks(app) -> None:
                 title='Curated Correlation Matrix',
                 height=max(260, 28 * len(valid_ids) + 100),
                 margin=dict(l=110, r=20, t=40, b=80),
-                plot_bgcolor=THEME['bg_main'],
-                paper_bgcolor=THEME['bg_main'],
+                plot_bgcolor='rgba(0,0,0,0)',
+                paper_bgcolor='rgba(0,0,0,0)',
                 font=dict(color=THEME['text_main'], size=10),
                 xaxis=dict(tickangle=45),
             )

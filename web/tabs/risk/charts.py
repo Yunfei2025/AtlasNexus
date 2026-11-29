@@ -14,7 +14,7 @@ import math
 from dash import html
 import plotly.graph_objects as go
 
-from web.tabs.ui.styles import PLOTLY_LAYOUT_DEFAULTS, TOKENS
+from web.tabs.ui.styles import NEG, PLOTLY_LAYOUT_DEFAULTS, POS, TOKENS
 
 _NET_BETA_ONLY = TOKENS["blue"]       # pure beta -> blue
 _NET_ALPHA_LONG = TOKENS["amber"]     # pure alpha long -> amber
@@ -37,6 +37,21 @@ def _base_layout(**overrides):
     layout = dict(PLOTLY_LAYOUT_DEFAULTS)
     layout.update(overrides)
     return layout
+
+
+def _pad_x_for_labels(fig: go.Figure, values) -> None:
+    """Leave room for the 'outside' value labels of horizontal bars.
+
+    Without headroom, the label of the longest bar collides with the y-axis
+    instrument names (left side) or is cut off at the plot edge (right side).
+    """
+    vals = [float(v) for v in values if v is not None] + [0.0]
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or 1.0
+    pad = 0.15 * span
+    fig.update_xaxes(range=[lo - pad if lo < 0 else lo - 0.02 * span,
+                            hi + pad if hi > 0 else hi + 0.02 * span])
+    fig.update_traces(cliponaxis=False, selector={"type": "bar"})
 
 
 def _net_pos_bar_color(beta: float, alpha: float, net: float) -> str:
@@ -101,6 +116,7 @@ def build_net_position_fig(net_pos: dict, top_n: int | None = None) -> go.Figure
     ))
     fig.update_xaxes(zeroline=True, zerolinewidth=1.5, title_text="MM CNY")
     fig.update_yaxes(automargin=True)
+    _pad_x_for_labels(fig, nets)
     return fig
 
 
@@ -159,6 +175,7 @@ def build_substituted_position_fig(net_pos: dict, subs: list[dict]) -> go.Figure
     ))
     fig.update_xaxes(zeroline=True, zerolinewidth=1.5, title_text="MM CNY")
     fig.update_yaxes(automargin=True)
+    _pad_x_for_labels(fig, [r["net"] for r in rows] + [r["strat"] for r in rows])
     return fig
 
 
@@ -202,6 +219,7 @@ def build_gross_position_fig(gross: dict) -> go.Figure:
     ))
     fig.update_xaxes(zeroline=True, zerolinewidth=1.5, title_text="MM CNY (long right, short left)")
     fig.update_yaxes(automargin=True)
+    _pad_x_for_labels(fig, [r["long"] for r in rows] + [r["short"] for r in rows])
     return fig
 
 
@@ -418,10 +436,11 @@ def build_kpi_strip(kpis: dict) -> html.Div:
     else:
         long_sub, short_sub, net_sub = "MM notional, net long legs", "MM notional, net short legs", "Beta + Alpha combined"
     cards = [
-        ("Total Long", f"+{kpis['long'] / 1000:.1f}k", TOKENS["green"], long_sub),
-        ("Total Short", f"-{kpis['short'] / 1000:.1f}k", TOKENS["amber"], short_sub),
-        ("Net Exposure", f"{'+' if kpis['net'] >= 0 else ''}{kpis['net'] / 1000:.1f}k", TOKENS["cyan"], net_sub),
-        ("Total DV01", f"{kpis['dv01']:.2f}", TOKENS["blue"],
+        # Color means direction only: long green, short red, net by its sign, DV01 plain.
+        ("Total Long", f"+{kpis['long'] / 1000:.1f}k", POS, long_sub),
+        ("Total Short", f"-{kpis['short'] / 1000:.1f}k", NEG, short_sub),
+        ("Net Exposure", f"{'+' if kpis['net'] >= 0 else ''}{kpis['net'] / 1000:.1f}k", POS if kpis['net'] >= 0 else NEG, net_sub),
+        ("Total DV01", f"{kpis['dv01']:.2f}", TOKENS["text"],
          "MM/bp net" + (f" · gross {kpis['gross_dv01']:.2f}" if "gross_dv01" in kpis else " aggregate sensitivity")),
     ]
     return html.Div([

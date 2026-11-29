@@ -6,6 +6,7 @@ from __future__ import annotations
 from dash import dcc, html
 
 from ..data import BOND_SIGNAL_LABELS
+from web.tabs.ui.components import loading as ui_loading
 
 
 _LBL = {
@@ -64,7 +65,7 @@ def build_multiasset_bond_layout():
                         'color': '#fff',
                         'padding': '7px 14px',
                         'border': 'none',
-                        'borderRadius': '5px',
+                        'borderRadius': '4px',
                         'cursor': 'pointer',
                         'fontSize': '11px',
                         'fontWeight': '600',
@@ -94,7 +95,7 @@ def build_multiasset_bond_layout():
         }),
 
         # ── Signals grid ────────────────────────────────────────────────────
-        dcc.Loading(
+        ui_loading(
             id='beta-bond-loading',
             type='circle',
             color='var(--accent-blue)',
