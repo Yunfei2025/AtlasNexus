@@ -921,6 +921,14 @@ div.tab.an-subtab--selected {
    The Python style (border, padding, radius) lands on the wrapper, so the
    inner <input> must not draw a second box. Height matches dropdowns (34px). */
 .dash-input-container {
+  /* Dark defaults. Dash's own rule paints this wrapper `background: var(--Dash-Fill-Inverse-Strong)` (#fff)
+     and is injected after this file, so it wins a plain background declaration. Redefine its variables on the
+     element instead (a Python style still wins). Without this, an input whose style sets no background shows
+     white under the app's light text (white on white). */
+  --Dash-Fill-Inverse-Strong: var(--surface-input);
+  --Dash-Stroke-Strong:       var(--border-default);
+  --Dash-Fill-Interactive-Strong: var(--an-cyan);
+  color: var(--text-primary);
   display: flex;             /* not !important: an inline display:none (hidden legacy inputs) must win */
   align-items: center !important;
   min-height: 34px !important;

@@ -19,6 +19,7 @@ _EOD_STEPS: list[tuple[str, str, str]] = [
     ("trend_routing", "curves.interface",    "calibrate_trend_routing"),
     ("factors",     "factors.interface",      "calibrate"),
     ("futures",     "futures.interface",      "calibrate"),
+    ("desk_nights", "futures.interface",      "calibrate_desk_nights"),
     ("multiasset",  "multiasset.interface",   "calibrate"),
     ("cgb_rolldown", "multiasset.interface",  "calibrate_rolldown"),
     # pairs step runs on-demand only, not in EOD pipeline

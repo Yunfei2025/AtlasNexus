@@ -50,3 +50,20 @@ def calibrate(cfg: RunConfig, store: ArtifactStore) -> dict[str, Any] | None:
     except Exception:
         logger.exception("[futures] Daily analysis failed")
         raise
+
+
+def calibrate_desk_nights(cfg: RunConfig, store: ArtifactStore) -> dict[str, Any]:
+    """Futures Desk night-history backfill: fetch any of the last 10 finished night sessions that are missing or
+    cut short in ``live/night_history`` (the archive the live monitor only fills while it is running).
+
+    A night + day Momentum approval needs a night on each of its 14 lookback dates; a night the monitor missed
+    blanks its night bands and keeps it flat until the gap ages out. Nights already on file are skipped, so a
+    repeat run costs nothing. Raises when Wind is disabled or a night failed, so the EOD step shows as failed."""
+    from futures.backtest.live_bars import backfill_night
+
+    res = backfill_night(days=10)
+    logger.info("[futures desk] night backfill: fetched=%s skipped=%s errors=%s",
+                res.get("fetched"), res.get("skipped"), res.get("errors"))
+    if res.get("errors"):
+        raise RuntimeError(f"night backfill incomplete: {res['errors']}")
+    return {"asof": cfg.asof.isoformat(), **res}
