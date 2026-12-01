@@ -193,6 +193,9 @@ def test_halted_never_auto_resumes_and_ok_clears_watch():
     assert monitor.computed_to_applied('watch', 'ok') == 'approved'
     assert monitor.computed_to_applied('approved', 'watch') == 'watch'
     assert monitor.computed_to_applied('approved', 'early') == 'approved'
+    assert monitor.computed_to_applied('paper', 'ok') == 'paper'
+    assert monitor.computed_to_applied('paper', 'watch') == 'paper'
+    assert monitor.computed_to_applied('paper', 'halted') == 'halted'
 
 
 def test_set_status_and_reapproval_restores(tmp_path):
@@ -1391,7 +1394,12 @@ def test_daily_approval_gate_store_portfolio_and_monitor(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='already'):
         pool.add_to_portfolio('AU', daily=True)
     sel = pool.select_book()
-    assert sel['chosen'] == ['AU'] and sel['daily'] == ['AU'] and sel['missing'] == []
+    # a new daily approval is on paper: kept in the portfolio and the Monitor, not traded
+    assert rec['status'] == 'paper'
+    assert sel['chosen'] == ['AU'] and sel['daily'] == [] and sel['paper'] == ['AU|1D'] and sel['missing'] == []
+    approvals.set_status_daily('AU', 'approved', 'promoted')
+    sel = pool.select_book()
+    assert sel['chosen'] == ['AU'] and sel['daily'] == ['AU'] and sel['paper'] == [] and sel['missing'] == []
     # the Monitor tracks it with its own series, key and longest-run threshold
     rows = {r['key']: r for r in monitor.monitor_rows()}
     assert set(rows) == {'AU', 'AU|1D'} or set(rows) == {'AU|1D'} or 'AU|1D' in rows
@@ -1478,3 +1486,42 @@ def test_fee_by_holding_period_charges_close_today_only_for_same_day_round_trips
     assert run([1, 0, 0, 0]) == pytest.approx(0.23 + 2.3)    # opened and closed the same day: close-today fee
     assert run([0, 0, 1, 0]) == pytest.approx(0.23 + 0.23)   # closed the next day: ordinary close fee
     assert run([1, -1, 0, 0]) == pytest.approx(0.23 + 2.3 + 0.23 + 2.3)   # a reversal closes and opens
+
+
+def test_promote_check_needs_trades_and_non_negative_return():
+    ser = lambda v: pd.Series(v, index=pd.date_range('2026-12-01', periods=len(v)))
+    assert approvals.promote_check({'series': ser([0.01] * 3), 'trades': 9})[0] is False
+    assert approvals.promote_check({'series': ser([-0.01] * 3), 'trades': 12})[0] is False
+    ok, why = approvals.promote_check({'series': ser([0.01, -0.005]), 'trades': 10})
+    assert ok and '10 forward' in why
+    assert approvals.promote_check({'series': pd.Series(dtype=float), 'trades': 0})[0] is False
+    assert approvals.is_traded({'status': 'approved'}) and approvals.is_traded({}) and approvals.is_traded({'status': 'watch'})
+    assert not approvals.is_traded({'status': 'paper'}) and not approvals.is_traded({'status': 'halted'})
+
+
+def test_fills_report_slippage_and_round_trips(tmp_path):
+    from web.tabs.futures_desk import fills, manual_log
+    d = str(tmp_path)
+    # AG long: signal 8000 bought at 8002 (2 ticks worse), closed at signal 8040 sold 8039 (1 tick worse)
+    manual_log.set_done('2026-12-01', 'AG|10:30|open', True, lots=2, log_dir=d, signal_px=8000, direction=1)
+    manual_log.set_fill('2026-12-01', 'AG|10:30|open', 8002, log_dir=d)
+    manual_log.set_fill('2026-12-01', 'AG|10:30|close', 8039, log_dir=d, signal_px=8040, direction=-1)
+    manual_log.set_done('2026-12-01', 'AG|10:30|close', True, lots=2, log_dir=d)
+    # an old-style entry without signal price is ignored; a daily ticket is keyed 'IM1D'
+    manual_log.set_done('2026-12-01', 'AU|09:30|open', True, lots=1, log_dir=d)
+    manual_log.set_fill('2026-12-01', 'AU|09:30|open', 600.0, log_dir=d)
+    manual_log.set_done('2026-12-02', 'IM1D|15:00|open', True, lots=1, log_dir=d, signal_px=6000, direction=-1)
+    manual_log.set_fill('2026-12-02', 'IM1D|15:00|open', 6001.0, log_dir=d)
+    rows = fills.fill_rows(d)
+    assert [(r['strategy'], r['kind']) for r in rows] == [('AG', 'open'), ('AG', 'close'), ('IM|1D', 'open')]
+    ag_open, ag_close, im = rows
+    assert ag_open['slip_ticks'] == pytest.approx(2.0) and ag_close['slip_ticks'] == pytest.approx(1.0)
+    assert ag_open['slip_bp'] == pytest.approx(2 / 8000 * 1e4)
+    assert im['slip_bp'] == pytest.approx(-1 / 6000 * 1e4)   # sold 1 point above the signal: better than paper
+    summ = {s['strategy']: s for s in fills.summary(rows, approved={'AG': {'half_spread_bp': 0.5}}, approved_daily={})}
+    ag = summ['AG']
+    assert ag['fills'] == 2 and ag['trips'] == 1 and ag['over'] is True   # ~1.9bp mean slip vs 0.5 assumed
+    assert ag['paper_bp'] == pytest.approx(40 / 8000 * 1e4) and ag['real_bp'] == pytest.approx(37 / 8002 * 1e4)
+    assert summ['IM|1D']['assumed_bp'] is None and summ['IM|1D']['over'] is None and summ['IM|1D']['trips'] == 0
+    # the signal stored first is kept when the ticket is re-logged
+    assert manual_log.load_log('2026-12-01', d)['AG|10:30|open']['signal_px'] == 8000.0

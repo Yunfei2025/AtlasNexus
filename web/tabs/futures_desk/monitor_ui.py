@@ -13,7 +13,7 @@ import plotly.graph_objects as go
 from futures.backtest.costs import describe_exits
 from web.tabs.beta.data import THEME
 
-from . import approvals
+from . import approvals, fills
 from .monitor import (
     BAND_HORIZON, HAIRCUT, MIN_FORWARD_DAYS, band, computed_to_applied, monitor_rows,
 )
@@ -21,7 +21,7 @@ from .today import _TH, _td, _row, _note, _table, _GREEN, _RED, _AMBER
 
 _STATUS = {'ok': ('OK', _GREEN), 'early': ('Early', 'var(--text-muted)'),
            'watch': ('Watch', _AMBER), 'halted': ('Halted', _RED),
-           'approved': ('Approved', _GREEN)}
+           'approved': ('Approved', _GREEN), 'paper': ('Paper', 'var(--text-secondary)')}
 
 
 def _figure(row, watch_sig, halt_sig):
@@ -87,6 +87,11 @@ def monitor_view(rows, watch_sig, halt_sig):
         ]))
         for why in a['reasons']:
             notes.append(_note(f"{prod}: {why}", comp[1]))
+        if r['current'] == 'paper':
+            ok, why = approvals.promote_check(fwd)
+            notes.append(_note(f"{prod}{' daily' if r.get('daily') else ''} is on paper, not traded: "
+                               + (f"ready to promote ({why})." if ok else f"not ready to promote: {why}."),
+                               _GREEN if ok else 'var(--text-muted)'))
         if r['current'] == 'halted':
             notes.append(_note(f"{prod} is halted ({rec.get('status_reason', '')}, {rec.get('status_at', '')}); "
                                "re-run the walk-forward and approve again in Research to resume.", _RED))
@@ -103,6 +108,46 @@ def monitor_view(rows, watch_sig, halt_sig):
               f"selection bias); bands = ±σ·√days from the walk-forward's daily volatility. With fewer than "
               f"{MIN_FORWARD_DAYS} forward days the status stays Early. Return is on notional, before position sizing."),
     ])
+
+
+def fills_view(rows=None, summ=None):
+    """Your fills against the paper strategy: slippage per fill vs the half-spread the walk-forward assumed, and
+    your round-trip P&L vs the paper one. Empty until tickets are marked done with a fill."""
+    rows = fills.fill_rows() if rows is None else rows
+    title = html.Div("Your fills vs paper", style={'fontSize': '12px', 'fontWeight': '600', 'marginTop': '14px',
+                                                   'color': 'var(--text-secondary)'})
+    if not rows:
+        return html.Div([title, _note("No fills logged yet. In the Live monitor's order tickets, tick Done and type "
+                                      "your fill price: each fill is compared with the signal price the backtest "
+                                      "trades at.")])
+    summ = fills.summary(rows) if summ is None else summ
+    body = []
+    for r in summ:
+        over = r['over']
+        slip_col = _RED if over else (_GREEN if over is False else 'var(--text-secondary)')
+        gap = r['real_bp'] - r['paper_bp']
+        body.append(_row([
+            _td(r['strategy'], left=True, bold=True), _td(str(r['fills'])),
+            _td('—' if r['mean_ticks'] is None else f"{r['mean_ticks']:+.1f}"),
+            _td(f"{r['mean_bp']:+.2f}", slip_col, bold=True),
+            _td('—' if r['assumed_bp'] is None else f"{r['assumed_bp']:.2f}"),
+            _td(f"{r['worst_bp']:+.2f}"), _td(str(r['trips'])),
+            _td(f"{r['real_bp']:+.1f}" if r['trips'] else '—'), _td(f"{r['paper_bp']:+.1f}" if r['trips'] else '—'),
+            _td(f"{gap:+.1f}" if r['trips'] else '—', _RED if r['trips'] and gap < 0 else 'var(--text-secondary)'),
+        ]))
+    head = ["Strategy", "Fills", "Mean slip (ticks)", "Mean slip (bp)", "Assumed (bp/side)", "Worst (bp)",
+            "Round trips", "Your P&L (bp)", "Paper P&L (bp)", "You − paper (bp)"]
+    flagged = [r['strategy'] for r in summ if r['over']]
+    out = [title, _table(head, body)]
+    if flagged:
+        out.append(_note(f"Slippage above the backtest's assumed half-spread: {', '.join(flagged)}. The walk-forward "
+                         f"Sharpe overstates what you get; fix the execution or keep the size small.", _RED))
+    out.append(_note("Slippage = your fill against the ticket's signal price, positive = worse for you, per fill. "
+                     "The backtest fills at the signal price plus the assumed half-spread (plus fees, which are the "
+                     "same for you), so a mean slippage at or below the assumed value keeps the measured edge. "
+                     "P&L per round trip is on the entry price, before fees. Fills logged before 2026-12-01 have "
+                     "no signal price and are left out."))
+    return html.Div(out)
 
 
 def register_monitor_callbacks(app):
@@ -127,10 +172,15 @@ def register_monitor_callbacks(app):
                             style={'color': _RED, 'fontSize': '11px'}), [], {}
         try:
             rows = monitor_rows(*p)
-            opts = [{'label': f"{r['product']} · {r['rec']['candidate']}" + (' (halted)' if r['current'] == 'halted' else ''),
+            opts = [{'label': f"{r['product']} · {r['rec']['candidate']}"
+                              + (f" ({r['current']})" if r['current'] in ('halted', 'paper') else ''),
                      'value': r['key']} for r in rows]   # halted ones too, so they can be seen
             health = {r['key']: r['assessment']['status'] for r in rows if 'assessment' in r}
-            return monitor_view(rows, p[0], p[1]), opts, health
+            try:
+                fv = fills_view()
+            except Exception as e:
+                fv = _note(f"Fills report unavailable: {e}", _RED)
+            return html.Div([monitor_view(rows, p[0], p[1]), fv]), opts, health
         except Exception as e:
             return html.Div(f"Monitor unavailable: {e}", style={'color': _RED, 'fontSize': '11px'}), [], {}
 
@@ -165,6 +215,35 @@ def register_monitor_callbacks(app):
         set_status(product, 'halted', 'halted manually')
         msg = f"{product} halted manually; it leaves today's book until re-approved in Research."
         return msg, {'t': time.time(), 'msg': msg}
+
+
+    @app.callback(
+        [Output('fd-mon-note', 'children', allow_duplicate=True),
+         Output('fd-data-stamp', 'data', allow_duplicate=True)],
+        Input('fd-mon-promote', 'n_clicks'), [State('fd-mon-pick', 'value')] + thresholds, prevent_initial_call=True,
+    )
+    def fd_promote(_n, key, watch, halt, losses):
+        if not key:
+            return "Pick a paper strategy to promote.", no_stamp()
+        msg = promote(key, _params(watch, halt, losses) or (1.0, 2.0, 5))
+        return msg, ({'t': time.time(), 'msg': msg} if msg.startswith('Promoted') else no_stamp())
+
+
+def promote(key, params=(1.0, 2.0, 5)):
+    """Promote a paper strategy (key 'IM' or 'IM|1D') to 'approved' when its forward replay passes
+    approvals.promote_check. Returns the message shown under the buttons."""
+    row = next((r for r in monitor_rows(*params) if r['key'] == key), None)
+    if row is None:
+        return f"{key} is not in the Monitor (is it in the portfolio?)."
+    if row['current'] != 'paper':
+        return f"{key} is {row['current']}, not on paper: nothing to promote."
+    if 'error' in row:
+        return f"{key}: forward replay unavailable ({row['error']})."
+    ok, why = approvals.promote_check(row['fwd'])
+    if not ok:
+        return f"{key} stays on paper: {why}."
+    set_status(key, 'approved', f"promoted from paper: {why}")
+    return f"Promoted {key} to live: {why}. It enters today's book."
 
 
 def set_status(key, status, reason):

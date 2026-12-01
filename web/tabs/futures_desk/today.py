@@ -65,6 +65,14 @@ def _cny(v):
     return f"{v:,.0f}"
 
 
+def _paper_note(book):
+    if not book.get('paper'):
+        return []
+    return [_note(f"On paper, not traded: {', '.join(book['paper'])}. The Monitor tracks them; promote one there "
+                  f"once it has {approvals.MIN_PROMOTE_TRADES} forward round trips and a forward return of at least zero.",
+                  'var(--text-muted)')]
+
+
 def book_view(book, capital, risk_pct, loss_limit_pct):
     if not book['rows']:
         empty = book.get('explicit') and book['approved_n']
@@ -75,7 +83,7 @@ def book_view(book, capital, risk_pct, loss_limit_pct):
                   "Research → pick a product (intraday mode) → ▶ Run walk-forward → Approve a candidate that passes "
                   "the gates → Add to portfolio. Trading fewer than five products, or none, is a valid outcome."),
         ] + ([_note(f"In the portfolio but no longer approved: {', '.join(book['missing'])}.", _AMBER)]
-             if book.get('missing') else []))
+             if book.get('missing') else []) + _paper_note(book))
     body = []
     for r in book['rows']:
         drop = html.Td(html.Button("✕ Remove", id={'type': 'fd-pf-remove', 'product': r.get('key', r['product'])}, n_clicks=0,
@@ -113,6 +121,7 @@ def book_view(book, capital, risk_pct, loss_limit_pct):
         out.append(_note(f"Halted, not in the book: {', '.join(book['halted'])}. Re-approve in Research to resume.", _RED))
     if book.get('missing'):
         out.append(_note(f"In the portfolio but no longer approved or halted, so not traded: {', '.join(book['missing'])}.", _AMBER))
+    out.extend(_paper_note(book))
     if book['excluded']:
         out.append(_note(f"Not in today's {MAX_BOOK}: {', '.join(book['excluded'])} (more correlated with the others, "
                          f"by strategy P&L).", _AMBER))
@@ -131,7 +140,8 @@ def screen_view(rows):
     body = []
     for r in rows:
         stale = r['stale_days'] > 1
-        status = {'approved': ('Approved', _GREEN), 'watch': ('Watch', _AMBER), 'halted': ('Halted', _RED)}.get(
+        status = {'approved': ('Approved', _GREEN), 'paper': ('Paper', 'var(--text-secondary)'),
+                  'watch': ('Watch', _AMBER), 'halted': ('Halted', _RED)}.get(
             r['status'], ('—', 'var(--text-muted)'))
         body.append(_row([
             _td(r['product'], left=True, bold=True),
@@ -225,7 +235,8 @@ def register_today_callbacks(app):
                               + (" · night + day" if a.get('session') == 'night+day' else ""), 'value': p}
                     for p, a in approvals.load_approved().items()
                     if p not in members and a.get('status', 'approved') != 'halted']
-            opts += [{'label': f"{p} · {a['candidate']} · daily · full-history {a['pooled_sharpe']:+.2f}",
+            opts += [{'label': f"{p} · {a['candidate']} · daily · full-history {a['pooled_sharpe']:+.2f}"
+                               + (" · paper (Monitor only)" if a.get('status') == 'paper' else ""),
                       'value': daily_key(p)}
                      for p, a in approvals.load_approved_daily().items()
                      if daily_key(p) not in members and a.get('status', 'approved') != 'halted']

@@ -146,22 +146,28 @@ def pnl_panel(candidates):
 
 def select_book(max_n=MAX_BOOK):
     """Who is in the portfolio book. With a saved portfolio (approvals.load_portfolio): exactly its members that
-    are still approved and not halted (Watch still trades), in the order added; members that lost their
+    are still approved and not halted (Watch still trades), in the order added; members on paper stay in the
+    portfolio (the Monitor follows them) but are listed in 'paper', not traded; members that lost their
     approval are reported in 'missing'. Without one: every approved, non-halted product, at most max_n, the
     least correlated by strategy P&L. Returns the approvals, the chosen / excluded / halted / missing products
     and the strategy-P&L correlation matrix among the chosen (None with fewer than 2 products with P&L)."""
     stored = approvals.load_approved()
-    approved = {p: a for p, a in stored.items() if a.get('status', 'approved') != 'halted'}
+    approved = {p: a for p, a in stored.items() if approvals.is_traded(a)}
     members = approvals.load_portfolio()
     explicit = members is not None
     stored_d = approvals.load_approved_daily()
-    approved_d = {p: a for p, a in stored_d.items() if a.get('status', 'approved') != 'halted'}
+    approved_d = {p: a for p, a in stored_d.items() if approvals.is_traded(a)}
+    paper = [p for p, a in stored.items() if a.get('status') == 'paper']
+    paper_d = [p for p, a in stored_d.items() if a.get('status') == 'paper']
     intraday_keys = [k for k in (members or []) if not is_daily_key(k)]
     daily_keys = [k for k in (members or []) if is_daily_key(k)]
     chosen = [p for p in intraday_keys if p in approved] if explicit else list(approved)
     sel = {'approved': approved, 'chosen': chosen, 'excluded': [], 'corr': None, 'explicit': explicit,
            'halted': [p for p, a in stored.items() if a.get('status') == 'halted'], 'candidates': {},
-           'missing': [p for p in intraday_keys if p not in approved] + [k for k in daily_keys if k[:-3] not in approved_d],
+           'missing': [p for p in intraday_keys if p not in approved and p not in paper]
+                      + [k for k in daily_keys if k[:-3] not in approved_d and k[:-3] not in paper_d],
+           'paper': ([p for p in intraday_keys if p in paper] + [k for k in daily_keys if k[:-3] in paper_d]) if explicit
+                    else paper + [daily_key(p) for p in paper_d],
            'daily': [k[:-3] for k in daily_keys if k[:-3] in approved_d] if explicit else list(approved_d),
            'approved_daily': approved_d,
            'halted_daily': [p for p, a in stored_d.items() if a.get('status') == 'halted']}
@@ -263,7 +269,7 @@ def build_book(capital, risk_pct, stop_mult, loss_limit_pct, today=None, max_n=M
     approved, chosen = sel['approved'], sel['chosen']
     book = {'rows': [], 'excluded': sel['excluded'], 'warnings': [], 'corr': sel['corr'],
             'approved_n': len(approved) + len(sel['approved_daily']), 'halted': sel['halted'] + [daily_key(p) for p in sel['halted_daily']],
-            'missing': sel['missing'], 'explicit': sel['explicit']}
+            'missing': sel['missing'], 'paper': sel['paper'], 'explicit': sel['explicit']}
     if not approved and not sel['daily']:
         return book
     if sel['corr'] is not None:

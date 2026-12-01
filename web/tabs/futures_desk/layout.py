@@ -147,6 +147,9 @@ def build_futures_desk_layout():
                                        style={'width': '200px', 'fontSize': '10px'}),
                           html.Button("Halt now", id='fd-mon-halt-now', n_clicks=0, style=_btn, title=(
                               "Keep the record but take the product out of today's book until it is re-approved.")),
+                          html.Button("Promote to live", id='fd-mon-promote', n_clicks=0, style=_btn, title=(
+                              "Move a paper strategy into today's book. Needs at least 10 forward round trips and a "
+                              "forward return of at least zero.")),
                           ],
                          style={'display': 'flex', 'gap': '8px', 'alignSelf': 'flex-end', 'alignItems': 'center'}),
                 html.Div(id='fd-mon-note', style={'fontSize': '10px', 'color': 'var(--text-muted)', 'alignSelf': 'flex-end'}),

@@ -207,9 +207,12 @@ def monitor_rows(watch_sig=1.0, halt_sig=2.0, halt_losses=5):
 
 
 def computed_to_applied(current, computed):
-    """Status to store: computed watch/halted downgrade; ok/early mean 'approved'; halted never auto-resumes."""
+    """Status to store: computed watch/halted downgrade; ok/early mean 'approved'; halted never auto-resumes.
+    A paper strategy stays on paper (only a halt moves it): it is promoted by hand, never by Apply."""
     if current == 'halted':
         return 'halted'
+    if current == 'paper':
+        return 'halted' if computed == 'halted' else 'paper'
     return 'approved' if computed in ('ok', 'early') else computed
 
 

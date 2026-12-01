@@ -15,6 +15,28 @@ APPROVED_PATH = DESK_DIR / 'approved.json'
 DAILY_PATH = DESK_DIR / 'approved_daily.json'   # one approved daily-bar strategy per product, held overnight
 PORTFOLIO_PATH = DESK_DIR / 'portfolio.json'   # the products traded: a list, in the order they were added
 
+# 'paper': tracked by the Monitor but never traded (no book row, no tickets) until promoted; new daily approvals
+# start here. 'watch' still trades; 'halted' leaves the book until re-approved.
+STATUSES = ('approved', 'paper', 'watch', 'halted')
+MIN_PROMOTE_TRADES = 10   # forward round trips a paper strategy needs (and forward P&L >= 0) before promotion
+
+
+def is_traded(rec):
+    """True when an approval record trades with money: not on paper and not halted."""
+    return rec.get('status', 'approved') not in ('paper', 'halted')
+
+
+def promote_check(fwd):
+    """(ok, reason) of promoting a paper strategy given its forward replay {'series', 'trades'}: at least
+    MIN_PROMOTE_TRADES forward round trips and a forward return of at least zero. A sanity check that the
+    strategy behaves on data it never saw, not proof of an edge."""
+    n, ret = int(fwd.get('trades') or 0), float(fwd['series'].sum()) if len(fwd.get('series', [])) else 0.0
+    if n < MIN_PROMOTE_TRADES:
+        return False, f"{n} forward round trips, {MIN_PROMOTE_TRADES} are needed"
+    if ret < 0:
+        return False, f"forward return {ret * 100:+.2f}% is below zero"
+    return True, f"{n} forward round trips, forward return {ret * 100:+.2f}%"
+
 
 def load_portfolio(path=None):
     """Products in the portfolio, in order, or None when no portfolio has been saved yet (the desk then trades
@@ -77,7 +99,9 @@ def daily_gate(dd, candidate):
 def approve_daily(product, candidate, wf, path=None):
     """Record a daily-bar candidate (e.g. 'ATR@1D') as the product's daily strategy, next to its intraday one.
     The daily series' own evidence is stored (full-history Sharpe, years positive); the daily P&L is recomputed
-    for the mean, std and longest losing run the Monitor needs."""
+    for the mean, std and longest losing run the Monitor needs. It starts on 'paper': the Monitor tracks it but it
+    is not traded until promoted (promote_check), because a daily backtest's Sharpe was found not to predict the
+    next six months."""
     from futures.backtest.walkforward import daily_pnl, max_units
     dd = wf.get('daily')
     ok, why = daily_gate(dd, candidate)
@@ -101,7 +125,9 @@ def approve_daily(product, candidate, wf, path=None):
         'wf_run_at': wf['run_at'], 'wf_last_day': dd['end'], 'series_start': dd['start'],
         'pooled_sharpe': row['pooled'], 'sharpe_se': row['se'], 'recent_sharpe': row['recent'], 'days': row['days'],
         'years_positive': row['years_positive'], 'years': row['years'], 'trades': row['trades'], 'win': row['win'],
-        'payoff': row['payoff'], 'expectancy_bp': row['expectancy_bp'], 'status': 'approved',
+        'payoff': row['payoff'], 'expectancy_bp': row['expectancy_bp'], 'status': 'paper',
+        'status_reason': 'new daily approval: paper until promoted in the Monitor',
+        'status_at': datetime.now().strftime('%Y-%m-%d %H:%M'),
         'daily_mean': float(pnl.mean()) if len(pnl) else None, 'daily_std': float(pnl.std()) if len(pnl) > 1 else None,
         'max_streak': _longest_losing_run(pnl), 'max_units': units,
     }
@@ -120,6 +146,8 @@ def remove_daily(product, path=None):
 
 
 def set_status_daily(product, status, reason, path=None):
+    if status not in STATUSES:
+        raise ValueError(f"unknown status {status}")
     path = path or DAILY_PATH
     data = _read(path)
     if product not in data:
@@ -208,9 +236,9 @@ def remove(product, path=None):
 
 
 def set_status(product, status, reason, path=None):
-    """Set an approved product's status ('approved' | 'watch' | 'halted'). A halted product only
+    """Set an approved product's status ('approved' | 'paper' | 'watch' | 'halted'). A halted product only
     returns through a fresh walk-forward and approve()."""
-    if status not in ('approved', 'watch', 'halted'):
+    if status not in STATUSES:
         raise ValueError(f"unknown status {status}")
     path = path or APPROVED_PATH
     data = load_approved(path)

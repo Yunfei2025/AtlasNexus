@@ -439,7 +439,8 @@ def register_research_callbacks(app):
             (approve_daily if daily else approve)(product, candidate, wf)
         except ValueError as e:
             return str(e), no_update, no_update
-        return (f"Approved {candidate} for {product}" + (" as its daily strategy." if daily else ".")
+        return (f"Approved {candidate} for {product}" + (" as its daily strategy, on paper: the Monitor tracks it and "
+                                                         "it is not traded until you promote it there." if daily else ".")
                 + portfolio_message(product, daily=daily), approved_note(product),
                 night_table(wf) if night else wf_table(wf, candidate))
 

@@ -110,6 +110,15 @@ def _tile(label, value, color='var(--text-primary)', sub=None):
               'minWidth': '120px'})
 
 
+def _id_px(px):
+    """A signal price fit for a component id (finite float, else 0 = unknown)."""
+    try:
+        px = float(px)
+    except (TypeError, ValueError):
+        return 0
+    return round(px, 6) if px == px and px not in (float('inf'), float('-inf')) else 0
+
+
 def _ticket_card(a, day, muted=False):
     prod = a['product']
     d_col = _GREEN if a['direction'] > 0 else _RED
@@ -142,12 +151,13 @@ def _ticket_card(a, day, muted=False):
             html.Div(' · '.join(detail), style={'fontSize': '10px', 'color': 'var(--text-secondary)'})]
     if a.get('warn') and not muted:
         body.append(html.Div(ui_status("warn", f"{a['warn']}"), style={'fontSize': '10px', 'color': _AMBER, 'fontWeight': '600'}))
+    sig = {'px': _id_px(a.get('signal_px')), 'dir': int(a['direction'])}   # stored with the fill for the report
     controls = html.Div([
-        dcc.Checklist(id={'type': 'fd-done', 'key': a['key'], 'day': day, 'lots': int(a['lots'])},
+        dcc.Checklist(id={'type': 'fd-done', 'key': a['key'], 'day': day, 'lots': int(a['lots']), **sig},
                       options=[{'label': ' Done', 'value': 'done'}],
                       value=['done'] if a['state'] == 'done' else [],
                       style={'fontSize': '11px', 'color': 'var(--text-primary)'}),
-        dcc.Input(id={'type': 'fd-fill', 'key': a['key'], 'day': day}, type='number', debounce=True,
+        dcc.Input(id={'type': 'fd-fill', 'key': a['key'], 'day': day, **sig}, type='number', debounce=True,
                   value=a.get('fill'), placeholder='fill price',
                   style={'width': '90px', 'fontSize': '10px', 'padding': '3px 6px', 'borderRadius': '4px',
                          'background': 'var(--surface-input)', 'color': 'var(--text-primary)',
@@ -300,13 +310,14 @@ def register_live_callbacks(app):
         State('fd-live-products', 'value'),
     )
     def fd_live_options(_stamp, _tab, current):
-        """Approved products; an empty pick is filled with today's book so ▶ Start live is one click."""
+        """Traded products (not halted, not on paper); an empty pick is filled with today's book so ▶ Start live
+        is one click."""
         opts = [{'label': f"{p} · {a['candidate']}", 'value': p}
-                for p, a in approvals.load_approved().items() if a.get('status', 'approved') != 'halted']
+                for p, a in approvals.load_approved().items() if approvals.is_traded(a)]
         seen = {o['value'] for o in opts}
         opts += [{'label': f"{p} · {a['candidate']} (daily)", 'value': p}
                  for p, a in approvals.load_approved_daily().items()
-                 if a.get('status', 'approved') != 'halted' and p not in seen]
+                 if approvals.is_traded(a) and p not in seen]
         valid = {o['value'] for o in opts}
         keep = [p for p in (current or []) if p in valid]
         if keep:
@@ -381,7 +392,7 @@ def register_live_callbacks(app):
             fetch = fetch_live_bars(products, closed_only=not running)
             night_fetch = fetch_night_bars(night_products, closed_only=not running) if night_products else None
             for p in daily_members:   # the continuous series' tail (days the file lacks + today's forming bar)
-                if p in approvals.load_approved_daily():
+                if approvals.is_traded(approvals.load_approved_daily().get(p, {'status': 'halted'})):
                     tl = fetch_tail(p, closed_only=not running)
                     if 'error' in tl:
                         fetch.setdefault('products', {})[f'{p} daily'] = {'error': tl['error']}
@@ -395,7 +406,7 @@ def register_live_callbacks(app):
                     fetch.setdefault('products', {})[f'{p} night'] = v
             if night_fetch.get('skipped') and running:
                 fetch['skipped'] = fetch.get('skipped') or f"night: {night_fetch['skipped']}"
-        approved = approvals.load_approved()
+        approved = {p: a for p, a in approvals.load_approved().items() if approvals.is_traded(a)}   # paper: no tickets
         approved_daily = approvals.load_approved_daily()
         rows = []
         for p in products:
@@ -424,7 +435,7 @@ def register_live_callbacks(app):
 
     @app.callback(
         Output('fd-done-stamp', 'data'),
-        Input({'type': 'fd-done', 'key': ALL, 'day': ALL, 'lots': ALL}, 'value'),
+        Input({'type': 'fd-done', 'key': ALL, 'day': ALL, 'lots': ALL, 'px': ALL, 'dir': ALL}, 'value'),
         prevent_initial_call=True,
     )
     def fd_done(_values):
@@ -435,12 +446,13 @@ def register_live_callbacks(app):
         done = bool(ctx.triggered[0].get('value'))
         if bool(manual_log.load_log(tid['day']).get(tid['key'], {}).get('done')) == done:
             raise PreventUpdate
-        manual_log.set_done(tid['day'], tid['key'], done, lots=tid.get('lots'))
+        manual_log.set_done(tid['day'], tid['key'], done, lots=tid.get('lots'),
+                            signal_px=tid.get('px') or None, direction=tid.get('dir'))
         return {'t': time.time()}
 
     @app.callback(
         Output('fd-done-stamp', 'data', allow_duplicate=True),
-        Input({'type': 'fd-fill', 'key': ALL, 'day': ALL}, 'value'),
+        Input({'type': 'fd-fill', 'key': ALL, 'day': ALL, 'px': ALL, 'dir': ALL}, 'value'),
         prevent_initial_call=True,
     )
     def fd_fill(_values):
@@ -452,7 +464,7 @@ def register_live_callbacks(app):
         fill = float(val) if isinstance(val, (int, float)) and val > 0 else None
         if manual_log.load_log(tid['day']).get(tid['key'], {}).get('fill') == fill:
             raise PreventUpdate
-        manual_log.set_fill(tid['day'], tid['key'], fill)
+        manual_log.set_fill(tid['day'], tid['key'], fill, signal_px=tid.get('px') or None, direction=tid.get('dir'))
         return {'t': time.time()}
 
     # Clock, bar / close countdowns, flatten banner, tab title and browser notifications: in the browser, every
