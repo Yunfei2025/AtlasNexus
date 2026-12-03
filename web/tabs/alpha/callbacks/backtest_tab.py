@@ -1056,7 +1056,6 @@ def register_backtest_callbacks(app) -> None:
             # 'Max Margin (MM)' backtest setting: the netted-margin budget the
             # book's gross notional (and so every MM P&L figure) is sized to.
             margin_budget_mm = capital
-            txn_cost_bp = float(txn_cost) if txn_cost is not None else 1.0
             lookback_days = int(period) if period is not None else 252
             # Custom mode: explicit calendar window instead of trailing N rows.
             win_start = win_end = None
