@@ -25,7 +25,7 @@ from ..data import (
     has_saved_state, save_portfolio_backtest_result, estimate_margin_mm,
 )
 from .portfolio import _SUMMARY_ALPHA_PARQUET
-from .backtest_state import backtest_borrow_cost_bp, backtest_txn_cost_bp, carry_needs_negate, latest_position, run_instrument_backtest, short_allowed, window_start
+from .backtest_state import BACKTEST_CAPACITY_CAP, CAPACITY_K, backtest_borrow_cost_bp, backtest_txn_cost_bp, carry_needs_negate, latest_position, run_instrument_backtest, short_allowed, window_start
 from ..layouts import build_individual_backtest_panel, build_portfolio_backtest_panel
 from ..backtest import (
     run_spread_backtest, run_trend_backtest_dc,
@@ -1134,6 +1134,7 @@ def register_backtest_callbacks(app) -> None:
             ]
 
             weighted_equity: dict = {}
+            _cap_ctx: dict = {}
             weighted_position: dict = {}
             trade_summaries: list = []
             # Weighted-average margin per unit of book notional (DV01-based
@@ -1217,7 +1218,10 @@ def register_backtest_callbacks(app) -> None:
                 # style tag for the whole history. Unreviewed instruments fall
                 # through to the existing behaviour below unchanged.
                 _saved_params = load_instrument_params(spread_type, asset)
-                if _saved_params is not None:
+                # SwapSpread names always take the preset path: the book-wide UI defaults (entry 2.0 /
+                # exit 0.5, no heavy carry weight) gave book Sharpe 1.25 against 1.96 for the swap preset
+                # (2026-12-02 test), so unsaved swap names must not fall through to them.
+                if _saved_params is not None or spread_type == 'SwapSpread':
                     # Same builder as the Candidates reconcile / Individual run
                     # (saved params, preset for gaps, regime recomputed -- not the
                     # frozen saved month_to_style), so a Core name holds the same
@@ -1232,6 +1236,7 @@ def register_backtest_callbacks(app) -> None:
                         eq.index = pd.to_datetime(eq.index)
                         weighted_equity[asset] = eq * weight
                         weighted_position[asset] = _signed_position(res, eq.index, weight)
+                        _cap_ctx[asset] = (spread_type, _inst_id, res.get('trades'), dur)
                         trade_summaries.append({
                             'Asset': asset,
                             'Direction': latest_position(res),
@@ -1301,6 +1306,7 @@ def register_backtest_callbacks(app) -> None:
                 eq.index = pd.to_datetime(eq.index)
                 weighted_equity[asset] = eq * weight
                 weighted_position[asset] = _signed_position(res, eq.index, weight)
+                _cap_ctx[asset] = (spread_type, asset.split('|', 1)[1] if '|' in asset else asset, res.get('trades'), dur)
 
                 trade_summaries.append({
                     'Asset': asset,
@@ -1315,6 +1321,49 @@ def register_backtest_callbacks(app) -> None:
 
             if not weighted_equity:
                 return html.Div("No backtest results for any assets.", style={'color': THEME['danger'], 'padding': '20px'}), "No results", None
+
+            # Capacity cap (settings: BACKTEST_CAPACITY_CAP, CAPACITY_K): shrink packages whose leg DV01 would exceed
+            # k x the benchmark bond's daily DV01 and hand the freed weight to the uncapped names pro rata.
+            _cap_note = ''
+            if BACKTEST_CAPACITY_CAP and _cap_ctx and margin_ratio_per_notional > 0:
+                try:
+                    from ..data.turnover import capacity_scale
+                    try:
+                        _cap_budget = float(str(margin_budget_mm).replace(',', ''))
+                    except (TypeError, ValueError):
+                        _cap_budget = float('nan')
+                    if not np.isfinite(_cap_budget) or _cap_budget <= 0:
+                        _cap_budget = 2000.0
+                    _cap_n = _cap_budget / margin_ratio_per_notional
+                    _scale = {}
+                    for _a, (_st, _iid, _tr, _du) in _cap_ctx.items():
+                        if _a in weighted_equity and _tr:
+                            _scale[_a] = capacity_scale(_st, _iid, _tr, alloc_weights[_a], _cap_n, _du,
+                                                        CAPACITY_K, weighted_equity[_a].index)
+                    _binding = {a: sc for a, sc in _scale.items() if (sc < 0.9999).any()}
+                    if _binding:
+                        _short = pd.Series(0.0, index=pd.DataFrame(weighted_equity).sort_index().index)
+                        for a, sc in _binding.items():
+                            _short = _short.add(alloc_weights[a] * (1.0 - sc), fill_value=0.0)
+                        _unc_w = pd.Series(0.0, index=_short.index)
+                        for a in weighted_equity:
+                            sc = _scale.get(a)
+                            _unc = (sc >= 0.9999) if sc is not None else pd.Series(True, index=weighted_equity[a].index)
+                            _unc_w = _unc_w.add(alloc_weights[a] * _unc.astype(float), fill_value=0.0)
+                        _boost = (1.0 + _short / _unc_w.replace(0, np.nan)).fillna(1.0)
+                        for a in list(weighted_equity):
+                            eq_w = weighted_equity[a]
+                            d = eq_w.diff().fillna(eq_w.iloc[0])
+                            sc = _scale.get(a, pd.Series(1.0, index=eq_w.index))
+                            bo = _boost.reindex(eq_w.index).ffill().fillna(1.0)
+                            d = d * sc.where(sc < 0.9999, bo)
+                            weighted_equity[a] = d.cumsum()
+                            if a in weighted_position and a in _scale:
+                                weighted_position[a] = weighted_position[a] * _scale[a].reindex(weighted_position[a].index).fillna(1.0)
+                        _cap_note = (f"Capacity cap {CAPACITY_K:.0%} of daily benchmark DV01 at {_cap_budget:,.0f}MM budget: "
+                                     f"{len(_binding)} packages scaled down on some trades; freed weight moved to uncapped names.")
+                except Exception as _cap_exc:
+                    _cap_note = f"Capacity cap skipped ({_cap_exc})"
 
             df_equity = pd.DataFrame(weighted_equity).sort_index().ffill().fillna(0)
             portfolio_equity = df_equity.sum(axis=1)
@@ -1519,6 +1568,7 @@ def register_backtest_callbacks(app) -> None:
                     ['Max margin (MM) - backtest setting', _budget],
                     ['Gross book notional N (MM)', _gross_n_mm],
                     ['Basis', _mm_basis],
+                    ['Capacity cap', _cap_note or 'off'],
                     ['Snapshot margin scale factor', _margin_scale],
                     ['Formula', 'PnL_MM = bp / 10,000 x N'],
                     ['Lookback (trading days)', lookback_days],

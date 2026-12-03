@@ -576,7 +576,14 @@ def compute_candidate_scores(
     else:
         df['vol_score'] = 50
 
-    df['liquidity_score'] = 50
+    # Liquidity bucket of the worst leg (settings/liquidity.py): liquid 100, medium 60, thin 20, not traded 0.
+    from settings.liquidity import liquidity_bucket
+    _LIQ_SCORE = {'liquid': 100.0, 'medium': 60.0, 'thin': 20.0, 'na': 0.0}
+    _ids = df['Instrument'] if 'Instrument' in df.columns else df['ID'] if 'ID' in df.columns else df.index.to_series()
+    _types = df['spread_type'] if 'spread_type' in df.columns else pd.Series('TenorSpread', index=df.index)
+    df['liquidity_score'] = [
+        _LIQ_SCORE[liquidity_bucket(str(t), str(i).split('|', 1)[-1])] for t, i in zip(_types, _ids)
+    ]
 
     df['composite_score'] = (
         weights['zscore'] * df['zscore_score'] +

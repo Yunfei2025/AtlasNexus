@@ -969,7 +969,7 @@ def build_portfolio_backtest_panel(saved_selection: dict | None = None) -> html.
                                    'position': 'relative', 'zIndex': 999}),
                         html.Div([
                             html.Label("Max Margin (MM)", style=_lbl),
-                            dcc.Input(id='bt-initial-capital', type='number', value=1000, min=10, max=100000, step=100, style=_inp, className='no-spinner'),
+                            dcc.Input(id='bt-initial-capital', type='number', value=2000, min=10, max=100000, step=100, style=_inp, className='no-spinner'),
                         ]),
                         html.Div([
                             html.Label("Transaction Cost (bp)", style=_lbl),

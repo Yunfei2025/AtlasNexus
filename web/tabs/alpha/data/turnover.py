@@ -127,3 +127,44 @@ def liquidity_inputs(spread_type: str, instrument: str, index: pd.DatetimeIndex)
     cost = pd.concat([pd.Series([static_cost], index=[_STATIC_START]), cost])
     allowed = pd.concat([pd.Series([bool(max(_RANK[b] for b in static) < 2)], index=[_STATIC_START]), allowed])
     return cost[~cost.index.duplicated()].sort_index(), allowed[~allowed.index.duplicated()].sort_index()
+
+
+def _tenor_duration(years: int) -> float:
+    """Rough modified duration of a benchmark bond of this tenor (years)."""
+    return 0.9 * years if years <= 10 else 14.0 if years == 20 else 18.0
+
+
+def capacity_scale(spread_type: str, instrument: str, trades, weight: float, gross_n_mm: float,
+                   duration_mult: float, k: float, index: pd.DatetimeIndex) -> pd.Series:
+    """Daily size factor in (0, 1] from the capacity cap (user 2026-12-02: k = 30%, book budget 2000MM).
+
+    A package of book weight ``weight`` carries leg DV01 = weight x gross_n_mm x duration_mult / 1e4 x leg weight (MM per bp,
+    outer legs = 1). The cap is ``leg DV01 <= k x`` the DV01 traded in the leg's benchmark bond that day (turnover 亿 x 100
+    x tenor duration / 1e4). The factor is fixed at each trade's entry date and held to exit. Legs without a turnover
+    series (swaps, LGB/NCD/MTN, dates before 2023-07) are not capped. The excess weight is NOT lost here; the caller
+    redistributes it to uncapped names.
+    """
+    s = pd.Series(1.0, index=index)
+    if not trades or not np.isfinite(gross_n_mm) or gross_n_mm <= 0:
+        return s
+    _static, lw, issuer, yrs = _legs(spread_type, instrument)
+    lw = [x / max(lw) for x in lw]
+    series = [(benchmark_turnover(issuer[j], yrs[j]) if issuer[j] and yrs[j] else None) for j in range(len(lw))]
+    for t in trades:
+        try:
+            ed, xd = pd.Timestamp(t['entry_date']), pd.Timestamp(t['exit_date'])
+        except Exception:
+            continue
+        f = 1.0
+        for j, to in enumerate(series):
+            if to is None or not len(to):
+                continue
+            v = to.loc[:ed]
+            if not len(v) or not np.isfinite(v.iloc[-1]):
+                continue
+            market = float(v.iloc[-1]) * 100.0 * _tenor_duration(yrs[j]) / 1e4
+            leg = weight * gross_n_mm * duration_mult / 1e4 * lw[j]
+            if leg > 0:
+                f = min(f, k * market / leg)
+        s.loc[(s.index >= ed) & (s.index <= xd)] = min(1.0, f)
+    return s

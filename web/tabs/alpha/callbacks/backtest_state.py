@@ -52,6 +52,13 @@ BACKTEST_INCLUDE_TXN_COST = True
 BACKTEST_POINT_IN_TIME_LIQUIDITY = True
 
 
+# Capacity cap (user 2026-12-02): a package's leg DV01 may not exceed k x the DV01 traded daily in the leg's benchmark
+# bond (CGB/CDB legs, from 2023-07; see turnover.capacity_scale). Book size comes from the Max Margin box (default 2000MM
+# = the Alpha book). Capped weight is redistributed pro rata to uncapped names. False = uncapped.
+BACKTEST_CAPACITY_CAP = True
+CAPACITY_K = 0.30
+
+
 def backtest_liquidity_inputs(spread_type: str, instrument: str, index):
     """(txn_cost_bp, entry_allowed) for the engines: Series when point-in-time applies, else (static scalar, None)."""
     if not BACKTEST_INCLUDE_TXN_COST:
