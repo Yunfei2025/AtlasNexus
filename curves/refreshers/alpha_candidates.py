@@ -136,6 +136,10 @@ def _entry_params_for(spread_type: str, instrument: str) -> tuple[float, float]:
 _REPO7D_LIQUID_TENORS = {"3m", "6m", "9m", "1y", "2y", "5y"}   # 7y/10y removed 2026-12-02 (user)
 _SHI3M_LIQUID_TENORS = {"1y", "5y"}
 _BASIS_LIQUID_TENORS = {"1y", "5y"}
+# Butterflies: none in the swap book (user 2026-12-03). Swap closes carry ~1bp of noise per leg that
+# reverses next day; flies are the noisiest (1y2y5y lag-1 autocorr -0.46) and lose their edge at T+1 fills.
+# Add a fly ID here to re-admit it.
+_TRADED_FLIES: set = set()
 
 _TENOR_TOKEN_RE = re.compile(r"(\d+[a-z])")
 _BASIS_SINGLE_RE = re.compile(r"^basis-(\d+y)$")
@@ -177,6 +181,8 @@ def is_swapspread_liquid(instrument_id: str) -> bool:
 		"shi3m": _SHI3M_LIQUID_TENORS,
 		"basis": _BASIS_LIQUID_TENORS,
 	}[prefix]
+	if len(tenors) >= 3 and str(instrument_id).strip().lower() not in _TRADED_FLIES:
+		return False
 	return all(t in liquid_set for t in tenors)
 
 

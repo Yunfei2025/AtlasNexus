@@ -505,6 +505,34 @@ standard engine, and size them under the satellite cap. Compare with:
 If the replay doesn't add Sharpe over the core alone, satellites should stay
 small or be dropped, whatever today's picks look like.
 
+#### Status 2026-12-03: satellites deferred; core + swap book combination tested
+
+User: only the core and the swap book are backtested to a usable standard; the other satellite categories
+(Bond-Curve, futures spreads, PCA, New-Issue) wait until their data issues are fixed. So the replay is deferred,
+and the question becomes how to combine the core with the swap book (Phase 4 below).
+
+Result at T+1 fills, net of cost (inverse-vol weights within each book; books combined by point-in-time
+trailing-250d vol, from 2023-02):
+
+| Swap book risk share | 0 | 0.25 | 0.33 | 0.5 | 0.75 | 1.0 |
+|---|---|---|---|---|---|---|
+| Combined Sharpe | **2.34** | 2.24 | 2.13 | 1.74 | 0.90 | 0.17 |
+
+- The swap book alone is Sharpe 1.80 at the signal close but **0.26 at T+1** (0.17 at T+2): avg P&L per trade
+  3.64 -> 1.01bp over 481 trades. Swap-spread daily changes have lag-1 autocorrelation of about -0.34 (median
+  over the 35 names): the closing level reverses the next day, and most of the swap edge was that reversal.
+- Correlation with the core is low (daily 0.05, monthly 0.28), but with ~0.2 Sharpe the swap book only
+  dilutes. Any swap allocation lowers the combined Sharpe.
+- 2026-12-03: flies restricted to the two traded ones (Repo7d-1y2y5y, Repo7d-3m6m9m; `_TRADED_FLIES`), swap book
+  35 -> 17 names. T+1 Sharpe 0.26 -> 0.63 (1.76 at the close). Short-end slopes also reverse (9m1y -0.45,
+  6m9m -0.41, 1y2y -0.39) and the two kept flies reverse most (1y2y5y -0.46). Combined with the core the
+  best mix (~10% swap risk) gives 2.34 vs 2.33: still no real gain.
+- 2026-12-03 (user): all flies dropped (`_TRADED_FLIES` empty). Swap book = 15 slopes / basis names: Sharpe 1.55
+  at the close, **0.68 at T+1** (2024+ 0.47), 168 trades, 2.95bp per trade. Best mix with the core: 10% swap
+  risk, 2.35 vs 2.33.
+- Conclusion at T+1: run the core alone; do not fund the swap book unless swaps can be executed at (or very
+  near) the signal close, which only the user can confirm.
+
 ### Phase 4 — Core vs satellite risk budget (E3)
 
 Set the satellite risk cap from Phase 3's evidence, not by feel. Enforce it in

@@ -69,7 +69,9 @@ def test_tenor_legs_is_case_insensitive():
     ('Repo7d-4y5y', False), ('Repo7d-2y3y', False), ('Repo7d-1y4y', False),
     ('Repo7d-3y4y', False), ('Repo7d-4y7y', False), ('Repo7d-3y10y', False),
     # 3-leg flies: liquid only if ALL THREE legs are anchors.
-    ('Repo7d-3m6m9m', True), ('Repo7d-1y2y5y', True),
+    # No flies in the swap book (user 2026-12-03), even on anchor tenors.
+    ('Repo7d-3m6m9m', False), ('Repo7d-1y2y5y', False),
+    ('Repo7d-3m1y5y', False), ('Repo7d-6m9m1y', False), ('Repo7d-9m1y2y', False),
     ('Repo7d-2y5y10y', False), ('Repo7d-5y7y10y', False),
     ('Repo7d-3m2y3y', False),   # 3y leg breaks it
     ('Repo7d-3m4y5y', False),   # 4y leg breaks it
