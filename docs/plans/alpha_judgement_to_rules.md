@@ -324,6 +324,91 @@ Expected outcome: Sharpe may drop slightly. That drop is the part that was fit.
 4. Wire the chosen response into both the backtest (on historical event dates)
    and the live book, so the two stay identical.
 
+#### Event study results (2026-12-02/03, step 3)
+
+Data: 579 net-of-cost backtest trades on the 22-name core default book.
+Credit names are CDBCGB (from 2015), LGBCGB and MTNCGB (from 2020-06): 155 trades.
+Window: entries in the 90 days after the event date. Scripts in the session
+scratchpad (ev1.py, ev2.py); see memory `alpha-event-study-2b`.
+
+**Credit events: no response rule.**
+
+| Event | Credit trades | Avg P&L | Win |
+|---|---|---|---|
+| 2016-04 SOE defaults, 2018-08 private wave, 2019-05 Baoshang | 0 (no credit entries in the windows) | – | – |
+| 2020-11 Yongmei | 4 | +22.6bp | 100% |
+| 2021-09 property | 6 | +26.1bp | 100% |
+| 2023-07 LGFV | 11 | +32.8bp | 91% |
+| All 3 windows | 21 | +28.9bp | 95% |
+| Credit trades outside the windows | 134 | +36.5bp | – |
+
+- The whole book (all names) is no worse inside the windows: +27.1 vs +26.5bp.
+- The worst credit losses are outside every window: LGBCGB-30y 2024-11 (−204bp,
+  6-month hold) and MTNCGB-5y 2024-08 (−122bp, stop).
+- **Decision:** we do **not** exclude or shrink trades after a credit event, even
+  at an extreme z. Credit-event dislocations have reverted and paid. With 3 testable
+  events and 21 trades the evidence is thin, but it points the other way from a pause.
+
+**Timing: rumours come before the official date.** The window start was shifted
+from −60 to +30 days around each date. The result does not change:
+
+| Window start | n | Avg P&L inside | Avg P&L outside |
+|---|---|---|---|
+| −60d | 19 | +38.8 | +35.0 |
+| −30d | 20 | +34.5 | +35.6 |
+| 0d | 21 | +28.9 | +36.5 |
+| +30d | 21 | +28.5 | +36.6 |
+
+Rule for the register: the event date is the date it is **declared**, i.e. the
+first credible rumour you act on, and not the official announcement. In a backtest,
+historical events are dated from the data (the first day of the abnormal move, I3)
+rather than from the news, so rumour-driven pre-moves are inside the window.
+
+**Tax event (2025 VAT on new CGB/LGB/financial-bond interest): one case, not a category.**
+Announced around 2025-08-01, effective 2025-08-08 (user to confirm). CDBCGB-10y went from
+4.3bp (2025-06-30) to 17.7bp (2025-09-30), 15.4bp at year end, and back to 4.8bp by
+2026-06-30 (10.5bp now); CDBCGB-5y went 6.3 -> 19.7 -> 11.2bp. So the dislocation
+peaked in about 2 months and mostly reverted within 9, i.e. no lasting structural
+break (user, 2026-12-03). CDB-family entries from 2025-07-24 to 2025-09-11 (8 trades)
+lost -49bp in total (CDB average about +20bp): CDB-2s5s -37, CDB-5s10s -40 (stop),
+CDB-1s2s5s -23, CDBCGB-5y -27 (held 8 months), but CDBCGB-10y +42/+18 and CDB-2s5s10s +17.
+With one case we cannot tell this from a bad patch, and we do not create a
+"structural event" type or a pause rule for it. It is treated like any other event:
+logged, no automatic trading effect.
+
+#### Integration into the app (decided direction, 2026-12-03)
+
+**Update 2026-12-03 (user): no event register or event tags.** The user already knows when an event
+happens, so labelling it in the app adds nothing, and since the decision is to keep trading MR through
+events there is no override to log. Items 1, 2 and 4 below are dropped; only the diagnostics (item 3)
+remain as an option. Revisit only if events start being traded differently from the signal.
+
+1. **Event register (log only).** Date declared, family affected, free-text note,
+   expected outcome, review date. No automatic effect on signals or sizing.
+2. **Banner on affected rows.** While an event is open, Candidates / Open Positions
+   (Core) rows in that family show a tag with the event name and age. It is
+   information for the human, nothing is blocked.
+3. **Diagnostics columns (I1-I4)** on the same cards: stationarity, short-window z
+   vs long-history percentile, 20-day move speed, family breadth. Display only.
+4. **Override logging.** If the user skips or halves a signal in an affected family,
+   the reason is logged against the event, so later reviews can tell what the
+   judgement added (Phase 0 log feeds this).
+5. **Revisit** the response rule only after more events are logged and reviewed;
+   the study above is the baseline to compare against.
+
+#### Follow-up tests (2026-12-03)
+
+- **Maximum holding period (time stop): rejected.** Book Sharpe off 2.83; 240d 2.82, 180d 2.81,
+  120d 2.76, 90d 2.81, 60d 2.70; max drawdown unchanged. The worst trade gets worse (a stopped name
+  re-enters at once). Long losers end as 'target' exits at a loss because the rolling mean drifts to
+  the spread. Switch `BACKTEST_MAX_HOLD_DAYS` (backtest_state.py) left off.
+- **Stationarity (I1) as a size rule: rejected.** Point-in-time weekly ADF on 252 days, same test as the
+  snapshot. 360 of 557 entries were non-stationary at entry (avg +23.8bp, win 78%) vs 197 stationary
+  (+29.3bp, 87%). 7 of the 8 worst trades were non-stationary, but the group still pays. Book Sharpe:
+  base 2.83; halve non-stationary entries 2.72 (drawdown 16.1 -> 9.1, P&L -32%); skip them 1.90.
+  Ignoring the flag for sizing is correct. As a warning it fires on two thirds of entries, so the
+  diagnostics line would add little.
+
 ### Phase 2c — Execution model (section J)
 
 1. **Backtest the execution rule, before changing tickets.** Run the real book
@@ -339,6 +424,40 @@ Expected outcome: Sharpe may drop slightly. That drop is the part that was fit.
 2. Choose the entry rule from that result (J2, J5) and the urgency classes (J4).
 3. Spread-level Alpha tickets with leg sequencing (J3, J6).
 4. Fill log and shortfall report (J8), then the optional pre-open check (J7).
+
+#### T+1 fills adopted (2026-12-03)
+
+The user confirmed T+1 is the actual practice: the signal is read from the close and the order goes
+out at market the next day. The backtest now fills every entry and exit at the next day's close
+(`engine_monthly` `fill_lag=1`, switch `BACKTEST_FILL_LAG` in backtest_state.py, default 1).
+22-name core book, net of cost: Sharpe 2.83 at the signal close -> **2.63 at T+1** (2024+ 2.51 -> 2.56),
+P&L per trade 26.6 -> 25.4bp. From now on Alpha figures are quoted at T+1.
+
+- LGB names lose the most (LGBCGB-10y 905 -> 307bp). The LGB leg is a ChinaBond valuation that lags
+  traded prices, so its daily changes reverse the next day (lag-1 autocorrelation about -0.2), and part
+  of the close-fill edge was never tradable. Options not yet taken: a T+2 test for LGB, a 2-day
+  confirmed signal, and a pre-trade check of the dealer-quoted spread against a do-not-cross level.
+- Live views: a signal on the last close is reported as `ENTRY PENDING` (counts as held, so the
+  Candidates/Books target is the same as before), and an exit decided on the last close as
+  `EXIT PENDING` (target flat; the Books close reminder fires the same day). On 2026-12-03 all 22 core
+  names show the same live direction under both fill rules.
+- Not covered: Portfolio backtest names without saved params run through `engine_mr` (still close fills).
+
+**LGB follow-up tests (2026-12-03).** Total P&L in bp; the book Sharpe swaps only the LGB names.
+
+| Setting (LGB names) | LGBCGB-5y | -10y | -30y | Trades | Avg/trade | Book Sharpe | 2024+ |
+|---|---|---|---|---|---|---|---|
+| T+0 close (old) | 728 | 905 | 1866 | 62 | 56.4 | 2.75 | 2.73 |
+| **T+1 (rule)** | 573 | 307 | 1459 | 60 | 38.9 | **2.63** | 2.57 |
+| T+2 | 562 | 149 | 1368 | 57 | 36.5 | 2.61 | 2.49 |
+| T+1, 2-day confirmation | 617 | 153 | 1321 | 44 | 47.6 | 2.65 | 2.56 |
+| T+2, 2-day confirmation | 640 | 229 | 1172 | 43 | 47.5 | 2.66 | 2.61 |
+
+- The LGB edge is real: almost all the valuation-lag cost is in the first day, and a second day of delay
+  costs only about 11% more. LGBCGB-10y is the weak name (905 -> 307 -> 149).
+- 2-day confirmation: fewer, better trades, about the same total. Whole book at T+1: Sharpe 2.67 vs 2.63,
+  trades 566 -> 448. Within noise and against the earlier turn-confirmation rejection: not adopted
+  (`BACKTEST_CONFIRM_DAYS` stays 1). `fill_lag` now accepts any number of days.
 
 ### Phase 3 — Point-in-time satellite replay (H3, D1–D3, C1–C5)
 

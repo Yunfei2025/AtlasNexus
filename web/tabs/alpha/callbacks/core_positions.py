@@ -161,7 +161,12 @@ def backtest_exit_signal(instrument_id: str, open_date) -> Optional[tuple[str, s
 
     out = None
     res = run_instrument_backtest('TenorSpread', instrument_id)
-    if isinstance(res, dict) and latest_position(res) == 'FLAT':
+    _ot = res.get('open_trade') if isinstance(res, dict) else None
+    if isinstance(_ot, dict) and str(_ot.get('status', '')).upper() == 'EXIT PENDING':
+        # fill_lag=1: the exit was decided on the last close and goes out at market tomorrow.
+        out = (str(_ot.get('pending_exit_reason', '') or ''), str(_ot.get('direction', '') or ''),
+               pd.Timestamp(_ot.get('current_date')))
+    elif isinstance(res, dict) and latest_position(res) == 'FLAT':
         tdf = res.get('trades_df')
         if isinstance(tdf, pd.DataFrame) and not tdf.empty:
             last = tdf.iloc[-1]

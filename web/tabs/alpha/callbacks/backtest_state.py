@@ -59,6 +59,17 @@ BACKTEST_CAPACITY_CAP = True
 CAPACITY_K = 0.30
 
 
+# Execution timing (Phase 2c): 0 = fill at the signal-day close (old assumption); 1 = market order filled at the
+# next day's close, the decided live rule (whole entry on T+1, 2026-12-01).
+BACKTEST_FILL_LAG = 1   # user 2026-12-03: T+1 is the actual practice
+
+# MR entry confirmation: the signal must hold on this many consecutive closes (1 = original rule).
+BACKTEST_CONFIRM_DAYS = 1
+
+# MR time stop in calendar days (engine_monthly max_hold). None = off. Re-tested 2026-12-03, see memory.
+BACKTEST_MAX_HOLD_DAYS = None
+
+
 def backtest_liquidity_inputs(spread_type: str, instrument: str, index):
     """(txn_cost_bp, entry_allowed) for the engines: Series when point-in-time applies, else (static scalar, None)."""
     if not BACKTEST_INCLUDE_TXN_COST:
@@ -182,6 +193,10 @@ def latest_position(results) -> str:
     """'BUY'/'SELL'/'FLAT' for a backtest result dict's open trade on the last date."""
     open_trade = results.get('open_trade') if isinstance(results, dict) else None
     if not open_trade:
+        return 'FLAT'
+    # fill_lag=1: an exit decided on the last close goes out tomorrow, so the target is already flat
+    # (an ENTRY PENDING trade counts as held, for the same reason).
+    if str(open_trade.get('status', '')).upper() == 'EXIT PENDING':
         return 'FLAT'
     # Engines see the sign-normalised series: LONG = BUY, SHORT = SELL.
     return 'BUY' if str(open_trade.get('direction', '')).upper() == 'LONG' else 'SELL'
@@ -359,6 +374,9 @@ def run_instrument_backtest(spread_type: str, instrument: str, period: int = _PE
             allow_trend_style=_allow_trend_style_for(spread_type, instrument),
             start_date=pd.Timestamp(start) if (custom and start is not None) else (None if custom else window_start(ts, period)),
             txn_cost_bp=_liq[0], entry_allowed=_liq[1],
+            max_hold=BACKTEST_MAX_HOLD_DAYS,
+            fill_lag=BACKTEST_FILL_LAG,
+            confirm_days=BACKTEST_CONFIRM_DAYS,
         )
         return results if isinstance(results, dict) and 'error' not in results else None
     except Exception:

@@ -179,6 +179,8 @@ def _run_monthly_style_switch_backtest(
     start_date: Optional[pd.Timestamp] = None,
     txn_cost_bp=0.0,
     entry_allowed: Optional[pd.Series] = None,
+    fill_lag: int = 0,
+    confirm_days: int = 1,
 ):
     """Run one continuous backtest whose entry style is routed by the monthly review.
 
@@ -258,6 +260,8 @@ def _run_monthly_style_switch_backtest(
         start_date=start_date,
         txn_cost_bp=txn_cost_bp,
         entry_allowed=entry_allowed,
+        fill_lag=fill_lag,
+        confirm_days=confirm_days,
     )
 
     if isinstance(results, dict) and 'error' not in results:

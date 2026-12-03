@@ -253,6 +253,8 @@ def run_monthly_style_backtest(
     # into a still-fresh trend leg for a full review cycle.
     trend_max_flip_age: int = 25,
     max_hold: Optional[int] = None,
+    fill_lag: int = 0,
+    confirm_days: int = 1,
     carry_roll_ts: Optional[pd.Series] = None,
     carry_roll_bp: float = 0.0,
     duration_mult: float = 1.0,
@@ -297,6 +299,15 @@ def run_monthly_style_backtest(
     *when* MR-style entries are allowed via its own trend/mean-reversion
     voting ensemble; ``ou_mean`` only changes *where* the MR anchor sits during
     those months, it does not change which months are eligible.
+
+    ``fill_lag``: 0 fills every entry and exit at the signal-day close (the original
+    assumption). 1 sends a market order filled at the NEXT day's close (Phase 2c of
+    docs/plans/alpha_judgement_to_rules.md): the decision still uses day-t data only,
+    the fill price, date and cost are day t+1's. Exits (target/stop/style change) are
+    delayed the same way. 2 = filled two closes later (used to test lagging valuations).
+
+    ``confirm_days``: an MR entry needs the carry-adjusted z beyond ``entry_z`` on this many
+    consecutive closes (1 = today only, the original rule).
 
     ``max_hold``: optional time stop (calendar days) for MR trades. ``None``
     disables it (prior behaviour). Without it a losing MR position can sit open
@@ -504,6 +515,12 @@ def run_monthly_style_backtest(
         v = _allow_ts.asof(pd.Timestamp(date))
         return True if pd.isna(v) else bool(v)
 
+    _lag_n = max(0, int(fill_lag or 0))
+    _lag = _lag_n > 0
+    _confirm = max(1, int(confirm_days or 1))
+    pending_entry = None   # (direction, style, signal z) to open at the next bar
+    pending_exit = None    # (reason, signal z) to close at the next bar
+
     equity_dates: List[pd.Timestamp] = []
     equity_values: List[float] = []
     capital_values: List[float] = []
@@ -562,6 +579,14 @@ def run_monthly_style_backtest(
         entry_style = None
         best_fav = None
 
+    def _request_close(i: int, date, px: float, reason: str, exit_z_val: float) -> None:
+        nonlocal pending_exit
+        if _lag:
+            if pending_exit is None:
+                pending_exit = (reason, exit_z_val, i + _lag_n)
+        else:
+            _close(i, date, px, reason, exit_z_val)
+
     prev_style = None
     for i in range(start_i, len(s)):
         date = idx_arr[i]
@@ -571,6 +596,21 @@ def run_monthly_style_backtest(
         st = float(st_arr[i])
         vol = float(vol_arr[i])
         style = styles.get(periods[i], 'skip')
+
+        # ---- Orders decided on the previous bar fill at this bar's close (fill_lag=1)
+        if _lag and pending_exit is not None and i >= pending_exit[2]:
+            if position != 0:
+                _close(i, date, px, pending_exit[0], pending_exit[1])
+            pending_exit = None
+        if _lag and pending_entry is not None and i >= pending_entry[3]:
+            if position == 0:
+                position, entry_style, entry_zscore = pending_entry[:3]
+                entry_date, entry_price = date, px
+                best_fav = px if entry_style == 'trend' else None
+                entry_cost_pct = _cost_at(date)
+                realized_pnl -= entry_cost_pct
+                realized_capital -= entry_cost_pct * 100.0
+            pending_entry = None
 
         # ---- Monthly style change: close an open position that no longer
         # matches its month's assigned style.  A month with no tradeable style
@@ -583,10 +623,10 @@ def run_monthly_style_backtest(
             days_held = (date - entry_date).days if entry_date is not None else 0
             if (style in ('mr', 'trend') and entry_style != style and style != prev_style
                     and days_held >= min_hold):
-                _close(i, date, px, 'monthly_style_change', z)
+                _request_close(i, date, px, 'monthly_style_change', z)
 
         # ---- Exits, evaluated with the style that opened the trade -----------
-        if position != 0:
+        if position != 0 and pending_exit is None:
             days_held = (date - entry_date).days if entry_date is not None else 0
 
             if entry_style == 'trend':
@@ -606,9 +646,9 @@ def run_monthly_style_backtest(
 
                 flip = (position == 1 and st < 0) or (position == -1 and st > 0)
                 if trailing_stop:
-                    _close(i, date, px, 'trailing', z)
+                    _request_close(i, date, px, 'trailing', z)
                 elif days_held >= min_hold and flip:
-                    _close(i, date, px, 'flip', z)
+                    _request_close(i, date, px, 'flip', z)
 
             elif np.isfinite(z):
                 exit_reason = None
@@ -632,10 +672,10 @@ def run_monthly_style_backtest(
                 if exit_reason is None and max_hold is not None and days_held >= int(max_hold):
                     exit_reason = 'max_hold'
                 if exit_reason is not None:
-                    _close(i, date, px, exit_reason, z)
+                    _request_close(i, date, px, exit_reason, z)
 
         # ---- Entries, gated by the current month's style ---------------------
-        if position == 0 and style in ('mr', 'trend'):
+        if position == 0 and pending_entry is None and style in ('mr', 'trend'):
             if style == 'mr':
                 # mr_lookback (the caller's param, e.g. a saved per-instrument
                 # override), not the module default MR_LOOKBACK -- previously
@@ -654,11 +694,16 @@ def run_monthly_style_backtest(
                     # only gated trend entries, so BUY-only names -- LGB/MTN/NCD,
                     # whose credit bond can't be shorted -- still went SHORT).
                     _ok = _entry_ok(date)
-                    if cz >= entry_z and mr_stop_lock_dir != -1 and allow_short and _ok and _carry_ok(i, -1):
+                    _prev = cz_arr[max(0, i - _confirm + 1):i + 1]
+                    _hi = _confirm == 1 or (len(_prev) == _confirm and bool(np.all(_prev >= entry_z)))
+                    _lo = _confirm == 1 or (len(_prev) == _confirm and bool(np.all(_prev <= -entry_z)))
+                    if cz >= entry_z and _hi and mr_stop_lock_dir != -1 and allow_short and _ok and _carry_ok(i, -1):
                         position = -1
-                    elif cz <= -entry_z and mr_stop_lock_dir != 1 and _ok and _carry_ok(i, 1):
+                    elif cz <= -entry_z and _lo and mr_stop_lock_dir != 1 and _ok and _carry_ok(i, 1):
                         position = 1
-                    if position != 0:
+                    if position != 0 and _lag:
+                        pending_entry, position = (position, 'mr', z, i + _lag_n), 0
+                    elif position != 0:
                         entry_date, entry_price, entry_zscore, entry_style = date, px, z, 'mr'
                         entry_cost_pct = _cost_at(date)
                         realized_pnl -= entry_cost_pct
@@ -678,7 +723,9 @@ def run_monthly_style_backtest(
                         position = 1
                     elif allow_short and st < 0 and can_short:
                         position = -1
-                    if position != 0:
+                    if position != 0 and _lag:
+                        pending_entry, position = (position, 'trend', z if np.isfinite(z) else np.nan, i + _lag_n), 0
+                    elif position != 0:
                         entry_date, entry_price, entry_style = date, px, 'trend'
                         entry_zscore = z if np.isfinite(z) else np.nan
                         best_fav = px
@@ -736,6 +783,28 @@ def run_monthly_style_backtest(
             'pnl_open': open_cap_bp + open_carry_bp,
             'style': entry_style,
             'status': 'OPEN',
+        }
+        if _lag and pending_exit is not None:
+            # Exit decided on the last close, to be sent at market next day: the live target is flat.
+            open_trade['status'] = 'EXIT PENDING'
+            open_trade['pending_exit_reason'] = pending_exit[0]
+    elif _lag and pending_entry is not None and equity_dates:
+        # Entry decided on the last close, to be sent at market next day. Reported as the open
+        # trade (status ENTRY PENDING) so the live book's target matches the signal-day view.
+        _dir, _sty, _z = pending_entry[:3]
+        open_trade = {
+            'entry_date': equity_dates[-1],
+            'direction': _direction_label(_dir),
+            'entry_price': float(price_arr[-1]),
+            'entry_z': _z,
+            'current_date': equity_dates[-1],
+            'current_price': float(price_arr[-1]),
+            'days_held': 0,
+            'capital_open': 0.0,
+            'carry_open': 0.0,
+            'pnl_open': 0.0,
+            'style': _sty,
+            'status': 'ENTRY PENDING',
         }
 
     style_ts = pd.Series(style_used, index=pd.DatetimeIndex(equity_dates), dtype=object, name='style')
