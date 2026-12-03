@@ -320,8 +320,14 @@ def mr_exit_levels_bp(spread_type: str, instrument: str, direction: str) -> Opti
             stop_x, target_x = _solve(0, -stop_z, -1.0), _solve(1, -exit_z, +1.0)
         else:
             stop_x, target_x = _solve(0, stop_z, +1.0), _solve(1, exit_z, -1.0)
+        # Do-not-cross level for a NEW entry (Phase 2c, user 2026-12-03): the level where the carry-adjusted
+        # signal has fallen back to half the entry threshold. An entry ticket goes out at market on T+1 only
+        # while the spread is still beyond it (staging study 2026-12-01: gate on the signal, not the price).
+        half = 0.5 * float(params['entry_z'])
+        no_cross_x = _solve(1, -half, +1.0) if long_ else _solve(1, half, -1.0)
         to_bp = lambda x: None if x is None else round(sign * x * 100.0, 2)
-        return {'stop': to_bp(stop_x), 'target': to_bp(target_x),
+        return {'stop': to_bp(stop_x), 'target': to_bp(target_x), 'no_cross': to_bp(no_cross_x),
+                'last': to_bp(x0), 'entry_z': float(params['entry_z']),
                 'stop_z': stop_z, 'exit_z': exit_z, 'min_hold': int(params['min_hold'])}
     except Exception:
         return None

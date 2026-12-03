@@ -344,6 +344,10 @@ def build_risk_positions() -> dict:
                     'Capital (MM)': f"{leg1_signed:.1f}",   # BUY +, SELL - (leg 1); legs 2/3 are opposite
                     'DV01 (MM/bp)': f"{(leg1_dv01 + leg2_dv01 + leg3_dv01):.4f}",
                     'Direction': direction,
+                    'SpreadType': stype,
+                    # Signed notional per leg (MM), for package tickets (Summary > Tickets).
+                    'LegMM': [[c, round(v, 4)] for c, v in ((leg1, leg1_signed), (leg2, leg2_signed),
+                                                            (leg3, leg3_signed)) if c and abs(v) > 1e-9],
                 })
 
                 # Key Term ladder: DV01 per leg = (accurate leg volume) ×

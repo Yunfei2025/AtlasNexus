@@ -459,6 +459,39 @@ P&L per trade 26.6 -> 25.4bp. From now on Alpha figures are quoted at T+1.
   trades 566 -> 448. Within noise and against the earlier turn-confirmation rejection: not adopted
   (`BACKTEST_CONFIRM_DAYS` stays 1). `fill_lag` now accepts any number of days.
 
+#### Spread-level Alpha tickets built (2026-12-03, step 3)
+
+Summary > Tickets now has an **Alpha packages** table above the bond table (`web/tabs/risk/tickets.py`).
+- One row per Alpha trade in the latest snapshot: legs with target MM, Held (leg 1), To Trade, leg order,
+  signal close, **do-not-cross** level and Room (bp). Do-not-cross = the level where the carry-adjusted signal
+  is back to half the entry z (`mr_exit_levels_bp`, solved the same way as the Books stop/target).
+- Entry ticket: `PACKAGE <name> BUY: bid A / offer B | Work <less liquid leg> first; hedge <liquid leg> at
+  market on each fill | do not cross X bp ...`. Leg order: credit/LGB, then CDB, then CGB, then IRS; equal
+  liquidity = one package. Exits: at market, all legs together (risk-reducing). No room = skip, log as missed.
+- Bookkeeping (user choice): typing Held on a package moves every leg by the same share and adds the change
+  to the bond holdings. The bond table's To Trade excludes package legs still to trade, so it shows only the
+  Beta / netting remainder.
+- CDB shorts (user choice): a package short in a bond the book can't short net uses the same substitute as the
+  bond table (CGB 5/10/30 or FR007 payer); only the net-short residual moves, pro rata across packages.
+- One-time seed on first load (user choice): every current package is marked held and its legs added to the
+  bond holdings (the typed holdings did not contain the Alpha legs); packages whose backtest entry is
+  ENTRY PENDING are left unheld, so they show as tickets. Lower Held on any package you don't actually hold.
+- Pre-existing gap noticed: a bond held in the Tickets state but in no target (e.g. 230203.IB 5000, LGB3Y
+  5000) is not listed in the bond table, so it never gets an exit ticket.
+
+#### Fill log and execution report built (2026-12-03, step 4)
+
+- Package table gains two inputs: **Moved at fill (bp)**, how far the spread had moved toward the mean since the
+  signal close when you filled (positive = worse), typed with the Held change; and **Status = missed** for an
+  entry you skipped (e.g. no room). Records go to `../input/alpha_fill_log.csv` (entry / exit / missed; one
+  missed record per package per signal date).
+- **Execution report** (collapsible, under the package table): per month, entries filled, missed, fill rate,
+  average move at fill, the backtest's own T+1 move (model spread, signal close to next close), and
+  shortfall = your move minus the backtest's (positive = worse than what the backtest assumes).
+- Caveat: your move is read off dealer quotes on the actual bonds, the backtest move off the model curve
+  spread, so a basis between them shows up in the shortfall. Judge it over many fills, not one.
+- Still open from step 4: the optional pre-open stop check (J7).
+
 ### Phase 3 — Point-in-time satellite replay (H3, D1–D3, C1–C5)
 
 Backtest the *process*: on each historical date, run the scan gates and the

@@ -973,9 +973,8 @@ def build_portfolio_backtest_panel(saved_selection: dict | None = None) -> html.
                         ]),
                         html.Div([
                             html.Label("Transaction Cost", style=_lbl),
-                            dcc.Input(id='bt-txn-cost', type='text', value='by liquidity', disabled=True, style=_inp,
-                                      title="Half bid-offer per side by liquidity bucket (settings/liquidity.py); not editable here."),
-                        ]),
+                            dcc.Input(id='bt-txn-cost', type='text', value='by liquidity', disabled=True, style=_inp),
+                        ], title="Half bid-offer per side by liquidity bucket (settings/liquidity.py); not editable here."),
                     ], style={'display': 'grid', 'gridTemplateColumns': 'repeat(2, minmax(0, 1fr))', 'gap': '10px'}),
                     # Signal settings for instruments with no saved per-instrument
                     # params (see run_portfolio_backtest) come from the Individual
