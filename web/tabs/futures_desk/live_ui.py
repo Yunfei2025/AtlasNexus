@@ -237,8 +237,9 @@ def live_view(rows, fetch, state, now=None, sizing=None, health=None, stored=Non
                         style={'padding': '5px 8px', 'fontSize': '10px', 'fontWeight': '600',
                                'color': 'var(--text-secondary)', 'whiteSpace': 'nowrap', 'textAlign': 'left'}),
                 _td(r['candidate'] + (' · night' if r.get('night') else '') + (' · night+day' if r.get('session') == 'night+day' else '')
-                    + (f" · daily (holding {r['held']:+d})" if r.get('daily') else ''),
-                    _AMBER if r.get('night') else 'var(--text-secondary)'),
+                    + (f" · daily (holding {r['held']:+d})" if r.get('daily') else '')
+                    + (' · PAPER, no tickets' if r.get('paper') else ''),
+                    _AMBER if (r.get('night') or r.get('paper')) else 'var(--text-secondary)'),
                 _td(r['contract']),
                 _td(price_fmt(r['last_px'], r['product'])),
                 signal_cell(r['position'], r['since']),
@@ -315,9 +316,9 @@ def register_live_callbacks(app):
         opts = [{'label': f"{p} · {a['candidate']}", 'value': p}
                 for p, a in approvals.load_approved().items() if approvals.is_traded(a)]
         seen = {o['value'] for o in opts}
-        opts += [{'label': f"{p} · {a['candidate']} (daily)", 'value': p}
+        opts += [{'label': f"{p} · {a['candidate']} (daily{', paper' if a.get('status') == 'paper' else ''})", 'value': p}
                  for p, a in approvals.load_approved_daily().items()
-                 if approvals.is_traded(a) and p not in seen]
+                 if a.get('status', 'approved') != 'halted' and p not in seen]
         valid = {o['value'] for o in opts}
         keep = [p for p in (current or []) if p in valid]
         if keep:
@@ -375,7 +376,7 @@ def register_live_callbacks(app):
         daily_members = []
         try:
             sel = select_book()
-            daily_members = sel['daily']
+            daily_members = sel['daily'] + sel['paper_daily']   # paper ones: shown for monitoring, no tickets
         except Exception:
             sel = None
         if state and state.get('products'):
@@ -392,7 +393,7 @@ def register_live_callbacks(app):
             fetch = fetch_live_bars(products, closed_only=not running)
             night_fetch = fetch_night_bars(night_products, closed_only=not running) if night_products else None
             for p in daily_members:   # the continuous series' tail (days the file lacks + today's forming bar)
-                if approvals.is_traded(approvals.load_approved_daily().get(p, {'status': 'halted'})):
+                if p in approvals.load_approved_daily():
                     tl = fetch_tail(p, closed_only=not running)
                     if 'error' in tl:
                         fetch.setdefault('products', {})[f'{p} daily'] = {'error': tl['error']}
@@ -412,7 +413,7 @@ def register_live_callbacks(app):
         for p in products:
             if p in daily_members and p in approved_daily:
                 try:
-                    rows.append(daily_state(p, approved_daily[p]))
+                    rows.append({**daily_state(p, approved_daily[p]), 'paper': approved_daily[p].get('status') == 'paper'})
                 except Exception as e:
                     fetch.setdefault('products', {})[f'{p} daily'] = {'error': f'daily position failed: {e}'}
             try:
@@ -492,7 +493,7 @@ def desk_views(rows, fetch, state, approved, health, capital, risk_pct, stop_mul
     sized = all(_valid_number(v) for v in (capital, risk_pct, stop_mult, loss_limit))
     sizing, actions_by_day, last_px, bars = {}, {}, {}, set()
     for r in rows:
-        if r.get('night'):
+        if r.get('night') or r.get('paper'):   # night rows are display only; paper rows get no size and no tickets
             continue
         p = r['product']
         key = r.get('key', p)   # a product can have an intraday and a daily row: they are sized separately

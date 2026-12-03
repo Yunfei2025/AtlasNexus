@@ -68,7 +68,8 @@ def _cny(v):
 def _paper_note(book):
     if not book.get('paper'):
         return []
-    return [_note(f"On paper, not traded: {', '.join(book['paper'])}. The Monitor tracks them; promote one there "
+    return [_note(f"On paper, not traded: {', '.join(book['paper'])}. Daily ones show in the table marked PAPER (no lots, "
+                  f"not in the totals); the Monitor tracks them and you can promote one there "
                   f"once it has {approvals.MIN_PROMOTE_TRADES} forward round trips and a forward return of at least zero.",
                   'var(--text-muted)')]
 
@@ -98,15 +99,17 @@ def book_view(book, capital, risk_pct, loss_limit_pct):
                                       style={'padding': '5px 8px', 'fontSize': '10px', 'color': _RED}), drop]))
             continue
         body.append(_row([
-            _td(r['product'], left=True, bold=True), _td(r['candidate'] + (' · daily' if r.get('daily') else '')),
+            _td(r['product'], left=True, bold=True),
+            _td(r['candidate'] + (' · daily' if r.get('daily') else '') + (' · PAPER, not traded' if r.get('paper') else ''),
+                _AMBER if r.get('paper') else 'var(--text-primary)'),
             _td(r['contract']), _td(f"{r['last_price']:,.2f}"),
             signal_cell(r['signal'], r['since']),
             _td(f"{r['stop_pts']:,.2f}" + (" σ" if r.get('stop_src') == 'σ' else "")),
             _td('—' if r.get('entry_price') is None else f"{r['entry_price']:,.2f}"),
             _td('—' if r['stop_price'] is None else f"{r['stop_price']:,.2f}"),
             _td('—' if r.get('target_price') is None else f"{r['target_price']:,.2f}"),
-            _td(str(r['lots']), _AMBER if r['lots'] == 0 else 'var(--text-primary)', bold=True),
-            _td(_cny(r['risk_cny'])), _td(_cny(r['notional'])), drop,
+            _td('—' if r.get('paper') else str(r['lots']), _AMBER if r['lots'] == 0 and not r.get('paper') else 'var(--text-primary)', bold=True),
+            _td('—' if r.get('paper') else _cny(r['risk_cny'])), _td('—' if r.get('paper') else _cny(r['notional'])), drop,
         ]))
     head = ["Product", "Strategy", "Contract", "Last", "Position", "Stop dist", "Entry", "Stop at", "Target at", "Lots", "Risk CNY", "Notional", ""]
     live = [r for r in book['rows'] if 'error' not in r]

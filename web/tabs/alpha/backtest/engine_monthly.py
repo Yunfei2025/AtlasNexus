@@ -267,8 +267,20 @@ def run_monthly_style_backtest(
     mr_lookback: int = MR_LOOKBACK,
     start_date: Optional[pd.Timestamp] = None,
     carry_gate: Optional[bool] = None,
+    txn_cost_bp: Any = 0.0,
+    entry_allowed: Optional[pd.Series] = None,
 ) -> Dict[str, Any]:
     """Run a continuous backtest whose entry style is routed by month.
+
+    ``txn_cost_bp``: execution cost charged on EACH side (entry and exit), in bp
+    of spread yield already summed over the package's legs (half bid-offer x sum
+    of absolute leg weights, see ``settings.liquidity.side_cost_bp``). It is
+    converted to P&L units with ``duration_mult`` (cost = txn_cost_bp x
+    duration_mult) and booked against price P&L when the trade opens and again
+    when it closes, so equity/capital/trade tables are all net of it. Default 0
+    keeps every older caller gross. May also be a date-indexed Series (point-in-time liquidity buckets): the value
+    on the entry/exit date (last known) applies. ``entry_allowed``: optional date-indexed bool Series; a new
+    position opens only on dates where it is True (missing dates = allowed). Exits are never blocked.
 
     ``month_to_style`` maps a monthly ``pd.Period`` to ``mr``/``trend``; months
     absent from the map (or mapped to anything else) open no new position, but an
@@ -473,6 +485,25 @@ def run_monthly_style_backtest(
     realized_capital = 0.0
     realized_carry = 0.0
     open_cr_sum = 0.0
+    # Per-side execution cost in the engine's percent-of-price units (equity is x100 -> bp).
+    _cost_ts = txn_cost_bp if isinstance(txn_cost_bp, pd.Series) else None
+    _cost_scalar = 0.0 if _cost_ts is not None else float(txn_cost_bp or 0.0)
+    _allow_ts = entry_allowed if isinstance(entry_allowed, pd.Series) else None
+    entry_cost_pct = 0.0
+
+    def _cost_at(date) -> float:
+        bp = _cost_scalar
+        if _cost_ts is not None:
+            v = _cost_ts.asof(pd.Timestamp(date))
+            bp = float(v) if pd.notna(v) else float(_cost_ts.dropna().iloc[0]) if _cost_ts.notna().any() else 0.0
+        return bp / 100.0 * float(duration_mult)
+
+    def _entry_ok(date) -> bool:
+        if _allow_ts is None:
+            return True
+        v = _allow_ts.asof(pd.Timestamp(date))
+        return True if pd.isna(v) else bool(v)
+
     equity_dates: List[pd.Timestamp] = []
     equity_values: List[float] = []
     capital_values: List[float] = []
@@ -483,7 +514,7 @@ def run_monthly_style_backtest(
         nonlocal position, entry_date, entry_price, entry_zscore, entry_style, best_fav
         nonlocal realized_pnl, realized_capital, realized_carry, open_cr_sum
         nonlocal last_exit_index, last_exit_dir, last_exit_flip_run
-        nonlocal mr_stop_lock_dir
+        nonlocal mr_stop_lock_dir, entry_cost_pct
 
         days_held = (date - entry_date).days if entry_date is not None else 0
         price_pnl = (px - entry_price) * position * duration_mult
@@ -493,12 +524,15 @@ def run_monthly_style_backtest(
             borrow_cost_long_bp, borrow_cost_short_bp,
             spread_type, tenor_ratio, carry_roll_sell_ts,
         )
-        realized_pnl += price_pnl + carry_income
-        realized_capital += price_pnl * 100.0
+        # The entry-side cost was booked when the trade opened; book the exit side now.
+        exit_cost_pct = _cost_at(date)
+        realized_pnl += price_pnl + carry_income - exit_cost_pct
+        realized_capital += price_pnl * 100.0 - exit_cost_pct * 100.0
         realized_carry += carry_income * 100.0
         open_cr_sum = 0.0
         direction = _direction_label(position)
         trades.append({
+            'txn_cost': (entry_cost_pct + exit_cost_pct) * 100.0,
             'entry_date': entry_date,
             'exit_date': date,
             'direction': direction,
@@ -513,6 +547,7 @@ def run_monthly_style_backtest(
             'exit_reason': reason,
             'style': entry_style,
         })
+        entry_cost_pct = 0.0
         last_exit_index = i
         last_exit_dir = position
         last_exit_flip_run = int(flip_run_id[i]) if entry_style == 'trend' else -1
@@ -618,12 +653,16 @@ def run_monthly_style_backtest(
                     # allow_short gates the MR short entry too (it previously
                     # only gated trend entries, so BUY-only names -- LGB/MTN/NCD,
                     # whose credit bond can't be shorted -- still went SHORT).
-                    if cz >= entry_z and mr_stop_lock_dir != -1 and allow_short and _carry_ok(i, -1):
+                    _ok = _entry_ok(date)
+                    if cz >= entry_z and mr_stop_lock_dir != -1 and allow_short and _ok and _carry_ok(i, -1):
                         position = -1
-                    elif cz <= -entry_z and mr_stop_lock_dir != 1 and _carry_ok(i, 1):
+                    elif cz <= -entry_z and mr_stop_lock_dir != 1 and _ok and _carry_ok(i, 1):
                         position = 1
                     if position != 0:
                         entry_date, entry_price, entry_zscore, entry_style = date, px, z, 'mr'
+                        entry_cost_pct = _cost_at(date)
+                        realized_pnl -= entry_cost_pct
+                        realized_capital -= entry_cost_pct * 100.0
             else:
                 # Freshness only gates the *first* entry taken on a given
                 # trend_state flip. A re-entry on the same still-active flip
@@ -632,7 +671,7 @@ def run_monthly_style_backtest(
                 # bypasses the age check and only waits out reentry_cooldown.
                 same_flip_reentry = last_exit_flip_run == flip_run_id[i]
                 fresh_enough = same_flip_reentry or flip_age[i] <= trend_max_flip_age
-                if i >= trend_start and fresh_enough:
+                if i >= trend_start and fresh_enough and _entry_ok(date):
                     can_long = not (last_exit_dir == 1 and (i - last_exit_index) <= cooldown)
                     can_short = not (last_exit_dir == -1 and (i - last_exit_index) <= cooldown)
                     if st > 0 and can_long:
@@ -643,6 +682,9 @@ def run_monthly_style_backtest(
                         entry_date, entry_price, entry_style = date, px, 'trend'
                         entry_zscore = z if np.isfinite(z) else np.nan
                         best_fav = px
+                        entry_cost_pct = _cost_at(date)
+                        realized_pnl -= entry_cost_pct
+                        realized_capital -= entry_cost_pct * 100.0
 
         # ---- Daily mark-to-market -------------------------------------------
         if position != 0 and entry_price is not None:
@@ -677,7 +719,8 @@ def run_monthly_style_backtest(
         last_date = equity_dates[-1]
         last_price = float(price_arr[-1])
         days_open = (last_date - entry_date).days if entry_date else 0
-        open_cap_bp = (last_price - entry_price) * position * duration_mult * 100.0
+        # Net of the entry-side cost already booked in realized P&L (exit side is not paid yet).
+        open_cap_bp = (last_price - entry_price) * position * duration_mult * 100.0 - entry_cost_pct * 100.0
         open_carry_bp = open_cr_sum * position / 90.0 * 100.0
         direction = _direction_label(position)
         open_trade = {
@@ -743,8 +786,9 @@ def run_monthly_style_backtest(
     trades_df['spd_chg'] = trades_df['spd_chg'].astype(float)
     trades_df['cr_acc'] = trades_df['cr_acc'].astype(float)
     trades_df['duration'] = trades_df['duration'].astype(float)
-    trades_df['pnl_trade'] = trades_df['duration'] * trades_df['spd_chg'] + trades_df['cr_acc']
-    trades_df['capital_cum'] = (trades_df['duration'] * trades_df['spd_chg']).cumsum()
+    trades_df['txn_cost'] = trades_df['txn_cost'].astype(float)
+    trades_df['pnl_trade'] = trades_df['duration'] * trades_df['spd_chg'] + trades_df['cr_acc'] - trades_df['txn_cost']
+    trades_df['capital_cum'] = (trades_df['duration'] * trades_df['spd_chg'] - trades_df['txn_cost']).cumsum()
     trades_df['carry_cum'] = trades_df['cr_acc'].cumsum()
     trades_df['pnl_cum'] = trades_df['pnl_trade'].cumsum()
 

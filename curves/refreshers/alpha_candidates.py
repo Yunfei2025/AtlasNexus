@@ -133,7 +133,7 @@ def _entry_params_for(spread_type: str, instrument: str) -> tuple[float, float]:
 # 7y/10y added 2026-09-22: now tradable and liquid on the FR007 curve (user
 # confirmed). Shi3M's 7y/10y stay out of its own liquid set -- not yet liquid
 # there.
-_REPO7D_LIQUID_TENORS = {"3m", "6m", "9m", "1y", "2y", "5y", "7y", "10y"}
+_REPO7D_LIQUID_TENORS = {"3m", "6m", "9m", "1y", "2y", "5y"}   # 7y/10y removed 2026-12-02 (user)
 _SHI3M_LIQUID_TENORS = {"1y", "5y"}
 _BASIS_LIQUID_TENORS = {"1y", "5y"}
 
@@ -876,10 +876,20 @@ def build_alpha_candidates(
 		illiquid = swap_mask & ~b["ID"].astype(str).map(is_swapspread_liquid)
 		return b[~illiquid].copy()
 
+	# Spreads with a leg we do not trade (CDB 20y/30y, user 2026-12-02) never reach the book.
+	def _drop_untradable(b: pd.DataFrame) -> pd.DataFrame:
+		if "spread_type" not in b.columns or "ID" not in b.columns or b.empty:
+			return b
+		from settings.liquidity import is_tradable
+		ok = [is_tradable(str(t), str(i)) for t, i in zip(b["spread_type"], b["ID"])]
+		return b[ok].copy()
+
 	mr = _drop_illiquid_swapspread(mr)
 	momentum = _drop_illiquid_swapspread(momentum)
 	carry = _drop_illiquid_swapspread(carry)
 	event = _drop_illiquid_swapspread(event)
+
+	mr, momentum, carry, event = (_drop_untradable(x) for x in (mr, momentum, carry, event))
 
 	mr = mr.sort_values(["score"], ascending=False).head(int(max_per_style)).copy()
 	momentum = momentum.sort_values(["score"], ascending=False).head(int(max_per_style)).copy()

@@ -1043,7 +1043,7 @@ class StatGenerator:
         # live SwapSpread rows), and 'Repo7d-3m1y' in particular would
         # wrongly escape the r'\d+s\d+' slope-detection regex below (its
         # tenor tokens are 3m/1y, with only one 'y' and no second 's').
-        _irs_extra_cols = ['Repo7d-1y5y', 'Shi3M-1y5y', 'Repo7d-3m1y', 'Basis-1y', 'Basis-5y']
+        _irs_extra_cols = []   # 2026-12-02: swap names no longer carried into the core (see alpha data constants)
         _irs_pxspds = loadPKL(os.path.join(DIR_INPUT, 'IRS-pxspds.pkl'))
         _extra_cr3m = None
         if isinstance(_irs_pxspds, dict):

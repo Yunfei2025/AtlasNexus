@@ -41,6 +41,37 @@ _SWAP_PRESET = {**_DEFAULT_PRESET, 'carry_z_weight': 2.0}
 BACKTEST_INCLUDE_BORROW_COST = False
 
 
+# Execution cost (half bid-offer per side, by liquidity bucket, see settings/liquidity.py). Before
+# 2026-12-02 the Alpha backtest charged none (the Backtest tab's Txn cost box was never wired), so every
+# earlier Sharpe is gross. Set False to reproduce those gross numbers.
+BACKTEST_INCLUDE_TXN_COST = True
+
+
+# Point-in-time liquidity for CGB/CDB legs (web/tabs/alpha/data/turnover.py): date-varying cost and an entry block
+# while a leg's benchmark turnover is below the medium threshold. False = static buckets only.
+BACKTEST_POINT_IN_TIME_LIQUIDITY = True
+
+
+def backtest_liquidity_inputs(spread_type: str, instrument: str, index):
+    """(txn_cost_bp, entry_allowed) for the engines: Series when point-in-time applies, else (static scalar, None)."""
+    if not BACKTEST_INCLUDE_TXN_COST:
+        return 0.0, None
+    if BACKTEST_POINT_IN_TIME_LIQUIDITY and spread_type == 'TenorSpread':
+        try:
+            from ..data.turnover import liquidity_inputs
+            return liquidity_inputs(spread_type, instrument, pd.DatetimeIndex(pd.to_datetime(index)))
+        except Exception:
+            pass
+    return backtest_txn_cost_bp(spread_type, instrument), None
+
+
+def backtest_txn_cost_bp(spread_type: str, instrument: str) -> float:
+    if not BACKTEST_INCLUDE_TXN_COST:
+        return 0.0
+    from settings.liquidity import side_cost_bp
+    return side_cost_bp(spread_type, instrument)
+
+
 def backtest_borrow_cost_bp(spread_type: str, instrument: str) -> tuple[float, float]:
     if not BACKTEST_INCLUDE_BORROW_COST:
         return 0.0, 0.0
@@ -304,6 +335,7 @@ def run_instrument_backtest(spread_type: str, instrument: str, period: int = _PE
         params, allow_short, carry_ts, carry_bp, ou_mean = _instrument_inputs(spread_type, instrument)
         is_yield_based = spread_type in YIELD_BASED_SPREAD_TYPES
         bc_long, bc_short = backtest_borrow_cost_bp(spread_type, instrument)
+        _liq = backtest_liquidity_inputs(spread_type, instrument, ts.index)
         results = _run_monthly_style_switch_backtest(
             ts=-ts if is_yield_based else ts,
             spread_type=spread_type,
@@ -319,6 +351,7 @@ def run_instrument_backtest(spread_type: str, instrument: str, period: int = _PE
             mr_lookback=int(params['mr_lookback']),
             allow_trend_style=_allow_trend_style_for(spread_type, instrument),
             start_date=pd.Timestamp(start) if (custom and start is not None) else (None if custom else window_start(ts, period)),
+            txn_cost_bp=_liq[0], entry_allowed=_liq[1],
         )
         return results if isinstance(results, dict) and 'error' not in results else None
     except Exception:

@@ -130,6 +130,10 @@ YIELD_BASED_SPREAD_TYPES = {
     'SectorPCASpread', 'BinarySpread', 'BondNewIssue', 'TermBasisEvent',
 }
 
+# Swap names that used to be carried into the TenorSpread core (see _irs_extra_cols in the loader above).
+# Dropped from the core 2026-12-02; they live in the SwapSpread book only.
+CORE_EXCLUDED_SWAP_NAMES = frozenset({'Repo7d-1y5y', 'Shi3M-1y5y', 'Repo7d-3m1y', 'Basis-1y', 'Basis-5y'})
+
 # Default z-score thresholds
 ZSCORE_ENTRY_THRESHOLD = 2.0
 ZSCORE_EXIT_THRESHOLD = 0.5
@@ -306,7 +310,10 @@ def _build_tenor_spread_timeseries(cnbd_data: object) -> dict[str, pd.Series]:
         # CGB/CDB/SwapTS series above). Kept under their native
         # Repo7d-/Shi3M-/Basis- names, not renamed to this category's
         # "NsMs" convention, for consistency with SwapSpread.
-        _irs_extra_cols = ['Repo7d-1y5y', 'Shi3M-1y5y', 'Repo7d-3m1y', 'Basis-1y', 'Basis-5y']
+        # 2026-12-02: no longer carried into the core (user: swap names are tested in the pure SwapSpread
+        # book, 'Default: Swap Spread book' on the Backtest tab). CORE_EXCLUDED_SWAP_NAMES also filters the
+        # stale columns still sitting in Tenor-spds.pkl until the next EOD regeneration.
+        _irs_extra_cols = []
         try:
             _irs_pxspds = loadPKL(str(DIR_INPUT / 'IRS-pxspds.pkl'))
         except Exception:

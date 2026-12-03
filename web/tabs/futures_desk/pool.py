@@ -170,6 +170,8 @@ def select_book(max_n=MAX_BOOK):
                     else paper + [daily_key(p) for p in paper_d],
            'daily': [k[:-3] for k in daily_keys if k[:-3] in approved_d] if explicit else list(approved_d),
            'approved_daily': approved_d,
+           'paper_daily': [k[:-3] for k in daily_keys if k[:-3] in paper_d] if explicit else paper_d,
+           'paper_daily_recs': {p: stored_d[p] for p in paper_d},
            'halted_daily': [p for p, a in stored_d.items() if a.get('status') == 'halted']}
     if not approved:
         return sel
@@ -270,7 +272,7 @@ def build_book(capital, risk_pct, stop_mult, loss_limit_pct, today=None, max_n=M
     book = {'rows': [], 'excluded': sel['excluded'], 'warnings': [], 'corr': sel['corr'],
             'approved_n': len(approved) + len(sel['approved_daily']), 'halted': sel['halted'] + [daily_key(p) for p in sel['halted_daily']],
             'missing': sel['missing'], 'paper': sel['paper'], 'explicit': sel['explicit']}
-    if not approved and not sel['daily']:
+    if not approved and not sel['daily'] and not sel['paper_daily']:
         return book
     if sel['corr'] is not None:
         for i, a in enumerate(chosen):
@@ -316,16 +318,19 @@ def build_book(capital, risk_pct, stop_mult, loss_limit_pct, today=None, max_n=M
             row['error'] = str(e)
         book['rows'].append(row)
 
-    for prod in sel['daily']:   # daily strategies: signal on today's forming bar, own risk budget, held overnight
-        a = sel['approved_daily'][prod]
-        row = {'product': prod, 'key': daily_key(prod), 'daily': True, 'candidate': a['candidate'],
+    # daily strategies: signal on today's forming bar, own risk budget, held overnight. Paper ones are shown (their
+    # signal and position) but carry no lots, risk or notional: they are not traded and stay out of the totals.
+    for prod in sel['daily'] + sel['paper_daily']:
+        paper = prod in sel['paper_daily']
+        a = sel['paper_daily_recs'][prod] if paper else sel['approved_daily'][prod]
+        row = {'product': prod, 'key': daily_key(prod), 'daily': True, 'candidate': a['candidate'], 'paper': paper,
                'multiplier': CONTRACT_MULTIPLIER.get(prod)}
         if a.get('status') == 'watch':
             book['warnings'].append(f"{prod} daily is on Watch: {a.get('status_reason', '')}")
         try:
             st = daily.daily_state(prod, a)
             sz = size_position(prod, {}, st['last_px'], capital, risk_pct, stop_mult, close=close)
-            stop_pts, lots, mult = sz['stop_pts'], sz['lots'], sz['multiplier']
+            stop_pts, lots, mult = sz['stop_pts'], (0 if paper else sz['lots']), sz['multiplier']
             direction, entry_px = st['position'], st['entry_px']
             row.update(
                 contract=st['contract'], last_price=st['last_px'], last_time=st['as_of'], signal=direction,
@@ -334,14 +339,14 @@ def build_book(capital, risk_pct, stop_mult, loss_limit_pct, today=None, max_n=M
                 stop_price=entry_px - direction * stop_pts if direction and entry_px is not None else None,
                 target_price=None, risk_cny=lots * stop_pts * mult, notional=lots * st['last_px'] * mult,
                 stale=not st['fresh'])
-            if lots == 0:
+            if lots == 0 and not paper:
                 book['warnings'].append(f"{prod} daily: one lot risks {stop_pts * mult / capital * 100:.2f}% of capital "
                                         f"at this stop, above the {risk_pct:g}% budget: no position")
             if not st['fresh']:
                 book['warnings'].append(f"{prod} daily: the series ends {st['day']:%Y-%m-%d}: start the Live monitor (or wait for "
                                         f"your data app) to bring in the latest days; no tickets until then")
             intra = next((r for r in book['rows'] if r['product'] == prod and not r.get('daily') and 'error' not in r), None)
-            if intra and intra['signal'] and direction and intra['signal'] != direction:
+            if intra and not paper and intra['signal'] and direction and intra['signal'] != direction:
                 book['warnings'].append(f"{prod}: intraday is {'long' if intra['signal'] > 0 else 'short'} but daily is "
                                         f"{'long' if direction > 0 else 'short'}: they net out on the same contract at your broker")
         except Exception as e:

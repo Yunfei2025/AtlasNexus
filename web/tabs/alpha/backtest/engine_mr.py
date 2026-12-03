@@ -36,8 +36,12 @@ def run_spread_backtest(
     ou_mean: Optional[float] = None,
     er_max: Optional[float] = None,
     er_window: int = ER_WINDOW,
+    txn_cost_bp: float = 0.0,
 ) -> Dict[str, Any]:
     """Run backtest on a single spread time series.
+
+    ``txn_cost_bp``: execution cost per side (entry and exit) in spread-yield bp summed over legs; see
+    ``run_monthly_style_backtest``. Default 0 = gross.
 
     ``ou_mean``: static OU long-run mean (``StatInfo['mean']`` from
     ``curves.calibration.stat.OU_calibrate``), used as the fair-value anchor
@@ -136,6 +140,7 @@ def run_spread_backtest(
     realized_capital = 0.0
     realized_carry = 0.0
     open_cr_sum = 0.0
+    cost_side_pct = float(txn_cost_bp or 0.0) / 100.0 * float(duration_mult)
     equity_dates: List[pd.Timestamp] = []
     equity_values: List[float] = []
     capital_values: List[float] = []
@@ -184,12 +189,13 @@ def run_spread_backtest(
                     spread_type, tenor_ratio,
                     carry_roll_sell_ts,
                 )
-                pnl = price_pnl + carry_income
+                pnl = price_pnl + carry_income - cost_side_pct   # exit side; entry side booked at entry
                 realized_pnl += pnl
-                realized_capital += price_pnl * 100.0
+                realized_capital += price_pnl * 100.0 - cost_side_pct * 100.0
                 realized_carry += carry_income * 100.0
                 open_cr_sum = 0.0
                 trades.append({
+                    'txn_cost': 2.0 * cost_side_pct * 100.0,
                     'entry_date': entry_date,
                     'exit_date': date,
                     'direction': _direction_label(position),
@@ -248,6 +254,10 @@ def run_spread_backtest(
                     entry_price = price
                     entry_zscore = z
 
+        if position != 0 and entry_date == date:     # opened on this bar: book the entry side
+            realized_pnl -= cost_side_pct
+            realized_capital -= cost_side_pct * 100.0
+
         # Incremental daily MTM — O(n) total, no per-day _carry_accrual call.
         if position != 0 and entry_price is not None:
             open_cr_sum += _cr_val_at(i, position)
@@ -276,7 +286,7 @@ def run_spread_backtest(
         last_date = equity_dates[-1]
         last_price = float(price_arr[-1])
         days_open = (last_date - entry_date).days if entry_date else 0
-        open_cap_bp = (last_price - entry_price) * position * duration_mult * 100.0
+        open_cap_bp = (last_price - entry_price) * position * duration_mult * 100.0 - cost_side_pct * 100.0
         open_carry_bp = open_cr_sum * position / 90.0 * 100.0
         open_trade = {
             'entry_date': entry_date,
@@ -321,8 +331,9 @@ def run_spread_backtest(
         trades_df['cr_acc'] = trades_df['cr_acc'].astype(float)
         trades_df['duration'] = trades_df['duration'].astype(float)
         # pnl_trade = duration * spd_chg + cr_acc  (all in bp)
-        trades_df['pnl_trade'] = trades_df['duration'] * trades_df['spd_chg'] + trades_df['cr_acc']
-        trades_df['capital_cum'] = (trades_df['duration'] * trades_df['spd_chg']).cumsum()
+        trades_df['txn_cost'] = trades_df['txn_cost'].astype(float)
+        trades_df['pnl_trade'] = trades_df['duration'] * trades_df['spd_chg'] + trades_df['cr_acc'] - trades_df['txn_cost']
+        trades_df['capital_cum'] = (trades_df['duration'] * trades_df['spd_chg'] - trades_df['txn_cost']).cumsum()
         trades_df['carry_cum'] = trades_df['cr_acc'].cumsum()
         trades_df['pnl_cum'] = trades_df['pnl_trade'].cumsum()
     pnls = trades_df['pnl_trade'].values if not trades_df.empty else np.array([])

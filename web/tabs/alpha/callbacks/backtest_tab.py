@@ -25,7 +25,7 @@ from ..data import (
     has_saved_state, save_portfolio_backtest_result, estimate_margin_mm,
 )
 from .portfolio import _SUMMARY_ALPHA_PARQUET
-from .backtest_state import backtest_borrow_cost_bp, carry_needs_negate, latest_position, run_instrument_backtest, short_allowed, window_start
+from .backtest_state import backtest_borrow_cost_bp, backtest_txn_cost_bp, carry_needs_negate, latest_position, run_instrument_backtest, short_allowed, window_start
 from ..layouts import build_individual_backtest_panel, build_portfolio_backtest_panel
 from ..backtest import (
     run_spread_backtest, run_trend_backtest_dc,
@@ -42,7 +42,11 @@ from web.tabs.ui.components import kpi_row
 # label wording change doesn't silently break routing.
 _DEFAULT_PORTFOLIO_SPREAD_TYPE = {
     'default_tenor_spread': 'TenorSpread',
+    'default_swap_spread': 'SwapSpread',
 }
+
+# SwapSpread history starts 2022-02 (~1150 rows), so the 1200-row default would drop every name.
+_DEFAULT_PORTFOLIO_MIN_HISTORY = {'SwapSpread': 700}
 
 
 def _default_style_for_spread(spread_type: str) -> str:
@@ -173,6 +177,8 @@ def _run_monthly_style_switch_backtest(
     mr_lookback: int = 120,
     allow_trend_style: bool = False,
     start_date: Optional[pd.Timestamp] = None,
+    txn_cost_bp=0.0,
+    entry_allowed: Optional[pd.Series] = None,
 ):
     """Run one continuous backtest whose entry style is routed by the monthly review.
 
@@ -250,6 +256,8 @@ def _run_monthly_style_switch_backtest(
         max_hold=max_hold,
         mr_lookback=mr_lookback,
         start_date=start_date,
+        txn_cost_bp=txn_cost_bp,
+        entry_allowed=entry_allowed,
     )
 
     if isinstance(results, dict) and 'error' not in results:
@@ -337,7 +345,8 @@ def register_backtest_callbacks(app) -> None:
         if not spread_type:
             return None
         try:
-            return build_default_category_portfolio(spread_type)
+            return build_default_category_portfolio(
+                spread_type, min_history_days=_DEFAULT_PORTFOLIO_MIN_HISTORY.get(spread_type, 1200))
         except Exception as e:
             print(f"[bt-default-portfolio] failed to build {spread_type} book: {e}")
             return []
@@ -1280,6 +1289,7 @@ def register_backtest_callbacks(app) -> None:
                             ou_mean=_ou_mean,
                             er_max=_er_max,
                             er_window=_er_window,
+                            txn_cost_bp=backtest_txn_cost_bp(spread_type, asset.split('|', 1)[1] if '|' in asset else asset),
                         )
                 except Exception:
                     continue

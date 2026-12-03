@@ -986,6 +986,13 @@ def build_default_category_portfolio(
     }
     # 7y is not traded: drop any spread with a 7s leg (CGB-5s7s10s, ...).
     universe = [i for i in snap.index if i in long_hist and not has_7y_leg(i)]
+    from settings.liquidity import is_tradable
+    universe = [i for i in universe if is_tradable(spread_type, i)]   # e.g. CDB 20y/30y legs are not traded
+    if spread_type == 'SwapSpread':
+        # Only names whose every leg has a reliable two-way market (Repo7d 3m-5y, Shi3M 1y/5y, Basis-1y/5y);
+        # the rest are rebalancing instruments, not spread trades (user 2026-12-02).
+        from curves.refreshers.alpha_candidates import is_swapspread_liquid
+        universe = [i for i in universe if is_swapspread_liquid(i)]
     if not universe:
         return []
 

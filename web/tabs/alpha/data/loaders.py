@@ -10,7 +10,7 @@ import pandas as pd
 
 from .constants import (
     _build_tenor_spread_timeseries, _exclude_swapspread_butterflies, SPREAD_CATEGORIES,
-    _CGB_30Y_DEPENDENT_INSTRUMENTS, _truncate_cgb_30y_series,
+    _CGB_30Y_DEPENDENT_INSTRUMENTS, _truncate_cgb_30y_series, CORE_EXCLUDED_SWAP_NAMES,
 )
 from .io import _get_input_dir, _load_pickle_safe, _normalize_repo_frame
 
@@ -1125,3 +1125,26 @@ def get_spread_style(spread_type: str) -> str:
         if spread_type in info['types']:
             return info['style']
     return 'Unknown'
+
+
+def _without_core_excluded_swaps(fn, axis: str):
+    """Wrap a TenorSpread-aware loader so the swap names dropped from the core (CORE_EXCLUDED_SWAP_NAMES) never
+    appear in it, even while they linger in Tenor-spds.pkl (updatePKL merges by column) until the next EOD."""
+    import functools
+
+    @functools.wraps(fn)
+    def _wrapped(spread_type, *args, **kwargs):
+        out = fn(spread_type, *args, **kwargs)
+        if spread_type != 'TenorSpread' or not isinstance(out, pd.DataFrame):
+            return out
+        labels = out.index if axis == 'index' else out.columns
+        keep = ~labels.astype(str).isin(CORE_EXCLUDED_SWAP_NAMES)
+        if keep.all():
+            return out
+        return out.loc[keep] if axis == 'index' else out.loc[:, keep]
+    return _wrapped
+
+
+load_spread_data = _without_core_excluded_swaps(load_spread_data, 'index')
+load_spread_timeseries = _without_core_excluded_swaps(load_spread_timeseries, 'columns')
+load_carry_roll_timeseries = _without_core_excluded_swaps(load_carry_roll_timeseries, 'columns')
