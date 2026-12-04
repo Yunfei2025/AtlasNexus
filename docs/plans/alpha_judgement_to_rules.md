@@ -546,6 +546,15 @@ trailing-250d vol, from 2023-02):
   saved swap entries set to 80 too (backup saved_alpha_state.before_swap_lb80_2026-12-03.pkl). Risk split with
   the core (PIT vol scaling, 2023-03 to 2026-11): core alone 2.39, swap 20% 2.43, 30% 2.39, **1:1 2.09** (2025
   1.61 vs 2.39), swap alone 0.60. Core-swap correlation 0.06. 1:1 is not similar; a 1:1 split costs ~0.3 Sharpe.
+- 2026-12-03 sleeve test (2023-03 to 2026-11, T+1, net, point-in-time inverse-vol inside each sleeve, sleeves
+  scaled to equal trailing 250d vol). Core split: cross-tenor = 14 CGB/CDB curves and flies, cross-product = 8
+  CDBCGB/LGBCGB/MTNCGB. Alone: tenor 1.80, product 1.39 (2025 2.14, 2026 0.95), swap 0.60; pairwise correlations
+  -0.06 to 0.12. Pooled core 2.32; pooled core 80 / swap 20 **2.37**; tenor/product/swap 50/40/10 2.34, 40/40/20
+  2.31, 50/30/20 2.30; tenor 60 / product 40 without swaps 2.29. Mix picked each year from earlier data: 2.24
+  forward. **Separate tenor/product budgets add nothing; keep the core pooled.**
+- Built (user): `ALPHA_SLEEVE_RISK_BUDGET = {'SwapSpread': 0.20}` in web/tabs/alpha/scoring.py; the Portfolio
+  risk-parity solver now targets 20% of risk on swap names together and 80% on core names, equal within each.
+  On today's 22 core + 15 swap names: risk 81/19, but capital weight 34/66 (swaps are short duration).
 - Conclusion at T+1: run the core alone; do not fund the swap book unless swaps can be executed at (or very
   near) the signal close, which only the user can confirm.
 
