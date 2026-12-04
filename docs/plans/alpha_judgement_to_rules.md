@@ -530,6 +530,22 @@ trailing-250d vol, from 2023-02):
 - 2026-12-03 (user): all flies dropped (`_TRADED_FLIES` empty). Swap book = 15 slopes / basis names: Sharpe 1.55
   at the close, **0.68 at T+1** (2024+ 0.47), 168 trades, 2.95bp per trade. Best mix with the core: 10% swap
   risk, 2.35 vs 2.33.
+- 2026-12-03 swap parameter tests (15 names, T+1, net). Per-name tuning (entry x exit x carry, 18 sets) fails
+  walk-forward: tuned on 2022-23, 2024+ Sharpe 0.40 vs 0.46 for the preset. Book-wide, one setting at a time:
+  carry weight 2 is right (lower is much worse), exit 0 +0.19, and a shorter mean lookback helps on a plateau:
+  40-90 days all about 1.0 vs 0.67 at 120 (2025 is about flat at every length). Same-window combination with the
+  core from 2023-03: core alone 2.38; + swap at 120d best 2.40 (10%); + swap at 80d 2.56 (30%). Caveat: on
+  2022-23 data alone 120d looked as good as 80d, so the choice rests mainly on 2024-25.
+- 2026-12-03 rolling forward test (user rule: choose on data to the previous year end, test the next year, no
+  gap; point-in-time inverse-vol name weights). Lookback picked each year from {40..180}: forward 2023-26
+  Sharpe 0.28 (picks jump 90/90/40/90; the 2025 pick of 40 lost -0.47) vs fixed 120 at 0.07. Fixed 80 gives
+  0.60 but 80 was itself chosen with hindsight. Swap share of risk picked each year (0-50%): combined
+  2024-26 Sharpe 2.41 = core alone 2.41 at 80d; 2.21 when the lookback is also picked. **No forward gain from
+  adding the swap book; the 80d result was hindsight. Keep 120d and leave the swap book unfunded.**
+- 2026-12-03 decision (user): swap preset `mr_lookback` = 80 (80 beat 120 in 2023/24/25, tied 2026); the two
+  saved swap entries set to 80 too (backup saved_alpha_state.before_swap_lb80_2026-12-03.pkl). Risk split with
+  the core (PIT vol scaling, 2023-03 to 2026-11): core alone 2.39, swap 20% 2.43, 30% 2.39, **1:1 2.09** (2025
+  1.61 vs 2.39), swap alone 0.60. Core-swap correlation 0.06. 1:1 is not similar; a 1:1 split costs ~0.3 Sharpe.
 - Conclusion at T+1: run the core alone; do not fund the swap book unless swaps can be executed at (or very
   near) the signal close, which only the user can confirm.
 
@@ -544,6 +560,21 @@ the Portfolio optimiser.
   to the decision log.
 - Manual Add Trade asks for a reason.
 - The backtest panel shows the standard reporting windows side by side (H1).
+
+#### Phase 5 built (2026-12-03)
+
+- **Decision log** `../input/alpha_decision_log.csv` (`web/tabs/alpha/decision_log.py`): time, kind, item, detail, reason.
+- **Candidates card**: a warning badge lists any frozen scan setting changed from its default (z 2.0, direction All,
+  momentum z 1.0, carry 5bp, seasonal off, corr lookback 1Y, max |corr| 0.5, candidates 10). A scan run with
+  non-defaults is logged (`scan_non_default`).
+- **Individual backtest**: badge when the parameters differ from the name's own preset / saved set ("Experiment:
+  ... The book trades the defaults"); a run with them is logged (`backtest_experiment`). The panel now applies the
+  book's execution rules (liquidity cost, entry block, T+1 fills) -- before, it showed gross close-fill numbers.
+- **Manual Add Trade**: needs a reason; the add is refused without one and logged with it (`manual_add`).
+- **Standard reporting windows (H1)**: both backtest panels show Full / Last 5Y / 3Y / 1Y / YTD side by side (Sharpe,
+  P&L, max DD, trades). Portfolio panel: full-history re-run of the names on the shared instrument backtest, same
+  weights, no capacity cap.
+- Not done: logging Save Parameters and core-name dismissals (A6); the Phase 0 review view of the log.
 
 ## 4. Questions for the user before Phase 1
 

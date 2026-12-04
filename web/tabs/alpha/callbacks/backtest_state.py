@@ -32,7 +32,9 @@ _DEFAULT_PRESET = dict(entry_z=2.0, exit_z=0.5, stop_z=3.0, min_hold=7, theta=1.
 # SwapSpread names lean harder on carry: with the swap carry gate and 20d-smoothed carry, the 65
 # slope/basis-name book from 2023-03 scores Sharpe 4.06 / 4.35 / 4.19 / 3.82 at weight 1.5 / 2 / 3 / 5,
 # 2 beating 1.5 in every year (2026-11-04). The +-1.5 carry clip in the engine caps what more weight buys.
-_SWAP_PRESET = {**_DEFAULT_PRESET, 'carry_z_weight': 2.0}
+# mr_lookback 80 (user choice 2026-12-03): on the 15-name swap book at T+1, 80d beat 120d in 2023/24/25 and
+# tied in 2026 (2023-26: 0.60 vs 0.07). 80 was read off the full history, so it is not a forward-validated pick.
+_SWAP_PRESET = {**_DEFAULT_PRESET, 'carry_z_weight': 2.0, 'mr_lookback': 80}
 
 
 # Backtests carry raw carry+roll only. Financing is deducted at portfolio level

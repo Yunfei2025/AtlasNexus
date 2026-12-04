@@ -327,10 +327,11 @@ def register_correlation_callbacks(app) -> None:
          Input({'type': 'curated-del', 'stype': ALL, 'inst': ALL}, 'n_clicks')],
         [State('alpha-curated-instruments-store', 'data'),
          State('alpha-add-spread-type', 'value'),
-         State('alpha-add-instrument', 'value')],
+         State('alpha-add-instrument', 'value'),
+         State('alpha-add-reason', 'value')],
         prevent_initial_call=True,
     )
-    def mutate_curated_instruments(add_clicks, del_clicks, current, spread_type, instrument):
+    def mutate_curated_instruments(add_clicks, del_clicks, current, spread_type, instrument, reason=None):
         ctx = callback_context
         if not ctx.triggered:
             raise PreventUpdate
@@ -348,6 +349,9 @@ def register_correlation_callbacks(app) -> None:
 
         if raw_id == 'alpha-add-trade-btn':
             if not spread_type or not instrument:
+                raise PreventUpdate
+            # Phase 5: a manual add bypasses every scan gate, so it needs a stated reason (logged below).
+            if not str(reason or '').strip():
                 raise PreventUpdate
             if any(
                 e.get('spread_type') == spread_type and e.get('instrument') == instrument
@@ -384,6 +388,13 @@ def register_correlation_callbacks(app) -> None:
             }
             if _zscore is not None:
                 _entry['Zscore'] = _zscore
+            try:
+                from ..decision_log import log_decision
+                log_decision('manual_add', f'{spread_type}|{instrument}',
+                             f"direction {_direction or 'n/a'}, z {_zscore if _zscore is not None else 'n/a'}",
+                             str(reason).strip())
+            except Exception:
+                pass
             return _merge_curated_entries(current, [_entry])
 
         if trig_dict and trig_dict.get('type') == 'curated-del':

@@ -303,6 +303,74 @@ def _signed_position(res: dict, index: pd.DatetimeIndex, weight: float) -> pd.Se
     return pos
 
 
+_PARAM_KEYS = ('entry_z', 'exit_z', 'stop_z', 'min_hold', 'theta', 'mom_window', 'vol_window',
+               'trailing_mult', 'carry_z_weight', 'mr_lookback')
+
+
+def _instrument_param_preset(spread_type, instrument) -> dict:
+    """The parameters the book actually trades for this name: saved set over the spread-type preset.
+    Shared by the panel's preset callback and the Phase 5 'non-default' badge."""
+    if spread_type == 'TenorSpread':
+        preset = (2.5, 0.25, 3.0, 10, 1.50, 30, 90, 2.0, 0.5, 120)
+    elif spread_type == 'SwapSpread':
+        from .backtest_state import _SWAP_PRESET as _sp
+        preset = tuple(_sp[k] for k in _PARAM_KEYS)
+    else:
+        preset = (2.0, 0.5, 3.0, 7, 1.25, 20, 60, 1.5, 0.5, 120)
+    out = dict(zip(_PARAM_KEYS, preset))
+    out['allow_short'] = None
+    if instrument and not (isinstance(instrument, str) and instrument.startswith(MACRO_PREFIX)):
+        saved = load_instrument_params(spread_type, instrument)
+        if saved:
+            for k in _PARAM_KEYS:
+                if saved.get(k) is not None:
+                    out[k] = saved[k]
+            out['allow_short'] = saved.get('allow_short')
+    return out
+
+
+_STD_WINDOWS = (('Full history', None), ('Last 5Y', 1260), ('Last 3Y', 756), ('Last 1Y', 252), ('Year to date', 'ytd'))
+
+
+def _standard_windows_table(full_results: dict):
+    """H1: the same run judged on fixed reporting windows side by side (not the one window chosen above)."""
+    eq = full_results.get('equity_ts') if isinstance(full_results, dict) else None
+    if not isinstance(eq, pd.Series) or eq.empty:
+        return None
+    eq = eq.astype(float).copy()
+    eq.index = pd.to_datetime(eq.index)
+    pnl = eq.diff().fillna(0.0)
+    tdf = full_results.get('trades_df')
+    entries = pd.to_datetime(tdf['entry_date']) if isinstance(tdf, pd.DataFrame) and 'entry_date' in tdf else pd.Series(dtype='datetime64[ns]')
+    rows = []
+    for label, w in _STD_WINDOWS:
+        if w is None:
+            p = pnl
+        elif w == 'ytd':
+            p = pnl.loc[pnl.index >= pd.Timestamp(pnl.index[-1].year, 1, 1)]
+        else:
+            p = pnl.iloc[-w:]
+        if len(p) < 20:
+            continue
+        sd = float(p.std())
+        cum = p.cumsum()
+        rows.append(html.Tr([html.Td(label), html.Td(f"{p.index[0]:%Y-%m-%d}"),
+                             html.Td(f"{(p.mean() / sd * np.sqrt(252)) if sd > 0 else 0.0:.2f}"),
+                             html.Td(f"{p.sum():,.0f}"), html.Td(f"{float((cum.cummax() - cum).max()):,.0f}"),
+                             html.Td(str(int((entries >= p.index[0]).sum())))]))
+    if not rows:
+        return None
+    th = {'textAlign': 'left', 'padding': '4px 10px', 'fontSize': '11px', 'color': THEME['text_sub']}
+    return html.Div([
+        html.Div("Standard reporting windows (same parameters, net of cost, T+1 fills)",
+                 style={'fontSize': '12px', 'fontWeight': '600', 'color': THEME['text_main'], 'marginBottom': '4px'}),
+        html.Table([html.Thead(html.Tr([html.Th(h, style=th) for h in
+                                        ('Window', 'From', 'Sharpe', 'P&L (bp)', 'Max DD (bp)', 'Trades')])),
+                    html.Tbody(rows)], style={'fontSize': '11px', 'borderCollapse': 'collapse'}),
+    ], style={'marginBottom': '12px', 'padding': '8px 10px', 'border': '1px solid var(--border-strong)',
+              'borderRadius': '4px'})
+
+
 def register_backtest_callbacks(app) -> None:
     """Register all Backtest subtab callbacks."""
 
@@ -557,42 +625,11 @@ def register_backtest_callbacks(app) -> None:
          Input('bt-instrument', 'value')],
     )
     def preset_backtest_params(spread_type, instrument):
-        default_allow_short = ['allow']
-        # stop_z=3.0 in both presets: see run_monthly_style_backtest's stop_z
-        # default for the measured rationale (the stop was a no-op until the
-        # re-entry lockout landed). mr_lookback=120 (6mo) matches
-        # run_monthly_style_backtest's MR_LOOKBACK default -- see that
-        # function's docstring for the book-wide measurement backing it.
-        if spread_type == 'TenorSpread':
-            preset = (2.5, 0.25, 3.0, 10, 1.50, 30, 90, 2.0, 0.5, 120)
-        elif spread_type == 'SwapSpread':
-            # Same preset run_instrument_backtest uses (carry weight 2.0), so the
-            # panel and the portfolio backtest agree on unsaved SwapSpread names.
-            from .backtest_state import _SWAP_PRESET as _sp
-            preset = tuple(_sp[k] for k in ('entry_z', 'exit_z', 'stop_z', 'min_hold', 'theta',
-                                            'mom_window', 'vol_window', 'trailing_mult',
-                                            'carry_z_weight', 'mr_lookback'))
-        else:
-            preset = (2.0, 0.5, 3.0, 7, 1.25, 20, 60, 1.5, 0.5, 120)
-
-        if instrument and not (isinstance(instrument, str) and instrument.startswith(MACRO_PREFIX)):
-            saved = load_instrument_params(spread_type, instrument)
-            if saved:
-                keys = ('entry_z', 'exit_z', 'stop_z', 'min_hold', 'theta',
-                        'mom_window', 'vol_window', 'trailing_mult', 'carry_z_weight',
-                        'mr_lookback')
-                values = tuple(
-                    saved[k] if k in saved and saved[k] is not None else preset[i]
-                    for i, k in enumerate(keys)
-                )
-                saved_allow_short = saved.get('allow_short')
-                allow_short_value = (
-                    (['allow'] if saved_allow_short else [])
-                    if saved_allow_short is not None else default_allow_short
-                )
-                return values + (allow_short_value,)
-
-        return preset + (default_allow_short,)
+        # stop_z=3.0 in both presets: see run_monthly_style_backtest's stop_z default for the measured
+        # rationale. mr_lookback=120 matches run_monthly_style_backtest's MR_LOOKBACK default.
+        p = _instrument_param_preset(spread_type, instrument)
+        allow = ['allow'] if p['allow_short'] is None else (['allow'] if p['allow_short'] else [])
+        return tuple(p[k] for k in _PARAM_KEYS) + (allow,)
 
     # -------------------------------------------------------------------------
     # BACKTEST: Run Individual Backtest
@@ -738,7 +775,14 @@ def register_backtest_callbacks(app) -> None:
 
             _negate_ts = is_yield_based
 
-            results = _run_monthly_style_switch_backtest(
+            # Same execution rules as the book (Phase 5): liquidity cost, entry block, T+1 fills.
+            from .backtest_state import (backtest_liquidity_inputs, BACKTEST_FILL_LAG,
+                                         BACKTEST_CONFIRM_DAYS, BACKTEST_MAX_HOLD_DAYS)
+            if isinstance(instrument, str) and instrument.startswith(MACRO_PREFIX):
+                _liq = (0.0, None)
+            else:
+                _liq = backtest_liquidity_inputs(spread_type, instrument, ts.index)
+            _bt_kwargs = dict(
                 ts=-ts if _negate_ts else ts,
                 spread_type=spread_type,
                 entry_z=entry_z or 2.0,
@@ -761,7 +805,15 @@ def register_backtest_callbacks(app) -> None:
                 mr_lookback=int(mr_lookback) if mr_lookback is not None else 120,
                 allow_trend_style=_allow_trend_style_for(spread_type, instrument),
                 start_date=bt_start,
+                txn_cost_bp=_liq[0], entry_allowed=_liq[1],
+                fill_lag=BACKTEST_FILL_LAG, confirm_days=BACKTEST_CONFIRM_DAYS, max_hold=BACKTEST_MAX_HOLD_DAYS,
             )
+            results = _run_monthly_style_switch_backtest(**_bt_kwargs)
+            try:
+                _windows = _standard_windows_table(
+                    _run_monthly_style_switch_backtest(**{**_bt_kwargs, 'start_date': None}))
+            except Exception:
+                _windows = None
 
             # For YTM-based spreads: restore original display signs after internal inversion.
             if _negate_ts and isinstance(results, dict):
@@ -819,6 +871,8 @@ def register_backtest_callbacks(app) -> None:
         )
         try:
             display = build_backtest_results_display(results, title=f"Backtest: {display_instrument} ({spread_type})")
+            if _windows is not None:
+                display = html.Div([_windows, display])
         except Exception as exc:
             import traceback
             display = html.Div(f"Display error: {exc}\n{traceback.format_exc(limit=6)}", style={'color': THEME['warning'], 'whiteSpace': 'pre-wrap', 'fontSize': '11px', 'padding': '10px'})
@@ -1325,6 +1379,29 @@ def register_backtest_callbacks(app) -> None:
             if not weighted_equity:
                 return html.Div("No backtest results for any assets.", style={'color': THEME['danger'], 'padding': '20px'}), "No results", None
 
+            # H1 (Phase 5): the same book on fixed reporting windows, from a full-history re-run of every name that
+            # uses the shared instrument backtest (saved params or SwapSpread). Same weights; no capacity cap.
+            _std_tbl, _std_n = None, 0
+            try:
+                _full, _ent = {}, []
+                for _a, (_st, _iid, _tr, _du) in _cap_ctx.items():
+                    if load_instrument_params(_st, _a) is None and _st != 'SwapSpread':
+                        continue
+                    _r = run_instrument_backtest(_st, _iid, period=10 ** 6)
+                    if not isinstance(_r, dict) or not isinstance(_r.get('equity_ts'), pd.Series):
+                        continue
+                    _e = _r['equity_ts'].astype(float)
+                    _e.index = pd.to_datetime(_e.index)
+                    _full[_a] = _e.diff().fillna(0.0) * alloc_weights[_a]
+                    _ent += [t.get('entry_date') for t in _r.get('trades', [])]
+                if _full:
+                    _std_n = len(_full)
+                    _std_tbl = _standard_windows_table({
+                        'equity_ts': pd.DataFrame(_full).sort_index().fillna(0.0).sum(axis=1).cumsum(),
+                        'trades_df': pd.DataFrame({'entry_date': pd.to_datetime(_ent)})})
+            except Exception:
+                _std_tbl = None
+
             # Capacity cap (settings: BACKTEST_CAPACITY_CAP, CAPACITY_K): shrink packages whose leg DV01 would exceed
             # k x the benchmark bond's daily DV01 and hand the freed weight to the uncapped names pro rata.
             _cap_note = ''
@@ -1508,6 +1585,10 @@ def register_backtest_callbacks(app) -> None:
 
             results_content = html.Div([
                 stats,
+                *([_std_tbl, html.Div(f"Windows table: full-history re-run of {_std_n} of {len(weighted_equity)} names "
+                                      "(those using the shared instrument backtest), same weights, no capacity cap.",
+                                      style={'fontSize': '10px', 'color': THEME['text_sub'], 'marginTop': '-8px',
+                                             'marginBottom': '10px'})] if _std_tbl is not None else []),
                 chart,
                 html.H6("Per-Trade Breakdown", style={'color': THEME['text_main'], 'marginTop': '20px', 'marginBottom': '8px'}),
                 contrib_table,

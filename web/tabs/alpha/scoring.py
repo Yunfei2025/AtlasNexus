@@ -284,6 +284,28 @@ def risk_parity_weights(
 
 
 
+# Book-level risk budget (user, 2026-12-03): all SwapSpread names together take 20% of the Alpha book's risk and
+# every other (core) name shares the rest; equal risk within each group. Test on 2023-03..2026-11 at T+1 (swap
+# lookback 80, sleeves scaled to equal trailing vol): core alone 2.32, core 80 / swap 20 2.37, 1:1 2.09. Splitting
+# the core further into cross-tenor / cross-product budgets added nothing (2.27-2.34), so the core stays pooled.
+# Only applies when both groups are in the book.
+ALPHA_SLEEVE_RISK_BUDGET: Dict[str, float] = {'SwapSpread': 0.20}
+
+
+def _sleeve_target_rc(trade_ids, spread_type_by_id: Dict[str, str]) -> np.ndarray:
+    """Per-name target risk share: budgeted spread types share their budget equally, the rest share the remainder."""
+    n = len(trade_ids)
+    types = [str(spread_type_by_id.get(t, '')) for t in trade_ids]
+    present = {k: v for k, v in ALPHA_SLEEVE_RISK_BUDGET.items() if k in types}
+    n_rest = sum(1 for t in types if t not in present)
+    if not present or n_rest == 0:
+        return np.ones(n) / n
+    rest = max(0.0, 1.0 - sum(present.values()))
+    counts = {k: types.count(k) for k in present}
+    tgt = np.array([present[t] / counts[t] if t in present else rest / n_rest for t in types])
+    return tgt / tgt.sum()
+
+
 def _compute_risk_parity_weights(df_candidates: pd.DataFrame) -> Tuple[Dict[str, float], np.ndarray, Dict[str, float]]:
     """Compute risk parity weights for alpha candidates using historical spread data.
 
@@ -453,7 +475,8 @@ def _compute_risk_parity_weights(df_candidates: pd.DataFrame) -> Tuple[Dict[str,
         marginal_risk = cov @ w
         return (w * marginal_risk) / port_var
 
-    target_rc = 1.0 / n
+    _stype_by_id = dict(zip(df_candidates['ID'], df_candidates.get('spread_type', pd.Series('', index=df_candidates.index))))
+    target_rc = _sleeve_target_rc(list(spread_df.columns), _stype_by_id)
     # Diversifying/hedge assets (near-zero or negative marginal risk against
     # the rest of the book at equal weight) can sit at a squared-error optimum
     # far below target_rc — the objective alone doesn't force them up, it just

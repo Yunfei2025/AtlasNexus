@@ -156,6 +156,8 @@ def build_candidates_layout() -> html.Div:
                 ),
             ),
             html.Div([
+                # Phase 5: names any frozen scan setting changed from its default (a scan run with it is logged)
+                html.Div(id='alpha-frozen-badge'),
                 # Spread Categories — Core book pinned above the Satellite grid
                 html.Div([
                     html.Label("Spread Categories", style={**_label_style, 'fontSize': '11px', 'marginBottom': '10px'}),
@@ -508,6 +510,11 @@ def build_portfolio_layout() -> html.Div:
                             style={'width': '210px', 'fontSize': '11px'},
                         ),
                     ]),
+                    html.Div([
+                        html.Label("Reason (required)", style=_label_style),
+                        dcc.Input(id='alpha-add-reason', type='text', placeholder='Why add this outside the scan?',
+                                  debounce=False, style={'width': '240px', 'fontSize': '11px'}),
+                    ]),
                     html.Button(
                         "+ Add Trade", id='alpha-add-trade-btn', n_clicks=0,
                         style={'padding': '7px 14px', 'background': 'var(--accent-green)', 'color': 'var(--navy-950)',
@@ -522,6 +529,9 @@ def build_portfolio_layout() -> html.Div:
                                'border': f'1px solid {THEME["accent"]}', 'borderRadius': '4px', 'fontSize': '11px',
                                'fontWeight': '700', 'cursor': 'pointer', 'alignSelf': 'flex-end'},
                     ),
+                    html.Span(id='alpha-add-reason-status',
+                              style={'color': THEME['warning'], 'fontSize': '10px', 'alignSelf': 'flex-end',
+                                     'paddingBottom': '9px'}),
                     html.Span(id='alpha-refresh-positions-status',
                               style={'color': THEME['text_sub'], 'fontSize': '10px', 'alignSelf': 'flex-end',
                                      'paddingBottom': '9px'}),
@@ -849,6 +859,8 @@ def build_individual_backtest_panel(saved_selection: dict | None = None) -> html
 
                 # --- Run / Save buttons ---
                 html.Div([
+                    # Phase 5: shows when the parameters differ from this name's preset / saved set
+                    html.Div(id='bt-param-badge'),
                     an_button(
                         [ui_icon("play"), "Run Individual Backtest"], id='bt-run-individual-btn', n_clicks=0,
                         variant="success", style_overrides={'padding': '10px 14px', 'fontSize': '12px', 'width': '100%'},
