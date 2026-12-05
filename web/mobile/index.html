@@ -327,10 +327,11 @@ nav .badge { position: absolute; top: 4px; left: calc(50% + 8px); background: va
   function positionsView() {
     var p = S.snap.positions; if (!p) return '<div class="banner red">Positions unavailable: ' + esc(S.snap.positions_error || '') + '</div>';
     var out = [];
+    var gross = p.alpha.reduce(function (t, a) { var v = parseFloat(String(a['Capital (MM CNY)'] || '').replace(/,/g, '')); return t + (isFinite(v) ? Math.abs(v) : 0); }, 0);
     var mtm = p.alpha.reduce(function (t, a) { var v = parseFloat(a['MtM Value (MM CNY)']); return t + (isFinite(v) ? v : 0); }, 0);
     out.push('<h2><span>Alpha book</span><span>' + esc(p.alpha_at || '') + '</span></h2>');
     if (p.alpha.length) out.push('<div class="tiles" style="margin-bottom:8px"><div class="tile"><div class="l">Alpha MtM</div><div class="v ' + cls(mtm) + '">' + sgn(mtm, 2) + '</div><div class="s">MM CNY, at last save</div></div>' +
-      '<div class="tile"><div class="l">Trades</div><div class="v">' + p.alpha.length + '</div><div class="s">open spreads</div></div></div>');
+      '<div class="tile"><div class="l">Trades</div><div class="v">' + p.alpha.length + '</div><div class="s">gross notional ' + num(gross) + ' MM</div></div></div>');
     out.push(p.alpha.length ? p.alpha.map(function (a) {
       var dir = String(a.Direction || '').toUpperCase();
       return '<div class="card strat"><div class="top"><div><span class="name">' + esc(a.ID) + '</span> <span class="tag ' + (dir === 'BUY' ? 'g' : 'r') + '">' + esc(dir) + '</span>' +
@@ -339,7 +340,7 @@ nav .badge { position: absolute; top: 4px; left: calc(50% + 8px); background: va
         '<div class="kv"><div>Open<b>' + esc(a['Open price (bp)']) + '</b></div><div>Now<b>' + esc(a['Close Price (bp)']) + '</b></div>' +
         '<div>Stop<b class="r">' + esc(a['Stop (bp)']) + '</b></div><div>Target<b class="g">' + esc(a['Target (bp)']) + '</b></div>' +
         '<div>Z<b>' + esc(a['Z-Score']) + '</b></div><div>DV01 k<b>' + esc(a['DV01 (k CNY/bp)']) + '</b></div>' +
-        '<div>Carry MM<b>' + esc(a['MtM Carry (MM CNY)'] != null ? a['MtM Carry (MM CNY)'] : '—') + '</b></div><div>Vol mm<b>' + esc(a['Volume (mm)'] || '—') + '</b></div></div></div>';
+        '<div>Carry MM<b>' + esc(a['MtM Carry (MM CNY)'] != null ? a['MtM Carry (MM CNY)'] : '—') + '</b></div><div>Notional MM<b>' + esc(a['Capital (MM CNY)'] || '—') + '</b></div></div></div>';
     }).join('') : '<div class="card empty">No saved alpha book.</div>');
     out.push('<h2><span>Beta book</span><span>' + esc(p.beta_at || '') + '</span></h2>');
     out.push(p.beta.length ? '<div class="card"><table><tr><th>Asset</th><th>Capital MM</th><th>DV01 MM</th><th>Wt %</th></tr>' +

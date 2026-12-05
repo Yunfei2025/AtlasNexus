@@ -249,7 +249,7 @@ def positions_snapshot():
     alpha, alpha_at = _read_parquet(DIR_INPUT / 'summary_alpha_display.parquet', [
         'ID', 'Spread Type', 'Style', 'Direction', 'Open date', 'Open price (bp)', 'Close Price (bp)', 'MTM spd (bp)',
         'Z-Score', 'Stop (bp)', 'Target (bp)', 'Progress', 'DV01 (k CNY/bp)', 'MtM Value (MM CNY)',
-        'MtM Carry (MM CNY)', 'Volume (mm)', 'Weight (%)'])
+        'MtM Carry (MM CNY)', 'Capital (MM CNY)', 'Weight (%)'])
     beta, beta_at = _read_parquet(DIR_INPUT / 'summary_beta_portfolio.parquet', [
         'Asset Type', 'Universe', 'Asset Name', 'Instrument', 'Duration', 'Capital (CNY)', 'DV01 (MM CNY)',
         'Weight (%)'])
