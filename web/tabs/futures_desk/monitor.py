@@ -25,6 +25,13 @@ from . import daily as daily_mod
 HAIRCUT = 0.5          # expected mean = this share of the walk-forward mean (selection bias)
 MIN_FORWARD_DAYS = 5   # fewer forward days than this is too early for a band verdict
 BAND_HORIZON = 20      # the expected cone is drawn at least this many days ahead
+# Retirement rules, fixed before trading (2026-12-04). They judge the PAPER replay, never your fills: when live trading
+# lags paper, that is execution (see the fills report), and switching strategy would not fix it.
+RETIRE_DD_MULT = 2.0   # forward drawdown beyond this many times the walk-forward's worst
+REVIEW_DAYS = 120      # forward Sharpe is judged only at fixed checkpoints, every this many forward days (~6 months)
+# The losing-run rule needs at least this many losing days in a row, whatever the evidence's worst: a short walk-forward
+# (~150 days) can have a worst run of 3, and a coin-flip strategy has a ~5% chance of a 10-day run in 120 days.
+RETIRE_MIN_RUN = 10
 
 
 def is_night_day(rec):
@@ -130,9 +137,57 @@ def evidence_streak(product, rec):
     return longest_losing_run(s) if len(s) else None
 
 
+def evidence_drawdown(product, rec):
+    """The approved strategy's worst drawdown in its own evidence, up to the approval's last day (the stored one
+    when the approval has it; None when the evidence is not on file)."""
+    if rec.get('max_dd') is not None:
+        return float(rec['max_dd'])
+    if rec.get('session') == 'daily':
+        from futures.backtest.walkforward import daily_pnl, max_units
+        hs = rec.get('half_spread_bp')
+        s = (daily_pnl(product, rec['strategy'], hs, rec.get('exits'), fees=product) if hs is not None
+             else daily_pnl(product, rec['strategy'], rec['cost_bp'], rec.get('exits')))
+        s = s / rec.get('max_units', max_units(rec['candidate']))
+    else:
+        wf = load_walkforward(product, approvals.DESK_DIR, night=is_night_day(rec)) or {}
+        s = pd.Series(((wf.get('daily_pnl') or {}).get(rec['candidate'])) or {}, dtype=float)
+    s = s[pd.to_datetime(s.index) <= pd.Timestamp(rec['wf_last_day'])]
+    return approvals.max_drawdown(s) if len(s) else None
+
+
+def retire_check(series, max_dd, max_streak, review_days=REVIEW_DAYS, dd_mult=RETIRE_DD_MULT, min_run=RETIRE_MIN_RUN):
+    """The retirement rules on a strategy's forward paper P&L. Retire when any holds:
+    - its longest losing run is longer than the worst in its own evidence (max_streak) and at least min_run;
+    - its drawdown is beyond dd_mult x the evidence's worst drawdown (max_dd);
+    - at a review checkpoint (every review_days forward days), its forward Sharpe since approval is below 0.
+    The Sharpe rule is judged at the last completed checkpoint only, so a bad week between checkpoints never retires
+    a strategy: a true Sharpe-1 strategy loses over 120 days about a quarter of the time."""
+    n = len(series)
+    run = longest_losing_run(series) if n else 0
+    dd = approvals.max_drawdown(series) if n else 0.0
+    limit = dd_mult * max_dd if max_dd else None
+    reviews = n // review_days
+    sharpe = None
+    if reviews:
+        x = series.iloc[:reviews * review_days]
+        sharpe = float(x.mean() / x.std() * math.sqrt(252)) if x.std() > 0 else 0.0
+    reasons = []
+    run_limit = None if max_streak is None else max(max_streak + 1, min_run)
+    if run_limit is not None and run >= run_limit:
+        reasons.append(f"losing run of {run} days (limit {run_limit}: its evidence's worst was {max_streak})")
+    if limit is not None and dd > limit:
+        reasons.append(f"drawdown {dd * 100:.2f}%, beyond {dd_mult:g}x its evidence's worst ({max_dd * 100:.2f}%)")
+    if sharpe is not None and sharpe < 0:
+        reasons.append(f"forward Sharpe {sharpe:+.2f} at review {reviews} ({reviews * review_days} forward days)")
+    return {'retire': bool(reasons), 'reasons': reasons, 'run': run, 'max_streak': max_streak, 'run_limit': run_limit,
+            'drawdown': dd,
+            'dd_limit': limit, 'reviews': reviews, 'review_sharpe': sharpe,
+            'next_review_in': (reviews + 1) * review_days - n}
+
+
 def assess(series, mean, std, watch_sig=1.0, halt_sig=2.0, halt_losses=5, max_streak=None):
     """Compare forward P&L with the expected path (haircut mean, walk-forward std).
-    Returns status 'early' | 'ok' | 'watch' | 'halted' with the reasons and the z-score.
+    Returns status 'early' | 'ok' | 'watch' | 'pause' with the reasons and the z-score.
 
     A losing streak halts at `halt_losses` days, or, when the strategy's own walk-forward lost more days in a row
     than that (max_streak), only once it beats that run; it watches two days earlier (at least 2)."""
@@ -150,7 +205,7 @@ def assess(series, mean, std, watch_sig=1.0, halt_sig=2.0, halt_losses=5, max_st
     if streak >= halt_at:
         reasons.append(f"{streak} losing days in a row{own}")
     if reasons:
-        return {'status': 'halted', 'z': z, 'streak': streak, 'reasons': reasons, 'halt_at': halt_at}
+        return {'status': 'pause', 'z': z, 'streak': streak, 'reasons': reasons, 'halt_at': halt_at}
     if z is not None and z <= -watch_sig:
         reasons.append(f"P&L {z:+.1f}σ below the expected path")
     if streak >= watch_at:
@@ -184,9 +239,11 @@ def monitor_rows(watch_sig=1.0, halt_sig=2.0, halt_losses=5):
         try:
             mean, std = evidence_moments(prod, rec)
             fwd = with_finished_live_day(prod, rec, forward_replay(prod, rec))
+            streak = evidence_streak(prod, rec)
             row.update(fwd=fwd, mean=mean, std=std,
                        **{'assessment': assess(fwd['series'], mean, std, watch_sig, halt_sig, halt_losses,
-                                               max_streak=evidence_streak(prod, rec))})
+                                               max_streak=streak)})
+            row['retire'] = retire_check(fwd['series'], evidence_drawdown(prod, rec), streak)
         except Exception as e:
             row['error'] = str(e)
         out.append(row)
@@ -200,6 +257,7 @@ def monitor_rows(watch_sig=1.0, halt_sig=2.0, halt_losses=5):
             row.update(fwd=fwd, mean=rec.get('daily_mean'), std=rec.get('daily_std'),
                        **{'assessment': assess(fwd['series'], rec.get('daily_mean'), rec.get('daily_std'), watch_sig,
                                                halt_sig, halt_losses, max_streak=rec.get('max_streak'))})
+            row['retire'] = retire_check(fwd['series'], evidence_drawdown(prod, rec), rec.get('max_streak'))
         except Exception as e:
             row['error'] = str(e)
         out.append(row)
@@ -207,12 +265,13 @@ def monitor_rows(watch_sig=1.0, halt_sig=2.0, halt_losses=5):
 
 
 def computed_to_applied(current, computed):
-    """Status to store: computed watch/halted downgrade; ok/early mean 'approved'; halted never auto-resumes.
-    A paper strategy stays on paper (only a halt moves it): it is promoted by hand, never by Apply."""
-    if current == 'halted':
-        return 'halted'
-    if current == 'paper':
-        return 'halted' if computed == 'halted' else 'paper'
+    """Status to store from the band assessment. 'pause' sits the strategy out ('paused'); back inside the band it
+    returns to 'watch' or 'approved' by itself. Removal is the retirement rules' job (retire_check), never the band's.
+    Halted stays halted; a paper strategy stays on paper (promoted by hand, never by Apply)."""
+    if current in ('halted', 'paper'):
+        return current
+    if computed == 'pause':
+        return 'paused'
     return 'approved' if computed in ('ok', 'early') else computed
 
 

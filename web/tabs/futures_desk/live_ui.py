@@ -67,7 +67,8 @@ def live_chart(r):
     return fig
 
 
-_HEALTH = {'halted': ('HALT SIGNAL', _RED), 'watch': ('WATCH', _AMBER)}
+_HEALTH = {'retire': ('RETIRE SIGNAL', _RED), 'pause': ('PAUSE SIGNAL', _AMBER), 'paused': ('PAUSED', _AMBER),
+           'halted': ('HALTED', _RED), 'watch': ('WATCH', _AMBER)}
 
 
 def health_badge(product, health, stored):
@@ -116,6 +117,9 @@ def _ticket_card(a, day, muted=False):
     if a['state'] == 'unsized':
         head.append(html.Span("no position: one lot risks more than your risk budget per product (see Today)",
                               style={'marginLeft': '8px', 'fontSize': '9px', 'color': _AMBER}))
+    if a['state'] == 'skipped':
+        head.append(html.Span(f"skipped: {a.get('skipped')}", style={'marginLeft': '8px', 'fontSize': '9px',
+                                                                     'fontWeight': '700', 'color': _AMBER}))
     if a['state'] == 'missed':
         head.append(html.Span("not needed: the strategy closed it again before you opened",
                               style={'marginLeft': '8px', 'fontSize': '9px', 'color': 'var(--text-muted)'}))
@@ -146,7 +150,16 @@ def _ticket_card(a, day, muted=False):
                   style={'width': '90px', 'fontSize': '10px', 'padding': '3px 6px', 'borderRadius': '4px',
                          'background': 'var(--surface-input)', 'color': 'var(--text-primary)',
                          'border': '1px solid var(--border-default)'}),
-    ], style={'display': 'flex', 'gap': '8px', 'alignItems': 'center', 'flexShrink': '0'})
+        dcc.Dropdown(id={'type': 'fd-skip', 'key': a['key'], 'day': day, **sig},
+                     options=[{'label': r, 'value': r} for r in manual_log.SKIP_REASONS],
+                     value=a.get('skipped'), placeholder='skip…', clearable=True,
+                     style={'width': '130px', 'fontSize': '10px'}),
+        dcc.Input(id={'type': 'fd-note', 'key': a['key'], 'day': day}, type='text', debounce=True,
+                  value=a.get('note') or '', placeholder='note',
+                  style={'width': '120px', 'fontSize': '10px', 'padding': '3px 6px', 'borderRadius': '4px',
+                         'background': 'var(--surface-input)', 'color': 'var(--text-primary)',
+                         'border': '1px solid var(--border-default)'}),
+    ], style={'display': 'flex', 'gap': '8px', 'alignItems': 'center', 'flexShrink': '0', 'flexWrap': 'wrap'})
     border = (_AMBER if a['state'] == 'forming' else d_col) if not muted else 'var(--border-default)'
     return html.Div([html.Div(body, style={'minWidth': '0'}), controls], style={
         'display': 'flex', 'justifyContent': 'space-between', 'gap': '12px', 'alignItems': 'center',
@@ -154,11 +167,33 @@ def _ticket_card(a, day, muted=False):
         'background': 'var(--surface-panel)', 'marginTop': '6px', 'opacity': '0.6' if muted else '1'})
 
 
+def tradelog_view(entries, n=30):
+    """The latest logged entries (tickets done or skipped, manual trades), newest first."""
+    rows = [e for e in entries if e['status'] in ('done', 'skipped')][-n:][::-1]
+    if not rows:
+        return _note("Nothing logged yet: tick Done (with your fill) or mark a ticket skipped, or log a manual trade.")
+    body = []
+    for e in rows:
+        col = _AMBER if e['status'] == 'skipped' else 'var(--text-primary)'
+        body.append(_row([
+            _td(e['day'], left=True), _td(e['time'] or e['logged_at']), _td(e['strategy'], bold=True), _td(e['source']),
+            _td(f"{e['side']} {e['kind']}"), _td('' if e['lots'] is None else str(e['lots'])),
+            _td('—' if e['signal_px'] is None else f"{e['signal_px']:g}"), _td('—' if e['fill'] is None else f"{e['fill']:g}"),
+            _td('—' if e['slip_ticks'] is None else f"{e['slip_ticks']:+.1f}"),
+            _td(e['status'] + (f": {e['skip_reason']}" if e['skip_reason'] else ''), col),
+            _td('—' if e['rt_real_bp'] is None else f"{e['rt_real_bp']:+.1f} / {'—' if e['rt_paper_bp'] is None else format(e['rt_paper_bp'], '+.1f')}"),
+            _td(e['note'], left=True),
+        ]))
+    return html.Div([_table(["Day", "Time", "Strategy", "Source", "Order", "Lots", "Signal", "Fill", "Slip (ticks)",
+                             "Status", "Round trip bp (you / paper)", "Note"], body),
+                     _note(f"Latest {len(rows)} entries. Export gives the full history as CSV.")])
+
+
 def orders_view(actions_by_day, held, pnl_cny, loss_limit_cny, running):
     """The trading card: P&L / limit strip, tickets to do now, and the day's log."""
     acts = [(day, a) for day, lst in actions_by_day.items() for a in lst]
     todo = sorted([x for x in acts if x[1]['state'] in ('pending', 'forming')], key=lambda x: x[1]['time'])
-    rest = sorted([x for x in acts if x[1]['state'] in ('done', 'missed', 'unsized')], key=lambda x: x[1]['time'],
+    rest = sorted([x for x in acts if x[1]['state'] in ('done', 'missed', 'unsized', 'skipped')], key=lambda x: x[1]['time'],
                   reverse=True)
     used = -pnl_cny / loss_limit_cny if loss_limit_cny and pnl_cny < 0 else 0.0
     strip = html.Div([
@@ -191,7 +226,8 @@ def orders_view(actions_by_day, held, pnl_cny, loss_limit_cny, running):
                      f"risk from Today). Limit = last price {LIMIT_TICKS} ticks through the market; prices are on the "
                      f"contract's tick. Stop / target are the strategy's levels from the signal bar: set them as "
                      f"conditional orders in your app. Tick Done once the order is in, and type your fill to track "
-                     f"slippage and your P&L. Close-today (平今) is shown for SHFE / INE products. Tick sizes and "
+                     f"slippage and your P&L. If you don't take a ticket, mark it skipped with the reason: the paper "
+                     f"replay still trades it, so the review shows what skipping cost. Close-today (平今) is shown for SHFE / INE products. Tick sizes and "
                      f"multipliers are typed in from exchange specs: verify before trading."))
     return html.Div(out)
 
@@ -401,6 +437,68 @@ def register_live_callbacks(app):
         manual_log.set_done(tid['day'], tid['key'], done, lots=tid.get('lots'),
                             signal_px=tid.get('px') or None, direction=tid.get('dir'))
         return {'t': time.time()}
+
+    @app.callback(
+        Output('fd-done-stamp', 'data', allow_duplicate=True),
+        Input({'type': 'fd-skip', 'key': ALL, 'day': ALL, 'px': ALL, 'dir': ALL}, 'value'),
+        prevent_initial_call=True,
+    )
+    def fd_skip(_values):
+        """Mark a ticket skipped with a reason (clearing the dropdown un-skips it)."""
+        tid = ctx.triggered_id
+        if not isinstance(tid, dict) or not ctx.triggered:
+            raise PreventUpdate
+        reason = ctx.triggered[0].get('value') or None
+        if (manual_log.load_log(tid['day']).get(tid['key'], {}).get('skipped') or None) == reason:
+            raise PreventUpdate
+        manual_log.set_skip(tid['day'], tid['key'], reason, signal_px=tid.get('px') or None, direction=tid.get('dir'))
+        return {'t': time.time()}
+
+    @app.callback(
+        Output('fd-done-stamp', 'data', allow_duplicate=True),
+        Input({'type': 'fd-note', 'key': ALL, 'day': ALL}, 'value'),
+        prevent_initial_call=True,
+    )
+    def fd_note(_values):
+        tid = ctx.triggered_id
+        if not isinstance(tid, dict) or not ctx.triggered:
+            raise PreventUpdate
+        note = (ctx.triggered[0].get('value') or '').strip()
+        if (manual_log.load_log(tid['day']).get(tid['key'], {}).get('note') or '') == note:
+            raise PreventUpdate
+        manual_log.set_note(tid['day'], tid['key'], note)
+        return {'t': time.time()}
+
+    @app.callback(
+        [Output('fd-man-note-msg', 'children'), Output('fd-done-stamp', 'data', allow_duplicate=True)],
+        Input('fd-man-add', 'n_clicks'),
+        [State('fd-man-product', 'value'), State('fd-man-contract', 'value'), State('fd-man-side', 'value'),
+         State('fd-man-kind', 'value'), State('fd-man-lots', 'value'), State('fd-man-fill', 'value'),
+         State('fd-man-note', 'value')],
+        prevent_initial_call=True,
+    )
+    def fd_manual_add(_n, product, contract, side, kind, lots, fill, note):
+        try:
+            key = manual_log.add_manual(f"{china_now():%Y-%m-%d}", (product or '').strip().upper(), side, kind, lots,
+                                        fill, contract=(contract or '').strip().upper() or None, note=note)
+        except (ValueError, TypeError) as e:
+            return f"Not logged: {e}.", no_update
+        return f"Logged {key}.", {'t': time.time()}
+
+    @app.callback(
+        Output('fd-tradelog-list', 'children'),
+        [Input('fd-done-stamp', 'data'), Input('fd-subtabs', 'value')],
+    )
+    def fd_tradelog_list(_stamp, subtab):
+        if subtab != 'monitor':
+            raise PreventUpdate
+        return tradelog_view(manual_log.all_entries())
+
+    @app.callback(
+        Output('fd-log-download', 'data'), Input('fd-log-export', 'n_clicks'), prevent_initial_call=True,
+    )
+    def fd_log_export(_n):
+        return dcc.send_string(manual_log.export_csv(), f"futures_desk_trade_log_{china_now():%Y%m%d}.csv")
 
     @app.callback(
         Output('fd-done-stamp', 'data', allow_duplicate=True),

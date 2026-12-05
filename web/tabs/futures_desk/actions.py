@@ -83,7 +83,7 @@ def product_actions(row, sizing, log, now=None):
             stop = sig_px - d * sizing['stop_pts']   # σ stop, measured from the signal bar like the strategy's
         stop_dist = abs(sig_px - stop) if stop is not None else None
         lots = int(lo.get('lots', lots_now)) if opened else lots_now
-        state = 'done' if opened else ('pending' if t['exit_t'] is None else 'missed')
+        state = 'done' if opened else ('skipped' if lo.get('skipped') else ('pending' if t['exit_t'] is None else 'missed'))
         if state == 'pending' and lots == 0:
             state = 'unsized'   # one lot risks more than the per-product budget (as in Today's book)
         if state == 'pending' and forming(t['entry_t']):
@@ -91,7 +91,8 @@ def product_actions(row, sizing, log, now=None):
         a = {'key': k_open, 'product': prod, 'contract': contract, 'kind': 'open', 'time': t['entry_t'],
              'direction': d, 'lots': lots, 'signal_px': sig_px, 'state': state,
              'stop': round_tick(stop, prod), 'target': round_tick(t.get('target'), prod),
-             'fill': lo.get('fill'), 'done_at': lo.get('at'), 'final_at': final_at(t['entry_t'])}
+             'fill': lo.get('fill'), 'done_at': lo.get('at'), 'final_at': final_at(t['entry_t']),
+             'skipped': lo.get('skipped'), 'note': lo.get('note', '')}
         ref = last if state in ('pending', 'forming') else sig_px
         a['limit'] = round_tick(ref + d * LIMIT_TICKS * (tick or 0), prod)
         a['ticket'] = _ticket(d, True, lots, contract, prod, a['limit'])
@@ -107,7 +108,7 @@ def product_actions(row, sizing, log, now=None):
         out.append(a)
         if t['exit_t'] is None:
             continue
-        c_state = 'done' if lc.get('done') else ('pending' if opened else 'missed')
+        c_state = 'done' if lc.get('done') else ('skipped' if lc.get('skipped') and opened else ('pending' if opened else 'missed'))
         # a stop / target hit is final the moment it trades; a signal flip on a bar still forming is not
         level_hit = any(t.get(k) is not None and t['exit_px'] is not None and abs(t['exit_px'] - t[k]) < 1e-9
                         for k in ('stop', 'target'))
@@ -117,7 +118,7 @@ def product_actions(row, sizing, log, now=None):
         c = {'key': k_close, 'product': prod, 'contract': contract, 'kind': 'close', 'time': t['exit_t'],
              'direction': -d, 'lots': c_lots, 'signal_px': t['exit_px'], 'state': c_state,
              'stop': None, 'target': None, 'fill': lc.get('fill'), 'done_at': lc.get('at'),
-             'final_at': final_at(t['exit_t'])}
+             'final_at': final_at(t['exit_t']), 'skipped': lc.get('skipped'), 'note': lc.get('note', '')}
         c_ref = last if c_state in ('pending', 'forming') else t['exit_px']
         c['limit'] = round_tick(c_ref - d * LIMIT_TICKS * (tick or 0), prod)
         c['ticket'] = _ticket(-d, False, c_lots, contract, prod, c['limit'])
@@ -169,6 +170,8 @@ def daily_actions(row, sizing, log, now=None):
         n = int(lg.get('lots', n_plan)) if done else n_plan
         if done:
             state = 'done'
+        elif lg.get('skipped'):
+            state = 'skipped'
         elif row.get('closed'):
             state = 'missed'
         elif kind == 'open' and n == 0:
@@ -186,6 +189,7 @@ def daily_actions(row, sizing, log, now=None):
         a = {'key': key, 'product': prod, 'contract': contract, 'kind': kind, 'time': close_t, 'direction': order_dir,
              'lots': n, 'signal_px': last, 'state': state, 'stop': stop, 'target': None, 'fill': lg.get('fill'),
              'done_at': lg.get('at'), 'final_at': final, 'limit': limit, 'daily': True,
+             'skipped': lg.get('skipped'), 'note': lg.get('note', ''),
              'ticket': _ticket(order_dir, kind == 'open', n, contract, prod, limit)}
         a['slip_ticks'] = order_dir * (a['fill'] - last) / tick if (a['fill'] is not None and tick) else None
         out.append(a)

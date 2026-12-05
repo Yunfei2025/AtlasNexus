@@ -13,17 +13,23 @@ from settings.paths import DIR_INPUT
 DESK_DIR = DIR_INPUT / 'futures_desk'   # wf_<PRODUCT>.json (walk-forward runs) and approved.json
 APPROVED_PATH = DESK_DIR / 'approved.json'
 DAILY_PATH = DESK_DIR / 'approved_daily.json'   # one approved daily-bar strategy per product, held overnight
+RETIRED_PATH = DESK_DIR / 'retired.json'   # every strategy retired by the Monitor's rules, oldest first
+# A retired (product, strategy) can be approved again only on evidence that ends this many calendar days after it
+# was retired: re-approving it on the same backtest that approved it the first time would restart the loop.
+RETIRE_COOLDOWN_DAYS = 180
 PORTFOLIO_PATH = DESK_DIR / 'portfolio.json'   # the products traded: a list, in the order they were added
 
 # 'paper': tracked by the Monitor but never traded (no book row, no tickets) until promoted; new daily approvals
-# start here. 'watch' still trades; 'halted' leaves the book until re-approved.
-STATUSES = ('approved', 'paper', 'watch', 'halted')
+# start here. 'watch' still trades. 'paused' sits out while the forward P&L is below the Monitor's band and returns
+# by itself (Apply statuses) once it is back inside: a bad week never removes a strategy. 'halted' (retired by rule,
+# or halted by hand) leaves the book until re-approved.
+STATUSES = ('approved', 'paper', 'watch', 'paused', 'halted')
 MIN_PROMOTE_TRADES = 10   # forward round trips a paper strategy needs (and forward P&L >= 0) before promotion
 
 
 def is_traded(rec):
-    """True when an approval record trades with money: not on paper and not halted."""
-    return rec.get('status', 'approved') not in ('paper', 'halted')
+    """True when an approval record trades with money: not on paper, paused or halted."""
+    return rec.get('status', 'approved') not in ('paper', 'paused', 'halted')
 
 
 def promote_check(fwd):
@@ -96,6 +102,48 @@ def daily_gate(dd, candidate):
     return True, ''
 
 
+def load_retired(path=None):
+    """The retirement log: [{'key', 'product', 'candidate', 'daily', 'retired_at', 'reasons', ...}], oldest first."""
+    path = path or RETIRED_PATH
+    try:
+        return json.loads(path.read_text(encoding='utf-8')) if path.exists() else []
+    except (OSError, ValueError):
+        return []
+
+
+def retired_block(product, candidate, evidence_end, daily=False, path=None):
+    """Why `candidate` cannot be approved for `product` again yet (None when it can): it was retired by rule and
+    the new evidence does not reach RETIRE_COOLDOWN_DAYS past the retirement."""
+    hits = [r for r in load_retired(path) if r['product'] == product and r['candidate'] == candidate
+            and bool(r.get('daily')) == bool(daily)]
+    if not hits:
+        return None
+    last = hits[-1]
+    until = pd.Timestamp(last['retired_at'][:10]) + pd.Timedelta(days=RETIRE_COOLDOWN_DAYS)
+    if evidence_end is not None and pd.Timestamp(evidence_end) >= until:
+        return None
+    return (f"{candidate} was retired for {product} on {last['retired_at'][:10]} ({'; '.join(last['reasons'])}). "
+            f"It can be approved again only on evidence that ends {until:%Y-%m-%d} or later: pick another "
+            f"candidate, or wait")
+
+
+def retire(key, reasons, fwd_days=None, path=None, log_path=None):
+    """Retire a strategy (key 'IM' or 'IM|1D') by rule: it is halted (leaves the book) and logged, so it is not
+    approved again on the same evidence (retired_block)."""
+    daily = key.endswith('|1D')
+    product = key[:-3] if daily else key
+    why = 'retired by rule: ' + '; '.join(reasons)
+    before = ((load_approved_daily(path) if daily else load_approved(path)).get(product) or {}).get('status', 'approved')
+    rec = (set_status_daily(product, 'halted', why, path) if daily else set_status(product, 'halted', why, path))
+    log_path = log_path or RETIRED_PATH
+    log = load_retired(log_path)
+    log.append({'key': key, 'product': product, 'candidate': rec['candidate'], 'daily': daily,
+                'retired_at': datetime.now().strftime('%Y-%m-%d %H:%M'), 'reasons': list(reasons),
+                'approved_at': rec.get('approved_at'), 'was': before, 'fwd_days': fwd_days})
+    _save(log, log_path)
+    return rec
+
+
 def approve_daily(product, candidate, wf, path=None):
     """Record a daily-bar candidate (e.g. 'ATR@1D') as the product's daily strategy, next to its intraday one.
     The daily series' own evidence is stored (full-history Sharpe, years positive); the daily P&L is recomputed
@@ -107,6 +155,9 @@ def approve_daily(product, candidate, wf, path=None):
     ok, why = daily_gate(dd, candidate)
     if not ok:
         raise ValueError(why)
+    blocked = retired_block(product, candidate, dd.get('end'), daily=True)
+    if blocked:
+        raise ValueError(blocked)
     row = dd['rows'][candidate]
     strategy, timeframe = candidate.split('@')
     units = max_units(strategy)
@@ -130,7 +181,7 @@ def approve_daily(product, candidate, wf, path=None):
         'status_reason': 'new daily approval: paper until promoted in the Monitor',
         'status_at': datetime.now().strftime('%Y-%m-%d %H:%M'),
         'daily_mean': float(pnl.mean()) if len(pnl) else None, 'daily_std': float(pnl.std()) if len(pnl) > 1 else None,
-        'max_streak': _longest_losing_run(pnl), 'max_units': units,
+        'max_streak': _longest_losing_run(pnl), 'max_dd': max_drawdown(pnl), 'max_units': units,
     }
     _save(data, path)
     return data[product]
@@ -170,7 +221,7 @@ def add_daily_stop(product, path=None):
         years_positive=row['years_positive'], years=row['years'], trades=row['trades'], win=row['win'],
         payoff=row['payoff'], expectancy_bp=row['expectancy_bp'], base_pooled=row['base_pooled'],
         daily_mean=float(pnl.mean()) if len(pnl) else None, daily_std=float(pnl.std()) if len(pnl) > 1 else None,
-        max_streak=_longest_losing_run(pnl), stop_added_at=datetime.now().strftime('%Y-%m-%d %H:%M'))
+        max_streak=_longest_losing_run(pnl), max_dd=max_drawdown(pnl), stop_added_at=datetime.now().strftime('%Y-%m-%d %H:%M'))
     _save(data, path)
     return rec
 
@@ -205,6 +256,17 @@ def candidate_exits(wf, candidate):
     return None if wf.get('exits') == 'search' else wf.get('exits')
 
 
+def max_drawdown(pnl):
+    """Largest peak-to-trough fall of the cumulative daily P&L (a positive fraction of notional; 0 when it never
+    falls). The peak includes the start, so a loss from day one counts."""
+    cum = pd.Series(pnl, dtype=float).fillna(0.0).cumsum().to_numpy()
+    if not len(cum):
+        return 0.0
+    import numpy as np
+    peak = np.maximum.accumulate(np.r_[0.0, cum])[1:]
+    return float((peak - cum).max())
+
+
 def _longest_losing_run(pnl):
     """Longest run of consecutive losing days in the walk-forward P&L (flat days skipped); None without P&L."""
     best = cur = 0
@@ -237,6 +299,9 @@ def approve(product, candidate, wf, path=None, force=False):
                              f"{(wf.get('gates') or {}).get('min_night_days')} are needed: use Force approve")
     elif not row['passes']:
         raise ValueError(f"{candidate} does not pass the approval gates")
+    blocked = retired_block(product, candidate, wf.get('last_day'))
+    if blocked:
+        raise ValueError(blocked)
     path = path or APPROVED_PATH
     strategy, timeframe = candidate.split('@')
     pnl = pd.Series(((wf.get('daily_pnl') or {}).get(candidate)) or {}, dtype=float)
@@ -252,7 +317,7 @@ def approve(product, candidate, wf, path=None, force=False):
         **({'night_days': wf.get('night_days'), 'forced': not row['passes'],
             'continuous': bool(wf.get('continuous'))} if night else {}),
         'daily_mean': float(pnl.mean()) if len(pnl) else None, 'daily_std': float(pnl.std()) if len(pnl) > 1 else None,
-        'max_streak': _longest_losing_run(pnl),
+        'max_streak': _longest_losing_run(pnl), 'max_dd': max_drawdown(pnl) if len(pnl) else None,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix('.json.tmp')

@@ -171,13 +171,13 @@ def test_assess_statuses():
     assert monitor.assess(_days([0.001] * 10), mean, std)['status'] == 'ok'
     # alternating -3% / +0.5% for 10 days: total -12.5% vs expected +0.5%, z = -4.1, no losing streak
     a = monitor.assess(_days([-0.03, 0.005] * 5), mean, std)
-    assert a['status'] == 'halted' and a['z'] < -2 and a['streak'] == 0
+    assert a['status'] == 'pause' and a['z'] < -2 and a['streak'] == 0
     # mild underperformance: watch, not halt
     b = monitor.assess(_days([0.0] * 9 + [-0.045]), mean, std, watch_sig=1.0, halt_sig=2.0)
     assert b['status'] == 'watch'
     # losing streak alone halts at N, watches two below
     streak = _days([0.01, 0.01, 0.01, 0.01, 0.01, 0.01, -0.0001, -0.0001, -0.0001, -0.0001, -0.0001])
-    assert monitor.assess(streak, mean, std, halt_losses=5)['status'] == 'halted'
+    assert monitor.assess(streak, mean, std, halt_losses=5)['status'] == 'pause'
     assert monitor.assess(streak.iloc[:-2], mean, std, halt_losses=5)['status'] == 'watch'
 
 
@@ -195,7 +195,11 @@ def test_halted_never_auto_resumes_and_ok_clears_watch():
     assert monitor.computed_to_applied('approved', 'early') == 'approved'
     assert monitor.computed_to_applied('paper', 'ok') == 'paper'
     assert monitor.computed_to_applied('paper', 'watch') == 'paper'
-    assert monitor.computed_to_applied('paper', 'halted') == 'halted'
+    assert monitor.computed_to_applied('paper', 'pause') == 'paper'          # paper is never paused or halted by the band
+    assert monitor.computed_to_applied('approved', 'pause') == 'paused'      # a band breach sits it out...
+    assert monitor.computed_to_applied('paused', 'watch') == 'watch'         # ...and it returns by itself
+    assert monitor.computed_to_applied('paused', 'ok') == 'approved'
+    assert monitor.computed_to_applied('paused', 'pause') == 'paused'
 
 
 def test_set_status_and_reapproval_restores(tmp_path):
@@ -1190,6 +1194,9 @@ def test_portfolio_is_explicit_and_edited_without_touching_approvals(monkeypatch
             pool.add_to_portfolio(bad)
     with pytest.raises(ValueError, match='not in the portfolio'):
         pool.remove_from_portfolio('ZZ')
+    approved['IC']['status'] = 'paused'                                                                # a paused member sits out...
+    sel = pool.select_book()
+    assert sel['chosen'] == ['AU', 'TL'] and sel['paused'] == ['IC'] and 'IC' not in sel['missing']    # ...but is not 'missing'
     approved['IC']['status'] = 'halted'                                                                # a halted member stops trading
     assert pool.select_book()['chosen'] == ['AU', 'TL'] and pool.select_book()['halted'] == ['IC']
     del approved['AU']                                                                                 # a removed approval is reported
@@ -1250,10 +1257,10 @@ def test_halt_streak_is_judged_against_the_strategys_own_backtest():
     mean, std = 0.001, 0.01
     s8 = _days([0.01] * 6 + [-0.0001] * 8)
     plain = monitor.assess(s8, mean, std, halt_losses=5)
-    assert plain['status'] == 'halted' and plain['halt_at'] == 5
+    assert plain['status'] == 'pause' and plain['halt_at'] == 5
     own = monitor.assess(s8, mean, std, halt_losses=5, max_streak=8)            # its backtest lost 8 in a row once
     assert own['status'] == 'watch' and own['halt_at'] == 9 and "longest run was 8" in own['reasons'][0]
-    assert monitor.assess(_days([0.01] * 6 + [-0.0001] * 9), mean, std, halt_losses=5, max_streak=8)['status'] == 'halted'
+    assert monitor.assess(_days([0.01] * 6 + [-0.0001] * 9), mean, std, halt_losses=5, max_streak=8)['status'] == 'pause'
     assert monitor.assess(s8.iloc[:-3], mean, std, halt_losses=5, max_streak=8)['status'] == 'ok'     # 5 in a row: below its watch line (7)
     assert monitor.assess(s8, mean, std, halt_losses=5, max_streak=3)['halt_at'] == 5                 # never below the user's number
     assert monitor.longest_losing_run(_days([-1, -1, 0, -1, 1, -1])) == 3
@@ -1498,6 +1505,7 @@ def test_promote_check_needs_trades_and_non_negative_return():
     assert approvals.promote_check({'series': pd.Series(dtype=float), 'trades': 0})[0] is False
     assert approvals.is_traded({'status': 'approved'}) and approvals.is_traded({}) and approvals.is_traded({'status': 'watch'})
     assert not approvals.is_traded({'status': 'paper'}) and not approvals.is_traded({'status': 'halted'})
+    assert not approvals.is_traded({'status': 'paused'})
 
 
 def test_fills_report_slippage_and_round_trips(tmp_path):
@@ -1552,3 +1560,79 @@ def test_daily_stop_shown_on_state_and_ticket():
            'close_at': pd.Timestamp('2026-12-04 15:00'), 'final_at': pd.Timestamp('2026-12-04 14:55')}
     acts = actions.daily_actions(row, {'lots': 2, 'stop_pts': 3.0}, {}, now=pd.Timestamp('2026-12-04 14:56'))
     assert acts[0]['kind'] == 'open' and acts[0]['stop'] == pytest.approx(570.0, abs=0.05)
+
+
+def test_retire_rules_judge_paper_at_fixed_checkpoints():
+    from web.tabs.futures_desk import monitor as mon
+    idx = pd.bdate_range('2027-01-04', periods=130)
+    calm = pd.Series(np.where(np.arange(130) % 2, 0.002, -0.001), index=idx)        # wins, short losing runs
+    r = mon.retire_check(calm, max_dd=0.01, max_streak=3)
+    assert not r['retire'] and r['reviews'] == 1 and r['review_sharpe'] > 0 and r['next_review_in'] == 110
+    # a long losing run beyond the evidence's worst retires
+    run = calm.copy(); run.iloc[10:16] = -0.0001
+    assert not mon.retire_check(run, 1.0, 3)['retire']                                   # 7 days: below the floor
+    run.iloc[10:22] = -0.0001
+    assert any('losing run' in x for x in mon.retire_check(run, 1.0, 3)['reasons'])      # 13 days: retire
+    # a drawdown beyond 2x the evidence's worst retires
+    dd = calm.copy(); dd.iloc[20] = -0.05
+    assert any('drawdown' in x for x in mon.retire_check(dd, 0.01, 10)['reasons'])
+    # negative Sharpe retires only once a checkpoint is complete, never between checkpoints
+    bad = -calm
+    assert not mon.retire_check(bad.iloc[:119], None, None)['retire']
+    assert any('forward Sharpe' in x for x in mon.retire_check(bad, None, None)['reasons'])
+
+
+def test_retired_strategy_is_logged_and_blocked_from_quick_reapproval(tmp_path, monkeypatch):
+    from web.tabs.futures_desk import approvals as ap
+    monkeypatch.setattr(ap, 'RETIRED_PATH', tmp_path / 'retired.json')
+    daily = tmp_path / 'approved_daily.json'
+    daily.write_text(json.dumps({'AU': {'candidate': 'MA@1D', 'status': 'paper', 'approved_at': '2026-12-02'}}))
+    rec = ap.retire('AU|1D', ['drawdown 9%'], fwd_days=40, path=daily)
+    assert rec['status'] == 'halted' and rec['status_reason'].startswith('retired by rule')
+    log = ap.load_retired()
+    assert log[-1]['key'] == 'AU|1D' and log[-1]['was'] == 'paper' and log[-1]['fwd_days'] == 40
+    today = log[-1]['retired_at'][:10]
+    assert 'retired' in ap.retired_block('AU', 'MA@1D', today, daily=True)
+    assert ap.retired_block('AU', 'SAR@1D', today, daily=True) is None                    # another candidate is fine
+    assert ap.retired_block('AU', 'MA@1D', today) is None                                 # the intraday side is separate
+    later = str((pd.Timestamp(today) + pd.Timedelta(days=ap.RETIRE_COOLDOWN_DAYS)).date())
+    assert ap.retired_block('AU', 'MA@1D', later, daily=True) is None
+    assert ap.max_drawdown(pd.Series([-0.01, 0.02, -0.03, 0.01])) == pytest.approx(0.03)
+    assert ap.max_drawdown(pd.Series([-0.01, -0.01])) == pytest.approx(0.02)
+
+
+def test_trade_log_skip_note_manual_and_export(tmp_path):
+    from web.tabs.futures_desk import manual_log as ml, fills
+    d = str(tmp_path)
+    ml.set_done('2026-12-04', 'AU|10:30|open', True, lots=2, log_dir=d, signal_px=600.0, direction=1)
+    ml.set_fill('2026-12-04', 'AU|10:30|open', 600.1, log_dir=d)
+    ml.set_done('2026-12-04', 'AU|10:30|close', True, lots=2, log_dir=d, signal_px=606.0, direction=-1)
+    ml.set_fill('2026-12-04', 'AU|10:30|close', 605.9, log_dir=d)
+    ml.set_skip('2026-12-04', 'AG|11:00|open', 'price ran away', log_dir=d, signal_px=11000.0, direction=1)
+    ml.set_note('2026-12-04', 'AG|11:00|open', 'ran 30% of the stop', log_dir=d)
+    key = ml.add_manual('2026-12-04', 'JM', -1, 'open', 3, 1100.5, contract='JM2701', note='hedge', log_dir=d, at='13:45:00')
+    assert key == 'JM|M13:45:00|open'
+    with pytest.raises(ValueError):
+        ml.add_manual('2026-12-04', 'JM', 1, 'open', 0, 1100.0, log_dir=d)
+    rows = ml.all_entries(d)
+    by = {r['key']: r for r in rows}
+    assert by['AG|11:00|open']['status'] == 'skipped' and by['AG|11:00|open']['skip_reason'] == 'price ran away'
+    assert by['AG|11:00|open']['note'] == 'ran 30% of the stop'
+    assert by['JM|M13:45:00|open']['source'] == 'manual' and by['JM|M13:45:00|open']['side'] == 'sell'
+    c = by['AU|10:30|close']
+    assert c['rt_real_bp'] == pytest.approx((605.9 - 600.1) / 600.1 * 1e4, abs=0.01) and c['rt_paper_bp'] == pytest.approx(100.0)
+    # the slippage report ignores skipped tickets and manual trades (no signal price)
+    assert {r['key'] for r in fills.fill_rows(d)} == {'AU|10:30|open', 'AU|10:30|close'}
+    csv_text = ml.export_csv(d)
+    assert csv_text.startswith('﻿day,time') and 'price ran away' in csv_text and 'JM|M13:45:00|open' in csv_text
+
+
+def test_skipped_ticket_leaves_the_todo_list():
+    from web.tabs.futures_desk import actions
+    row = {'product': 'AU', 'contract': 'AU2702', 'last_px': 600.0, 'held': 0, 'held_units': 0, 'position': 1,
+           'units': 1, 'max_units': 1, 'closed': False,
+           'close_at': pd.Timestamp('2026-12-04 15:00'), 'final_at': pd.Timestamp('2026-12-04 14:55')}
+    key = actions.action_key('AU1D', pd.Timestamp('2026-12-04 15:00'), 'open')
+    acts = actions.daily_actions(row, {'lots': 2, 'stop_pts': 3.0}, {key: {'skipped': 'busy / missed it'}},
+                                 now=pd.Timestamp('2026-12-04 14:56'))
+    assert acts[0]['state'] == 'skipped' and acts[0]['skipped'] == 'busy / missed it'

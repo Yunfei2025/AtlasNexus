@@ -122,6 +122,10 @@ def book_view(book, capital, risk_pct, loss_limit_pct):
                  + (f" · latest bar {ts:%Y-%m-%d %H:%M}" if ts is not None else ""))]
     if book.get('halted'):
         out.append(_note(f"Halted, not in the book: {', '.join(book['halted'])}. Re-approve in Research to resume.", _RED))
+    if book.get('paused'):
+        out.append(_note(f"Paused, sitting out: {', '.join(book['paused'])}. Its paper P&L is below the Monitor's band; it "
+                         f"returns by itself (Monitor > Apply statuses) once back inside. Only the retirement rules remove "
+                         f"a strategy.", _AMBER))
     if book.get('missing'):
         out.append(_note(f"In the portfolio but no longer approved or halted, so not traded: {', '.join(book['missing'])}.", _AMBER))
     out.extend(_paper_note(book))
@@ -144,7 +148,7 @@ def screen_view(rows):
     for r in rows:
         stale = r['stale_days'] > 1
         status = {'approved': ('Approved', _GREEN), 'paper': ('Paper', 'var(--text-secondary)'),
-                  'watch': ('Watch', _AMBER), 'halted': ('Halted', _RED)}.get(
+                  'watch': ('Watch', _AMBER), 'paused': ('Paused', _AMBER), 'halted': ('Halted', _RED)}.get(
             r['status'], ('—', 'var(--text-muted)'))
         body.append(_row([
             _td(r['product'], left=True, bold=True),

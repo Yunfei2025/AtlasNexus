@@ -164,8 +164,11 @@ def select_book(max_n=MAX_BOOK):
     chosen = [p for p in intraday_keys if p in approved] if explicit else list(approved)
     sel = {'approved': approved, 'chosen': chosen, 'excluded': [], 'corr': None, 'explicit': explicit,
            'halted': [p for p, a in stored.items() if a.get('status') == 'halted'], 'candidates': {},
-           'missing': [p for p in intraday_keys if p not in approved and p not in paper]
-                      + [k for k in daily_keys if k[:-3] not in approved_d and k[:-3] not in paper_d],
+           'paused': [p for p, a in stored.items() if a.get('status') == 'paused']
+                     + [daily_key(p) for p, a in stored_d.items() if a.get('status') == 'paused'],
+           'missing': [p for p in intraday_keys if p not in approved and p not in paper and stored.get(p, {}).get('status') != 'paused']
+                      + [k for k in daily_keys if k[:-3] not in approved_d and k[:-3] not in paper_d
+                         and stored_d.get(k[:-3], {}).get('status') != 'paused'],
            'paper': ([p for p in intraday_keys if p in paper] + [k for k in daily_keys if k[:-3] in paper_d]) if explicit
                     else paper + [daily_key(p) for p in paper_d],
            'daily': [k[:-3] for k in daily_keys if k[:-3] in approved_d] if explicit else list(approved_d),
@@ -271,7 +274,7 @@ def build_book(capital, risk_pct, stop_mult, loss_limit_pct, today=None, max_n=M
     approved, chosen = sel['approved'], sel['chosen']
     book = {'rows': [], 'excluded': sel['excluded'], 'warnings': [], 'corr': sel['corr'],
             'approved_n': len(approved) + len(sel['approved_daily']), 'halted': sel['halted'] + [daily_key(p) for p in sel['halted_daily']],
-            'missing': sel['missing'], 'paper': sel['paper'], 'explicit': sel['explicit']}
+            'missing': sel['missing'], 'paper': sel['paper'], 'paused': sel.get('paused', []), 'explicit': sel['explicit']}
     if not approved and not sel['daily'] and not sel['paper_daily']:
         return book
     if sel['corr'] is not None:

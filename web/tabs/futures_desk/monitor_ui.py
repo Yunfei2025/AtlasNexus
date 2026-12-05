@@ -15,13 +15,28 @@ from web.tabs.beta.data import THEME
 
 from . import approvals, fills
 from .monitor import (
-    BAND_HORIZON, HAIRCUT, MIN_FORWARD_DAYS, band, computed_to_applied, monitor_rows,
+    BAND_HORIZON, HAIRCUT, MIN_FORWARD_DAYS, RETIRE_DD_MULT, RETIRE_MIN_RUN, REVIEW_DAYS, band, computed_to_applied, monitor_rows,
 )
 from .today import _TH, _td, _row, _note, _table, _GREEN, _RED, _AMBER
 
 _STATUS = {'ok': ('OK', _GREEN), 'early': ('Early', 'var(--text-muted)'),
-           'watch': ('Watch', _AMBER), 'halted': ('Halted', _RED),
-           'approved': ('Approved', _GREEN), 'paper': ('Paper', 'var(--text-secondary)')}
+           'watch': ('Watch', _AMBER), 'pause': ('Pause', _AMBER), 'paused': ('Paused', _AMBER), 'halted': ('Halted', _RED),
+           'approved': ('Approved', _GREEN), 'paper': ('Paper', 'var(--text-secondary)'), 'retire': ('Retire', _RED)}
+
+
+def computed_status(row):
+    """The Monitor's verdict on a row: 'retire' when a retirement rule holds, else the band assessment."""
+    return 'retire' if (row.get('retire') or {}).get('retire') else row['assessment']['status']
+
+
+def _retire_cell(rt):
+    if rt is None:
+        return _td('—')
+    if rt['retire']:
+        return _td('RETIRE', _RED, bold=True)
+    dd = f"DD {rt['drawdown'] * 100:.1f}/{rt['dd_limit'] * 100:.1f}%" if rt['dd_limit'] else f"DD {rt['drawdown'] * 100:.1f}%"
+    run = f"run {rt['run']}/{rt['run_limit']}" if rt.get('run_limit') is not None else f"run {rt['run']}"
+    return _td(f"{dd} · {run} · review in {rt['next_review_in']}d", 'var(--text-secondary)')
 
 
 def _figure(row, watch_sig, halt_sig):
@@ -56,7 +71,7 @@ def _figure(row, watch_sig, halt_sig):
     return fig
 
 
-def monitor_view(rows, watch_sig, halt_sig):
+def monitor_view(rows, watch_sig, halt_sig, fills_summary=None):
     if not rows:
         return html.Div([
             html.Div("No approved strategies to monitor.", style={'fontSize': '12px', 'color': 'var(--text-primary)'}),
@@ -67,14 +82,15 @@ def monitor_view(rows, watch_sig, halt_sig):
         prod, rec = r['product'], r['rec']
         if 'error' in r:
             body.append(_row([_td(prod, left=True, bold=True), _td(rec['candidate']),
-                              html.Td(f"unavailable: {r['error']}", colSpan=9,
+                              html.Td(f"unavailable: {r['error']}", colSpan=10,
                                       style={'padding': '5px 8px', 'fontSize': '10px', 'color': _RED})]))
             continue
         a, fwd = r['assessment'], r['fwd']
         n = len(fwd['series'])
         ret = fwd['series'].sum() * 100
         exp = HAIRCUT * r['mean'] * n * 100 if r['mean'] is not None else float('nan')
-        comp = _STATUS[a['status']]
+        comp = _STATUS[computed_status(r)]
+        rt = r.get('retire')
         cur = _STATUS.get(r['current'], (r['current'], 'var(--text-muted)'))
         body.append(_row([
             _td(prod, left=True, bold=True),
@@ -83,23 +99,52 @@ def monitor_view(rows, watch_sig, halt_sig):
             _td(f"{ret:+.2f}%", _GREEN if ret > 0 else (_RED if ret < 0 else 'var(--text-secondary)')),
             _td(f"{exp:+.2f}%"), _td('—' if a['z'] is None else f"{a['z']:+.1f}"),
             _td(f"{a['streak']} / {a['halt_at']}", _AMBER if a['streak'] >= max(a['halt_at'] - 2, 2) else 'var(--text-secondary)'),
-            _td(str(fwd['trades'])), _td(comp[0], comp[1], bold=True), _td(cur[0], cur[1], bold=True),
+            _td(str(fwd['trades'])), _retire_cell(rt), _td(comp[0], comp[1], bold=True), _td(cur[0], cur[1], bold=True),
         ]))
+        name = f"{prod}{' daily' if r.get('daily') else ''}"
+        if rt and rt['retire'] and r['current'] != 'halted':
+            notes.append(_note(f"{name}: RETIRE by rule: {'; '.join(rt['reasons'])}. Apply statuses retires it (it leaves "
+                               f"the book and is logged, so it is not re-approved on the same evidence).", _RED))
         for why in a['reasons']:
-            notes.append(_note(f"{prod}: {why}", comp[1]))
+            notes.append(_note(f"{prod}: {why}", _STATUS[a['status']][1]))
+        fs = (fills_summary or {}).get(r['key'])
+        if fs and fs.get('over') and r['current'] != 'paper':
+            gap = fs['real_bp'] - fs['paper_bp'] if fs['trips'] else None
+            notes.append(_note(f"{name}: your slippage ({fs['mean_bp']:+.2f}bp) is above the assumed half-spread "
+                               f"({fs['assumed_bp']:.2f}bp)" + (f"; you are {gap:+.1f}bp behind paper over {fs['trips']} round "
+                               f"trips" if gap is not None else '') + ". That is execution, not the strategy: the "
+                               f"retirement rules judge the paper record. Fix the fills (limit orders, quieter times, "
+                               f"smaller size) rather than switching strategy.", _AMBER))
         if r['current'] == 'paper':
             ok, why = approvals.promote_check(fwd)
             notes.append(_note(f"{prod}{' daily' if r.get('daily') else ''} is on paper, not traded: "
                                + (f"ready to promote ({why})." if ok else f"not ready to promote: {why}."),
                                _GREEN if ok else 'var(--text-muted)'))
-        if r['current'] == 'halted':
+        if r['current'] == 'halted' and (rec.get('status_reason') or '').startswith('retired by rule'):
+            notes.append(_note(f"{name} is retired ({rec.get('status_reason', '')}, {rec.get('status_at', '')}): pick "
+                               f"another candidate in Research; this one can return only on evidence that ends "
+                               f"{approvals.RETIRE_COOLDOWN_DAYS} days after its retirement.", _RED))
+        elif r['current'] == 'paused':
+            notes.append(_note(f"{name} is paused ({rec.get('status_reason', '')}, {rec.get('status_at', '')}): it sits out "
+                               f"while its paper P&L is below the band and returns by itself on Apply statuses once back "
+                               f"inside.", _AMBER))
+        elif r['current'] == 'halted':
             notes.append(_note(f"{prod} is halted ({rec.get('status_reason', '')}, {rec.get('status_at', '')}); "
                                "re-run the walk-forward and approve again in Research to resume.", _RED))
         graphs.append(dcc.Graph(figure=_figure(r, watch_sig, halt_sig), config={'displayModeBar': False}))
     head = ["Product", "Strategy", "Evidence to", "Fwd days", "Fwd return", "Expected", "z", "Losing streak / halts at",
-            "Round trips", "Computed", "Stored"]
+            "Round trips", "Retire rules", "Computed", "Stored"]
     return html.Div([
         _table(head, body), *notes,
+        _note(f"Retirement rules (set before trading, judged on the paper replay, not your fills): retire when the "
+              f"longest forward losing run is longer than the evidence's worst and at least {RETIRE_MIN_RUN} days; when the forward drawdown is beyond "
+              f"{RETIRE_DD_MULT:g}x the evidence's worst; or when the forward Sharpe since approval is below 0 at a "
+              f"review checkpoint (every {REVIEW_DAYS} forward days, about 6 months). Nothing else retires a strategy: "
+              f"a strategy with a true Sharpe of 1 loses money over 3 months about a third of the time, so bad weeks "
+              f"between checkpoints are expected. Retire rules column = drawdown / limit · losing run / its "
+              f"limit · trading days to the next review. For daily strategies the drawdown limit is wide (years of "
+              f"low-Sharpe evidence hold deep drawdowns), so the review checkpoint is the rule that binds."),
+        retired_view(),
         html.Div(graphs, style={'display': 'grid', 'gridTemplateColumns': 'repeat(auto-fit, minmax(340px, 1fr))',
                                 'gap': '8px', 'marginTop': '10px'}),
         _note(f"Paper replay of each approved strategy (default parameters, its approved cost; intraday ones flat at the close, daily ones held overnight) "
@@ -150,6 +195,24 @@ def fills_view(rows=None, summ=None):
     return html.Div(out)
 
 
+def retired_view(log=None):
+    """The retirement log: how many strategies were dropped and why. A long list in a short time is the
+    switching loop the rules are meant to stop."""
+    log = approvals.load_retired() if log is None else log
+    if not log:
+        return _note("Retired strategies: none yet.")
+    body = [_row([_td(r['retired_at'][:10], left=True), _td(r['key'], bold=True), _td(r['candidate']),
+                  _td(r.get('was') or '—'), _td('—' if r.get('fwd_days') is None else str(r['fwd_days'])),
+                  _td('; '.join(r['reasons']))]) for r in reversed(log)]
+    return html.Div([
+        html.Div(f"Retired strategies ({len(log)})", style={'fontSize': '11px', 'fontWeight': '600', 'marginTop': '10px',
+                                                            'color': 'var(--text-secondary)'}),
+        _table(["Retired", "Key", "Strategy", "Was", "Fwd days", "Rule"], body),
+        _note(f"A retired strategy can be approved again for the same product only on evidence that ends "
+              f"{approvals.RETIRE_COOLDOWN_DAYS} days after its retirement."),
+    ])
+
+
 def register_monitor_callbacks(app):
     thresholds = [State('fd-mon-watch', 'value'), State('fd-mon-halt', 'value'), State('fd-mon-losses', 'value')]
 
@@ -175,12 +238,14 @@ def register_monitor_callbacks(app):
             opts = [{'label': f"{r['product']} · {r['rec']['candidate']}"
                               + (f" ({r['current']})" if r['current'] in ('halted', 'paper') else ''),
                      'value': r['key']} for r in rows]   # halted ones too, so they can be seen
-            health = {r['key']: r['assessment']['status'] for r in rows if 'assessment' in r}
+            health = {r['key']: computed_status(r) for r in rows if 'assessment' in r}
             try:
-                fv = fills_view()
+                frows = fills.fill_rows()
+                fsum = fills.summary(frows) if frows else []
+                fv = fills_view(frows, fsum)
             except Exception as e:
-                fv = _note(f"Fills report unavailable: {e}", _RED)
-            return html.Div([monitor_view(rows, p[0], p[1]), fv]), opts, health
+                fsum, fv = [], _note(f"Fills report unavailable: {e}", _RED)
+            return html.Div([monitor_view(rows, p[0], p[1], {f['strategy']: f for f in fsum}), fv]), opts, health
         except Exception as e:
             return html.Div(f"Monitor unavailable: {e}", style={'color': _RED, 'fontSize': '11px'}), [], {}
 
@@ -195,6 +260,11 @@ def register_monitor_callbacks(app):
         changed = []
         for r in monitor_rows(*p):
             if 'error' in r:
+                continue
+            rt = r.get('retire') or {}
+            if rt.get('retire') and r['current'] != 'halted':
+                approvals.retire(r['key'], rt['reasons'], fwd_days=len(r['fwd']['series']))
+                changed.append(f"{r['product']}{' daily' if r.get('daily') else ''} → retired")
                 continue
             new = computed_to_applied(r['current'], r['assessment']['status'])
             if new != r['current']:
@@ -239,6 +309,8 @@ def promote(key, params=(1.0, 2.0, 5)):
         return f"{key} is {row['current']}, not on paper: nothing to promote."
     if 'error' in row:
         return f"{key}: forward replay unavailable ({row['error']})."
+    if (row.get('retire') or {}).get('retire'):
+        return f"{key} stays on paper: a retirement rule holds ({'; '.join(row['retire']['reasons'])})."
     ok, why = approvals.promote_check(row['fwd'])
     if not ok:
         return f"{key} stays on paper: {why}."

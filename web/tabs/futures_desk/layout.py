@@ -10,6 +10,7 @@ from web.tabs.volatility import build_volatility_layout
 from web.tabs.ui.styles import summary_subtabs_style, summary_subtabs_colors
 from web.tabs.ui.components import icon as ui_icon
 from web.tabs.ui.components import loading as ui_loading
+from .options_playbook import playbook_view
 
 SUBTABS = [("Portfolio", "today"), ("Research", "research"), ("Monitor", "monitor"), ("Volatility", "volatility")]
 
@@ -96,6 +97,41 @@ def build_futures_desk_layout():
             html.Div(id='fd-flatten-banner', style={'display': 'none'}),
             ui_loading(type='circle', color='var(--accent-blue)', style={'minHeight': '40px'},
                         children=html.Div(id='fd-orders-container')),
+            html.Details([
+                html.Summary("Trade log: manual trades, notes, export for review", style={
+                    'cursor': 'pointer', 'fontSize': '11px', 'fontWeight': '600', 'color': 'var(--text-secondary)',
+                    'marginTop': '10px'}),
+                html.Div([
+                    html.Div([html.Label("Product", style=_lbl),
+                              dcc.Input(id='fd-man-product', type='text', placeholder='AU', debounce=False,
+                                        style={'width': '60px', 'fontSize': '10px'})]),
+                    html.Div([html.Label("Contract", style=_lbl),
+                              dcc.Input(id='fd-man-contract', type='text', placeholder='AU2702',
+                                        style={'width': '80px', 'fontSize': '10px'})]),
+                    html.Div([html.Label("Side", style=_lbl),
+                              dcc.Dropdown(id='fd-man-side', options=[{'label': 'Buy', 'value': 1}, {'label': 'Sell', 'value': -1}],
+                                           clearable=False, style={'width': '80px', 'fontSize': '10px'})]),
+                    html.Div([html.Label("Open / close", style=_lbl),
+                              dcc.Dropdown(id='fd-man-kind', options=[{'label': 'Open', 'value': 'open'}, {'label': 'Close', 'value': 'close'}],
+                                           clearable=False, style={'width': '90px', 'fontSize': '10px'})]),
+                    html.Div([html.Label("Lots", style=_lbl),
+                              dcc.Input(id='fd-man-lots', type='number', min=1, step=1, style={'width': '60px', 'fontSize': '10px'})]),
+                    html.Div([html.Label("Fill price", style=_lbl),
+                              dcc.Input(id='fd-man-fill', type='number', style={'width': '90px', 'fontSize': '10px'})]),
+                    html.Div([html.Label("Note", style=_lbl),
+                              dcc.Input(id='fd-man-note', type='text', placeholder='why', style={'width': '200px', 'fontSize': '10px'})]),
+                    html.Button([ui_icon("plus"), "Log manual trade"], id='fd-man-add', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'},
+                                title="A trade you made without a ticket, so the log matches your broker statement. It is "
+                                      "kept in the export but left out of the slippage report (it has no signal price)."),
+                    html.Button([ui_icon("download"), "Export trade log (CSV)"], id='fd-log-export', n_clicks=0,
+                                style={**_btn, 'alignSelf': 'flex-end'},
+                                title="Every ticket and manual trade on file: fills, slippage, skips with reasons, notes and "
+                                      "round-trip P&L (yours vs paper)."),
+                    dcc.Download(id='fd-log-download'),
+                ], style={'display': 'flex', 'gap': '10px', 'flexWrap': 'wrap', 'alignItems': 'flex-start', 'marginTop': '8px'}),
+                html.Div(id='fd-man-note-msg', style={'fontSize': '10px', 'color': 'var(--text-muted)', 'marginTop': '4px'}),
+                html.Div(id='fd-tradelog-list', style={'marginTop': '6px'}),
+            ]),
         ], style={'padding': '10px 16px 12px'}),
         dcc.Store(id='fd-desk-clock', storage_type='memory'),
         dcc.Store(id='fd-done-stamp', storage_type='memory'),
@@ -130,20 +166,29 @@ def build_futures_desk_layout():
         dcc.Store(id='fd-live-state', storage_type='memory'),
     ], style={**_card, 'overflow': 'visible'})
 
+    playbook = html.Details([
+        html.Summary("Options playbook: overnight gap protection and debit spreads", style={
+            'cursor': 'pointer', 'fontSize': '12px', 'fontWeight': '600', 'color': 'var(--text-secondary)',
+            'padding': '6px 2px'}),
+        html.Div(playbook_view(), style={**_card, 'padding': '12px 16px'}),
+    ])
+
     monitor = html.Div([
         orders,
+        playbook,
         live,
         html.Details([
-            html.Summary("Strategy health: forward paper P&L, statuses, halt / remove", style={
+            html.Summary("Strategy health: forward paper P&L, statuses, pause / retire", style={
                 'cursor': 'pointer', 'fontSize': '12px', 'fontWeight': '600', 'color': 'var(--text-secondary)',
                 'padding': '6px 2px'}),
             html.Div([
                 _field("Watch below (σ)", 'fd-mon-watch', 1.0, 0.5),
-                _field("Halt below (σ)", 'fd-mon-halt', 2.0, 0.5),
-                _field("Halt after N losing days (min)", 'fd-mon-losses', 5, 1),
+                _field("Pause below (σ)", 'fd-mon-halt', 2.0, 0.5),
+                _field("Pause after N losing days (min)", 'fd-mon-losses', 5, 1),
                 html.Button("Apply statuses", id='fd-mon-apply', n_clicks=0, style={**_btn, 'alignSelf': 'flex-end'}, title=(
-                    "Write the computed Watch / Halted statuses to the approvals file. Halted products leave today's "
-                    "book and only return through a fresh walk-forward and approval.")),
+                    "Write the computed statuses to the approvals file. Paused strategies sit out of today's book and return "
+                    "by themselves on a later Apply once back inside the band; a RETIRE flag retires the strategy (logged, "
+                    "and it cannot be re-approved on the same evidence).")),
                 html.Div([dcc.Dropdown(id='fd-mon-pick', placeholder="Pick a product", clearable=True,
                                        style={'width': '200px', 'fontSize': '10px'}),
                           html.Button("Halt now", id='fd-mon-halt-now', n_clicks=0, style=_btn, title=(
