@@ -69,6 +69,37 @@ def _display_id(spread_type: str, trade_id: str) -> str:
     return trade_id
 
 
+_SUB_BOOK_SUM_COLS = ('Margin (MM)', 'DV01 (k CNY/bp)', 'MtM Carry (MM CNY)', 'MtM Value (MM CNY)',
+                      'Target Weight (%)', 'RC (%)', 'Weight (%)')
+
+
+def _sub_book_subtotals(rows: list[dict]) -> list[dict]:
+    """Subtotal rows per sub-book (core cross-tenor / cross-product, swap, ...), display only.
+    Empty when the book has a single sub-book."""
+    from web.tabs.alpha.data.core_seed import alpha_sub_book, sub_book_sort_key
+    groups: dict = {}
+    for r in rows:
+        groups.setdefault(alpha_sub_book(r.get('Spread Type', ''), r.get('ID', '')), []).append(r)
+    if len(groups) < 2:
+        return []
+    out = []
+    for g in sorted(groups, key=sub_book_sort_key):
+        sub = {'ID': f"Σ {g} ({len(groups[g])})"}
+        for col in _SUB_BOOK_SUM_COLS:
+            vals = []
+            for r in groups[g]:
+                try:
+                    vals.append(float(str(r.get(col, '')).replace(',', '').replace('%', '').strip()))
+                except (TypeError, ValueError):
+                    pass
+            if vals:
+                v = sum(vals)
+                sub[col] = (f"{v:.2f}%" if col.endswith('(%)') else f"{v:.1f}" if col.startswith('DV01')
+                            else f"{v:,.2f}" if col == 'Margin (MM)' else f"{v:,.4f}")
+        out.append(sub)
+    return out
+
+
 def _progress_legend() -> html.Div:
     """Two-line key for the Progress column and the row colours, shown above the Alpha table."""
     sub = {'color': THEME['text_sub'], 'fontSize': '11px'}
@@ -988,6 +1019,14 @@ def register_alpha_book_table_callbacks(app):
                 body_trs.append(html.Tr(
                     [_cell(row_idx, c, row, a) for c, a in _cols],
                     style={'background': row_bg, 'borderBottom': '1px solid rgba(255,255,255,0.04)'},
+                ))
+            for srow in _sub_book_subtotals(body_rows):
+                body_trs.append(html.Tr(
+                    [html.Td(srow.get(c, '') if c != '__delete' else '', style={
+                        'padding': '4px 10px', 'textAlign': a, 'fontWeight': '600', 'fontStyle': 'italic',
+                        'color': THEME['text_sub'],
+                    }) for c, a in _cols],
+                    style={'background': 'rgba(255,255,255,0.03)', 'borderTop': '1px solid rgba(255,255,255,0.08)'},
                 ))
             for trow in total_rows:
                 body_trs.append(html.Tr(

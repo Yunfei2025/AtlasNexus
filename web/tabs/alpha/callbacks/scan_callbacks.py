@@ -555,7 +555,8 @@ def register_scan_callbacks(app) -> None:
         prevent_initial_call=True,
     )
     def scan_candidates(n_clicks, core_categories, satellite_categories, zscore_thd, direction, seasonal_prefilter, seasonal_min_consistency, seasonal_p_thresh, trend_score_min, carry_min_bp, dismissed_core):
-        categories = list(core_categories or []) + list(satellite_categories or [])
+        from .helpers import filter_core_sub_books, resolve_scan_categories
+        categories, core_keep = resolve_scan_categories(core_categories, satellite_categories)
         if not n_clicks or not categories:
             return html.Div("Select spread categories and click Scan.", style={'color': THEME['text_sub']}), "", [], {}
 
@@ -581,8 +582,8 @@ def register_scan_callbacks(app) -> None:
                 max_abs_corr=0.6,
                 top_n_low_corr=10,
             )
-            df_all = obj.get('candidates')
-            df_low = obj.get('selected_lowcorr')
+            df_all = filter_core_sub_books(obj.get('candidates'), core_keep)
+            df_low = filter_core_sub_books(obj.get('selected_lowcorr'), core_keep)
             if isinstance(df_all, pd.DataFrame) and not df_all.empty:
                 pass
             else:

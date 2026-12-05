@@ -58,6 +58,32 @@ def has_7y_leg(instrument_id) -> bool:
     return bool(_SEVEN_YEAR_LEG.search(str(instrument_id or '')))
 
 
+# Core sub-books, for backtest / P&L attribution only (sizing keeps the core pooled, see scoring.py
+# ALPHA_SLEEVE_RISK_BUDGET). Cross-product = one tenor, two issuers/products (CDBCGB-10y, CGBRepo7d-5y);
+# cross-tenor = curve slopes and flies on one issuer (CGB-5s10s, CDB-2s5s10s).
+SUB_BOOK_CROSS_TENOR = 'Core · Cross-Tenor'
+SUB_BOOK_CROSS_PRODUCT = 'Core · Cross-Product'
+SUB_BOOK_ORDER = (SUB_BOOK_CROSS_TENOR, SUB_BOOK_CROSS_PRODUCT, 'Swap')
+_SINGLE_TENOR_ID = re.compile(r'-\d+[dwmy]$', re.IGNORECASE)
+
+
+def alpha_sub_book(spread_type, instrument_id) -> str:
+    """Attribution group of an Alpha name: core cross-tenor / cross-product, 'Swap', else the spread type."""
+    st = str(spread_type or '')
+    iid = str(instrument_id or '')
+    if '|' in iid:
+        iid = iid.split('|', 1)[1]
+    if st == _CORE_SPREAD_TYPE:
+        return SUB_BOOK_CROSS_PRODUCT if _SINGLE_TENOR_ID.search(iid) else SUB_BOOK_CROSS_TENOR
+    if st == 'SwapSpread':
+        return 'Swap'
+    return st or 'Other'
+
+
+def sub_book_sort_key(name: str):
+    return (SUB_BOOK_ORDER.index(name) if name in SUB_BOOK_ORDER else len(SUB_BOOK_ORDER), name)
+
+
 def _seed_path():
     return _get_input_dir() / _SEED_FILENAME
 

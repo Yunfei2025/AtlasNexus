@@ -42,6 +42,30 @@ _REGIME_LOOKUP_CACHE: dict[str, dict[str, str]] = {}
 # regardless of their style. See build_candidates_layout's Core/Satellites
 # split in layouts.py.
 _CORE_CATEGORY = 'Tenor-Spread'
+# Core box on Candidates: the TenorSpread core split into its two sub-books, plus Swap Spreads.
+# The checklist values map back to scanner categories in resolve_scan_categories.
+CORE_SUB_BOOK_VALUES = {'Core-Cross-Tenor': 'Core · Cross-Tenor', 'Core-Cross-Product': 'Core · Cross-Product'}
+_CORE_CATEGORIES = {_CORE_CATEGORY, 'Swap-Spread'}
+
+
+def resolve_scan_categories(core_values, satellite_values):
+    """(scanner categories, TenorSpread sub-books to keep or None for both) from the Core / Satellite checklists."""
+    core = list(core_values or [])
+    subs = [CORE_SUB_BOOK_VALUES[v] for v in core if v in CORE_SUB_BOOK_VALUES]
+    cats = [v for v in core if v not in CORE_SUB_BOOK_VALUES] + list(satellite_values or [])
+    if subs:
+        cats.insert(0, _CORE_CATEGORY)
+    return cats, (set(subs) if len(subs) == 1 else None)
+
+
+def filter_core_sub_books(df: pd.DataFrame, keep) -> pd.DataFrame:
+    """Drop TenorSpread rows outside the ticked core sub-book (no-op when keep is None)."""
+    if not keep or df is None or df.empty or 'spread_type' not in df.columns or 'ID' not in df.columns:
+        return df
+    from ..data.core_seed import alpha_sub_book
+    is_tenor = df['spread_type'].astype(str).eq('TenorSpread')
+    sub = [alpha_sub_book(st, i) for st, i in zip(df['spread_type'], df['ID'])]
+    return df[~is_tenor | pd.Series(sub, index=df.index).isin(keep)].copy()
 
 # Custom colorscale matching guide/AlphaCandidates.jsx corrCell():
 # navy-blue (rgb(30,80,160)) for positive, brick-red (rgb(200,60,40))
@@ -79,7 +103,7 @@ def _apply_seasonal_quality_gate(
 ) -> tuple[pd.DataFrame, int, int]:
     """Keep candidates with reliable current-month seasonality.
 
-    Satellite-only: core-book rows (category == _CORE_CATEGORY) are always
+    Satellite-only: core-book rows (Tenor-Spread / Swap-Spread) are always
     kept regardless of style -- the core book has already been backtested as
     a whole, so this pre-scan quality screen doesn't apply to it. MR rows
     (any category) are also always kept, since MR entries are already gated
@@ -104,7 +128,7 @@ def _apply_seasonal_quality_gate(
         )
 
     def _is_core_row(row: pd.Series) -> bool:
-        return str(row.get('category', '') or '').strip() == _CORE_CATEGORY
+        return str(row.get('category', '') or '').strip() in _CORE_CATEGORIES
 
     for index, row in candidates.iterrows():
         if _is_mean_reverting_row(row) or _is_core_row(row):

@@ -371,6 +371,77 @@ def _standard_windows_table(full_results: dict):
               'borderRadius': '4px'})
 
 
+_SUB_BOOK_COLORS = ['#5B8FF9', '#E0A23C', '#9270CA', '#5AD8A6', '#E8684A', '#6DC8EC']
+
+
+def _sub_book_attribution(df_equity: pd.DataFrame, sub_book_of: dict, weights: dict, bp_to_mm: float):
+    """Per sub-book P&L / risk table and cumulative chart (attribution only; the book is sized pooled).
+
+    df_equity: weighted cumulative P&L per asset (bp). Risk share = cov(sub-book, book) / var(book) of daily P&L,
+    so the shares add to 100%. Sharpe is raw (no funding), same basis as the headline.
+    Returns (table, chart, cumulative P&L by sub-book in MM) or (None, None, None) with fewer than 2 sub-books.
+    """
+    from ..data.core_seed import sub_book_sort_key
+    groups = {}
+    for a in df_equity.columns:
+        groups.setdefault(sub_book_of.get(a, 'Other'), []).append(a)
+    if len(groups) < 2:
+        return None, None, None
+    names = sorted(groups, key=sub_book_sort_key)
+    cum = pd.DataFrame({g: df_equity[groups[g]].sum(axis=1) for g in names})
+    daily = cum.diff().fillna(0.0)
+    tot = daily.sum(axis=1)
+    cum_tot = cum.sum(axis=1)
+    var_tot = float(tot.var())
+    rows = []
+    for g in names + ['TOTAL']:
+        d = tot if g == 'TOTAL' else daily[g]
+        c = cum_tot if g == 'TOTAL' else cum[g]
+        sd = float(d.std())
+        rest = tot - d
+        rows.append({
+            'Sub-book': g,
+            'Names': sum(len(v) for v in groups.values()) if g == 'TOTAL' else len(groups[g]),
+            'Weight': f"{(1.0 if g == 'TOTAL' else sum(weights.get(a, 0.0) for a in groups[g])) * 100:.1f}%",
+            'PnL (MM)': round(float(c.iloc[-1]) * bp_to_mm, 2),
+            'PnL share': f"{float(c.iloc[-1]) / float(cum_tot.iloc[-1]) * 100:.0f}%" if abs(float(cum_tot.iloc[-1])) > 1e-9 else '',
+            'Risk share': f"{float(d.cov(tot)) / var_tot * 100:.0f}%" if var_tot > 0 else '',
+            'Sharpe': round(float(d.mean()) / sd * np.sqrt(252), 2) if sd > 0 else 0.0,
+            'Ann vol (MM)': round(sd * np.sqrt(252) * bp_to_mm, 2),
+            'Max DD (MM)': round(-float((c.cummax() - c).max()) * bp_to_mm, 2),
+            'Corr to rest': '' if g == 'TOTAL' or rest.std() == 0 or sd == 0 else round(float(d.corr(rest)), 2),
+        })
+    table = dash_table.DataTable(
+        columns=[{'name': c, 'id': c} for c in rows[0]],
+        data=rows,
+        style_header={'backgroundColor': THEME['table_header'], 'color': THEME['text_main'], 'fontWeight': 'bold'},
+        style_cell={'backgroundColor': THEME['bg_card'], 'color': THEME['text_main'], 'textAlign': 'left',
+                    'fontSize': '12px', 'padding': '6px 10px'},
+        style_data_conditional=[
+            {'if': {'filter_query': '{PnL (MM)} > 0', 'column_id': 'PnL (MM)'}, 'color': THEME['success']},
+            {'if': {'filter_query': '{PnL (MM)} < 0', 'column_id': 'PnL (MM)'}, 'color': THEME['danger']},
+            {'if': {'filter_query': '{Sub-book} = "TOTAL"'}, 'fontWeight': 'bold'},
+        ],
+    )
+    fig = go.Figure()
+    for i, g in enumerate(names):
+        fig.add_trace(go.Scatter(x=cum.index, y=cum[g].values * bp_to_mm, mode='lines', name=g,
+                                 line=dict(color=_SUB_BOOK_COLORS[i % len(_SUB_BOOK_COLORS)], width=1.8)))
+    fig.add_trace(go.Scatter(x=cum.index, y=cum_tot.values * bp_to_mm, mode='lines', name='Total',
+                             line=dict(color=THEME['success'], width=2.5)))
+    fig.add_hline(y=0, line_dash='dot', line_color=THEME['text_sub'])
+    fig.update_layout(
+        title='Cumulative PnL by sub-book (attribution only; sizing is pooled)',
+        xaxis={'title': '', 'gridcolor': GRID, 'tickformat': '%b\n%Y'},
+        yaxis={'title': 'PnL (MM)', 'gridcolor': GRID},
+        template=THEME['chart_template'], paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
+        height=300, margin={'l': 60, 'r': 180, 't': 40, 'b': 30},
+        legend=dict(orientation='v', yanchor='top', y=0.99, xanchor='left', x=1.01, font=dict(size=10),
+                    bgcolor='rgba(0,0,0,0)'),
+    )
+    return table, dcc.Graph(figure=fig, config={'displayModeBar': False}), cum * bp_to_mm
+
+
 def register_backtest_callbacks(app) -> None:
     """Register all Backtest subtab callbacks."""
 
@@ -1569,8 +1640,19 @@ def register_backtest_callbacks(app) -> None:
                 {'label': "Trades loaded", 'value': f"{len(weighted_equity)}/{len(valid_assets)}"},
             ])
 
+            from ..data.core_seed import alpha_sub_book
+            _sub_book_of = {_a: alpha_sub_book(item_lookup.get(_a, {}).get('spread_type', ''), _a)
+                            for _a in df_equity.columns}
+            for _ts_row in trade_summaries:
+                _ts_row['Sub-book'] = _sub_book_of.get(_ts_row['Asset'], '')
+            try:
+                _sb_table, _sb_chart, _sb_cum_mm = _sub_book_attribution(df_equity, _sub_book_of, alloc_weights, _bp_to_mm)
+            except Exception as _sb_exc:
+                print(f"[WARN] sub-book attribution failed: {_sb_exc}")
+                _sb_table = _sb_chart = _sb_cum_mm = None
+
             contrib_table = dash_table.DataTable(
-                columns=[{'name': c, 'id': c} for c in ['Asset', 'Direction', 'Input Dir', 'Style', 'Weight', '# Trades', 'Win Rate', 'Wtd PnL (MM)']],
+                columns=[{'name': c, 'id': c} for c in ['Asset', 'Sub-book', 'Direction', 'Input Dir', 'Style', 'Weight', '# Trades', 'Win Rate', 'Wtd PnL (MM)']],
                 data=sorted(trade_summaries, key=lambda x: -x['Wtd PnL (MM)']),
                 page_size=15,
                 style_header={'backgroundColor': THEME['table_header'], 'color': THEME['text_main'], 'fontWeight': 'bold'},
@@ -1590,6 +1672,9 @@ def register_backtest_callbacks(app) -> None:
                                       style={'fontSize': '10px', 'color': THEME['text_sub'], 'marginTop': '-8px',
                                              'marginBottom': '10px'})] if _std_tbl is not None else []),
                 chart,
+                *([html.H6("Sub-book Attribution", style={'color': THEME['text_main'], 'marginTop': '20px',
+                                                          'marginBottom': '8px'}),
+                   _sb_table, _sb_chart] if _sb_table is not None else []),
                 html.H6("Per-Trade Breakdown", style={'color': THEME['text_main'], 'marginTop': '20px', 'marginBottom': '8px'}),
                 contrib_table,
             ])
@@ -1604,6 +1689,7 @@ def register_backtest_callbacks(app) -> None:
                     'spread_type': item_lookup.get(_a, {}).get('spread_type', ''),
                     'direction': item_lookup.get(_a, {}).get('direction', 'N/A'),
                     'style': item_lookup.get(_a, {}).get('style', 'N/A'),
+                    'sub_book': alpha_sub_book(item_lookup.get(_a, {}).get('spread_type', ''), _a),
                     'weight': alloc_weights[_a],
                 }
                 for _a in valid_assets if _a in alloc_weights
@@ -1629,6 +1715,13 @@ def register_backtest_callbacks(app) -> None:
                     'columns': list(_df_m.columns),
                     'data': _df_m.round(4).values.tolist(),
                 }
+            if _sb_cum_mm is not None:
+                _sb_m = _sb_cum_mm.resample('ME').last().dropna(how='all')
+                monthly_export['Sub-book Cum PnL (MM)'] = {
+                    'index': [d.strftime('%Y-%m-%d') for d in _sb_m.index],
+                    'columns': list(_sb_m.columns),
+                    'data': _sb_m.round(4).values.tolist(),
+                }
             _alloc_rows = []
             for _a in valid_assets:
                 if _a not in weighted_equity:
@@ -1638,6 +1731,7 @@ def register_backtest_callbacks(app) -> None:
                 _alloc_rows.append({
                     'ID': _a,
                     'spread_type': _it.get('spread_type', ''),
+                    'sub_book': _sub_book_of.get(_a, ''),
                     'direction': _it.get('direction', 'N/A'),
                     'weight': alloc_weights[_a],
                     'notional_mm (scaled to budget)': (

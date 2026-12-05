@@ -37,7 +37,8 @@ def register_correlation_callbacks(app) -> None:
         prevent_initial_call=True,
     )
     def check_correlation(n_clicks, core_categories, satellite_categories, lookback, max_corr, candidate_count, all_candidates, dismissed_core):
-        categories = list(core_categories or []) + list(satellite_categories or [])
+        from .helpers import resolve_scan_categories
+        categories, _ = resolve_scan_categories(core_categories, satellite_categories)
         if not n_clicks or not categories:
             return html.Div("Select categories and click Check Correlation.", style={'color': THEME['text_sub']}), [], {}, []
 

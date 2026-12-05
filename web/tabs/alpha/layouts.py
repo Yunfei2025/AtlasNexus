@@ -125,12 +125,13 @@ def build_candidates_layout() -> html.Div:
     _label_style = {
         'color': THEME['text_sub'], 'fontSize': '10px', 'fontWeight': '600',
         'textTransform': 'uppercase', 'letterSpacing': '0.06em',
-        'marginBottom': '8px', 'display': 'block',
+        'marginBottom': '6px', 'display': 'block',
     }
     _filter_panel = {
         'background': 'var(--surface-raised)', 'border': '1px solid var(--border-strong)',
-        'borderRadius': '4px', 'padding': '12px 14px',
+        'borderRadius': '4px', 'padding': '8px 12px', 'minWidth': '0',
     }
+    _hint_style = {'color': THEME['text_sub'], 'fontSize': '10px', 'fontStyle': 'italic', 'marginTop': '6px'}
 
     return html.Div([
         html.Div([
@@ -147,7 +148,7 @@ def build_candidates_layout() -> html.Div:
         # ── Card 1: Filters ─────────────────────────────────────────────────
         html.Div([
             _alpha_card_header(
-                "Filters", badge_text="Core · Satellites · Direction · Z-Score · Seasonal Gate",
+                "Filters",
                 action=html.Button(
                     [ui_icon("search"), "Scan Candidates"], id='alpha-scan-btn', n_clicks=0,
                     style={'padding': '5px 14px', 'background': 'var(--accent-amber)', 'color': 'var(--navy-950)',
@@ -155,136 +156,111 @@ def build_candidates_layout() -> html.Div:
                            'letterSpacing': '0.05em', 'cursor': 'pointer'},
                 ),
             ),
+            # Non-default scan settings badge (empty unless a frozen setting changed)
+            html.Div(id='alpha-frozen-badge', style={'padding': '0 14px'}),
             html.Div([
-                # Phase 5: names any frozen scan setting changed from its default (a scan run with it is logged)
-                html.Div(id='alpha-frozen-badge'),
-                # Spread Categories — Core book pinned above the Satellite grid
+                # Spread categories: Core pinned above the satellites
                 html.Div([
-                    html.Label("Spread Categories", style={**_label_style, 'fontSize': '11px', 'marginBottom': '10px'}),
-
-                    # Core: the standing Curve & Cross-Asset book (see core_seed.py) —
-                    # highlighted and always listed first, not just another checkbox
-                    # in the satellite grid.
+                    html.Label("Spread Categories", style=_label_style),
                     html.Div([
                         html.Span("CORE", style={
                             'fontSize': '9px', 'fontWeight': '700', 'letterSpacing': '0.08em',
                             'color': THEME['accent'], 'background': 'rgba(224, 162, 60, 0.14)',
                             'border': '1px solid rgba(224, 162, 60, 0.4)', 'borderRadius': '3px',
-                            'padding': '2px 6px', 'marginRight': '10px', 'flexShrink': '0',
+                            'padding': '1px 5px', 'marginRight': '8px', 'flexShrink': '0',
                         }),
                         dcc.Checklist(
                             id='alpha-spread-categories-core',
                             options=[
-                                {'label': ' Curve & Cross-Asset (Core)', 'value': 'Tenor-Spread'},
+                                {'label': ' Cross-Tenor', 'value': 'Core-Cross-Tenor'},
+                                {'label': ' Cross-Asset', 'value': 'Core-Cross-Product'},
+                                {'label': ' Swap Spreads', 'value': 'Swap-Spread'},
                             ],
-                            value=['Tenor-Spread'],
-                            inputStyle={'marginRight': '7px', 'accentColor': THEME['accent']},
-                            labelStyle={'color': 'var(--text-primary)', 'fontSize': '13px',
+                            value=['Core-Cross-Tenor', 'Core-Cross-Product', 'Swap-Spread'],
+                            inputStyle={'marginRight': '6px', 'accentColor': THEME['accent']},
+                            labelStyle={'color': 'var(--text-primary)', 'fontSize': '12px',
                                         'fontWeight': '600', 'cursor': 'pointer'},
+                            style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '4px 14px'},
                         ),
-                    ], style={'display': 'flex', 'alignItems': 'center', 'padding': '8px 10px',
+                    ], style={'display': 'flex', 'alignItems': 'center', 'padding': '5px 8px',
                               'background': 'rgba(224, 162, 60, 0.06)', 'border': '1px solid rgba(224, 162, 60, 0.25)',
-                              'borderRadius': '4px', 'marginBottom': '10px'}),
-
-                    html.Label("Satellites", style={
-                        **_label_style, 'fontSize': '9px', 'marginBottom': '6px', 'color': THEME['text_sub'],
-                    }),
+                              'borderRadius': '4px', 'marginBottom': '8px'}),
+                    html.Label("Satellites", style={**_label_style, 'fontSize': '9px', 'marginBottom': '4px'}),
                     dcc.Checklist(
                         id='alpha-spread-categories-satellite',
                         options=[
                             {'label': ' Bond-Curve', 'value': 'Bond-Curve'},
-                            {'label': ' Swap Spreads', 'value': 'Swap-Spread'},
                             {'label': ' New-Issue Event', 'value': 'New-Issue'},
                             {'label': ' Bond-Futures', 'value': 'Bond-Futures'},
                             {'label': ' Calendar Spreads', 'value': 'Futures-Term'},
                             {'label': ' Futures-Swap', 'value': 'Futures-Swap'},
                         ],
-                        value=['Bond-Curve', 'Swap-Spread'],
-                        inputStyle={'marginRight': '7px', 'accentColor': THEME['accent']},
-                        labelStyle={'color': 'var(--text-primary)', 'fontSize': '13px', 'cursor': 'pointer'},
-                        style={'display': 'grid', 'gridTemplateColumns': '1fr 1fr', 'gap': '6px 16px'},
+                        value=['Bond-Curve'],
+                        inputStyle={'marginRight': '6px', 'accentColor': THEME['accent']},
+                        labelStyle={'color': 'var(--text-primary)', 'fontSize': '12px', 'cursor': 'pointer'},
+                        style={'display': 'grid', 'gridTemplateColumns': '1fr 1fr', 'gap': '4px 12px'},
                     ),
                 ], style=_filter_panel),
 
-                # Direction + Z-Score side by side
                 html.Div([
-                    html.Div([
-                        html.Label("Direction", style=_label_style),
-                        dcc.RadioItems(
-                            id='alpha-direction-filter',
-                            options=[
-                                {'label': ' All', 'value': 'all'},
-                                {'label': ' BUY candidates', 'value': 'buy'},
-                                {'label': ' SELL candidates', 'value': 'sell'},
-                            ],
-                            value='all',
-                            inputStyle={'marginRight': '7px', 'accentColor': THEME['accent']},
-                            labelStyle={'color': 'var(--text-primary)', 'display': 'block', 'marginBottom': '6px',
-                                        'fontSize': '11px', 'cursor': 'pointer'},
-                        ),
-                    ], style={'flex': '1', 'paddingRight': '20px', 'borderRight': '1px solid var(--border-strong)'}),
+                    html.Label("Direction", style=_label_style),
+                    dcc.RadioItems(
+                        id='alpha-direction-filter',
+                        options=[
+                            {'label': ' All', 'value': 'all'},
+                            {'label': ' BUY', 'value': 'buy'},
+                            {'label': ' SELL', 'value': 'sell'},
+                        ],
+                        value='all',
+                        inputStyle={'marginRight': '6px', 'accentColor': THEME['accent']},
+                        labelStyle={'color': 'var(--text-primary)', 'display': 'block', 'marginBottom': '4px',
+                                    'fontSize': '12px', 'cursor': 'pointer'},
+                    ),
+                ], style=_filter_panel),
 
-                    html.Div([
-                        html.Label("Z-Score Threshold", style=_label_style),
-                        dcc.Slider(
-                            id='alpha-zscore-threshold',
-                            min=1.0, max=3.5, step=0.25, value=2.0,
-                            marks={i: f'{i:.1f}' for i in [1.0, 1.5, 2.0, 2.5, 3.0, 3.5]},
-                            tooltip={'placement': 'bottom', 'always_visible': False},
-                        ),
-                        html.P(
-                            "Mean-reversion: BUY when z > +σ; SELL when z < −σ. Momentum/Carry uses MAD-normalized momentum hysteresis for intramonth entry and exit.",
-                            style={'color': THEME['text_sub'], 'fontSize': '10px', 'fontStyle': 'italic', 'marginTop': '8px'},
-                        ),
-                    ], style={'flex': '1', 'paddingLeft': '20px'}),
-                ], style={'display': 'flex', 'alignItems': 'flex-start', **_filter_panel}),
+                html.Div([
+                    html.Label("Z-Score Threshold", style=_label_style),
+                    dcc.Slider(
+                        id='alpha-zscore-threshold',
+                        min=1.0, max=3.5, step=0.25, value=2.0,
+                        marks={i: f'{i:.1f}' for i in [1.0, 1.5, 2.0, 2.5, 3.0, 3.5]},
+                        tooltip={'placement': 'bottom', 'always_visible': False},
+                    ),
+                    html.Div("MR: BUY z > +σ, SELL z < −σ. Momentum/Carry: MAD-normalized hysteresis.", style=_hint_style),
+                ], style=_filter_panel),
 
-                # Seasonal Gate — satellite-only pre-scan quality screen (core
-                # book rows and MR rows are always exempt, see
-                # _apply_seasonal_quality_gate in callbacks/helpers.py).
-                # Simplified to a single toggle: min-consistency/p-value are
-                # fixed at reviewed defaults (75% / p<0.10) rather than exposed
-                # as tuning dropdowns -- see [[alpha-backtest-no-param-tuning]].
+                # Satellite-only; core and MR rows exempt. Thresholds fixed (75% / p<0.10),
+                # see [[alpha-backtest-no-param-tuning]].
                 html.Div([
                     html.Label("Seasonal Gate", style=_label_style),
                     dcc.Checklist(
                         id='seasonal-prefilter-toggle',
                         options=[{'label': ' Apply before scan', 'value': 'on'}],
                         value=[],
-                        inputStyle={'marginRight': '7px', 'accentColor': THEME['accent']},
-                        labelStyle={'color': 'var(--text-primary)', 'fontSize': '13px', 'cursor': 'pointer'},
+                        inputStyle={'marginRight': '6px', 'accentColor': THEME['accent']},
+                        labelStyle={'color': 'var(--text-primary)', 'fontSize': '12px', 'cursor': 'pointer'},
                     ),
-                    html.P(
-                        "Excludes satellite trend/uncertain rows in historically noisy months. "
-                        "Core book and mean-reversion rows are never affected.",
-                        style={'color': THEME['text_sub'], 'fontSize': '10px', 'fontStyle': 'italic', 'marginTop': '8px'},
-                    ),
-                    # Fixed defaults, kept as hidden inputs so scan_candidates'
-                    # existing State signature needs no change.
+                    html.Div("Drops satellite trend rows in noisy months. Core and MR unaffected.", style=_hint_style),
+                    # Hidden fixed defaults (kept for scan_candidates' State signature)
                     dcc.Dropdown(id='seasonal-prefilter-min-consistency', options=[{'label': '75%', 'value': 75}],
                                  value=75, clearable=False, style={'display': 'none'}),
                     dcc.Dropdown(id='seasonal-prefilter-p-thresh', options=[{'label': '0.10', 'value': 0.10}],
                                  value=0.10, clearable=False, style={'display': 'none'}),
                 ], style=_filter_panel),
-            ], style={'padding': '14px 16px', 'display': 'grid', 'gridTemplateColumns': '1fr 1fr 1fr', 'gap': '14px'}),
+            ], style={'padding': '10px 14px', 'display': 'grid', 'gap': '10px', 'alignItems': 'stretch',
+                      'gridTemplateColumns': 'minmax(260px, 1.6fr) minmax(110px, 0.7fr) minmax(220px, 1.4fr) minmax(180px, 1fr)'}),
         ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden',
                   'marginBottom': '10px'}),
 
         html.Div(id='alpha-scan-status', style={'color': THEME['text_sub'], 'fontSize': '11px', 'marginBottom': '4px'}),
 
-        # ── Card 1b: Sector PCA — Rich/Cheap Pair Screen ─────────────────────
-        # Separate from the main MR/momentum scan above: SectorPCASpread
-        # candidates don't carry carry_roll/borrow-cost/saved-params the way
-        # build_alpha_candidates' universe does, and the "pick" here is a
-        # screened OVERSOLD-vs-OVERBOUGHT PAIR (see
-        # web/tabs/alpha/sector_pca_screen.py), not a single-instrument row.
-        # "Add pair" below appends both legs to the same alpha-selected-
-        # candidates store the main scan uses, so they flow through
-        # correlation-check/portfolio sizing unchanged.
+        # ── Card 1b: Sector PCA pair screen ──────────────────────────────────
+        # Separate from the main scan: picks an oversold-vs-overbought PAIR
+        # (sector_pca_screen.py); "Add pair" appends both legs to alpha-selected-candidates.
         html.Div([
             _alpha_card_header(
                 "Sector PCA — Rich/Cheap Screen",
-                badge_text="Oversold vs. overbought pair · reversion checks",
+                badge_text="Oversold vs. overbought pair",
                 action=html.Button(
                     [ui_icon("search"), "Scan Sector PCA Pairs"], id='alpha-pca-scan-btn', n_clicks=0,
                     style={'padding': '5px 14px', 'background': 'var(--accent-amber)', 'color': 'var(--navy-950)',
@@ -292,20 +268,16 @@ def build_candidates_layout() -> html.Div:
                            'letterSpacing': '0.05em', 'cursor': 'pointer'},
                 ),
             ),
-            html.Div(
-                "Ranks all Sector PCA residuals by |Z|, screens the most oversold vs. most overbought "
-                "for signs the gap is reverting (not repricing): gap-to-field, residual has turned, "
-                "model fit (R²), OU stationarity/halflife — rechecked on the constructed spread, not just the legs.",
-                style={'fontSize': '10px', 'color': THEME['text_sub'], 'padding': '0 16px', 'marginTop': '8px'},
-            ),
             ui_loading(
                 id='loading-pca-pairs', type='circle', color=THEME['accent'],
-                style={'minHeight': '40px'},
-                children=html.Div(id='alpha-pca-pairs-container', style={'padding': '10px 16px 14px'}),
+                children=html.Div(
+                    html.Div("Ranks residuals by |Z|; checks gap-to-field, turn, R², OU stationarity/half-life "
+                             "on the constructed spread.", style={**_hint_style, 'marginTop': '0'}),
+                    id='alpha-pca-pairs-container', style={'padding': '8px 14px 10px'},
+                ),
             ),
         ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden',
                   'marginBottom': '10px'}),
-
         # ── Card 2: Candidates & Correlation Check ──────────────────────────
         html.Div([
             _alpha_card_header("Candidates & Correlation Check"),
