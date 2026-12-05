@@ -103,7 +103,7 @@ def approve_daily(product, candidate, wf, path=None):
     is not traded until promoted (promote_check), because a daily backtest's Sharpe was found not to predict the
     next six months."""
     from futures.backtest.walkforward import daily_pnl, max_units
-    dd = wf.get('daily')
+    dd = current_daily(product, wf)
     ok, why = daily_gate(dd, candidate)
     if not ok:
         raise ValueError(why)
@@ -125,7 +125,8 @@ def approve_daily(product, candidate, wf, path=None):
         'wf_run_at': wf['run_at'], 'wf_last_day': dd['end'], 'series_start': dd['start'],
         'pooled_sharpe': row['pooled'], 'sharpe_se': row['se'], 'recent_sharpe': row['recent'], 'days': row['days'],
         'years_positive': row['years_positive'], 'years': row['years'], 'trades': row['trades'], 'win': row['win'],
-        'payoff': row['payoff'], 'expectancy_bp': row['expectancy_bp'], 'status': 'paper',
+        'payoff': row['payoff'], 'expectancy_bp': row['expectancy_bp'], 'base_pooled': row.get('base_pooled'),
+        'status': 'paper',
         'status_reason': 'new daily approval: paper until promoted in the Monitor',
         'status_at': datetime.now().strftime('%Y-%m-%d %H:%M'),
         'daily_mean': float(pnl.mean()) if len(pnl) else None, 'daily_std': float(pnl.std()) if len(pnl) > 1 else None,
@@ -133,6 +134,45 @@ def approve_daily(product, candidate, wf, path=None):
     }
     _save(data, path)
     return data[product]
+
+
+def current_daily(product, wf):
+    """The walk-forward's daily result, recomputed with the daily safety stop when it predates it (no 'stop_rule'
+    key: those rows were scored with no stop, so approving from them would store evidence of another strategy)."""
+    from futures.backtest.walkforward import run_daily
+    dd = wf.get('daily')
+    if not dd or 'stop_rule' in dd:
+        return dd
+    hs = dd.get('half_spread_bp')
+    recent = min((c['start'] for c in (wf.get('contracts') or {}).values() if c.get('start')), default=None)
+    return run_daily(product, dd.get('cost_bp', wf.get('cost_bp')) if hs is None else wf.get('cost_bp'),
+                     recent, half_spread=hs) or dd
+
+
+def add_daily_stop(product, path=None):
+    """Give an existing daily approval the daily safety stop (walkforward.daily_stop) and restate its backtest
+    evidence with it. The forward start (wf_last_day), status and approval time are kept."""
+    from futures.backtest.walkforward import daily_pnl, max_units, run_daily
+    path = path or DAILY_PATH
+    data = _read(path)
+    rec = data.get(product)
+    if rec is None:
+        raise ValueError(f"{product} has no approved daily strategy")
+    hs = rec.get('half_spread_bp')
+    dd = run_daily(product, rec['cost_bp'], half_spread=hs)
+    if dd is None or rec['candidate'] not in dd['rows']:
+        raise ValueError(f"{product}: no daily result for {rec['candidate']}")
+    row, units = dd['rows'][rec['candidate']], rec.get('max_units', max_units(rec['strategy']))
+    pnl = (daily_pnl(product, rec['strategy'], hs, dd['exits'], fees=product) if hs is not None
+           else daily_pnl(product, rec['strategy'], rec['cost_bp'], dd['exits'])) / units
+    rec.update(
+        exits=dd['exits'], pooled_sharpe=row['pooled'], sharpe_se=row['se'], days=row['days'],
+        years_positive=row['years_positive'], years=row['years'], trades=row['trades'], win=row['win'],
+        payoff=row['payoff'], expectancy_bp=row['expectancy_bp'], base_pooled=row['base_pooled'],
+        daily_mean=float(pnl.mean()) if len(pnl) else None, daily_std=float(pnl.std()) if len(pnl) > 1 else None,
+        max_streak=_longest_losing_run(pnl), stop_added_at=datetime.now().strftime('%Y-%m-%d %H:%M'))
+    _save(data, path)
+    return rec
 
 
 def remove_daily(product, path=None):

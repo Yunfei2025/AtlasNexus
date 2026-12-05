@@ -397,6 +397,111 @@ def build_risk_positions() -> dict:
     }
 
 
+def risk_figures(pos: dict, netpos_filter='mixed', netpos_view='net', dv01_filter='mixed', dv01_view='net') -> dict:
+    """The Risk subtab's two book-filtered charts for build_risk_positions() output, as Plotly figures, plus the
+    short substitutions: {'netpos', 'dv01', 'subs'}. Books: mixed / beta / alpha; views: net / gross / substitute
+    (executable: the combined book with disallowed shorts moved to their substitutes, book filter ignored).
+    Shared by the desktop Risk subtab and the phone app (web/services/mobile.py)."""
+    net_pos, gross_pos = pos['net_pos'], pos['gross_pos']
+    kt_grid, kt_grid_beta, kt_grid_alpha = pos['kt_grid'], pos['kt_grid_beta'], pos['kt_grid_alpha']
+    kt_split, _TENOR_ORDER, _KT_COLS = pos['kt_split'], pos['tenor_order'], pos['kt_cols']
+    _pos = pos
+
+    # ── Net position by instrument chart (book-filtered) ─────────────────
+    _netpos_mode = (netpos_filter or 'mixed').lower()
+    if _netpos_mode == 'beta':
+        net_pos_view = {
+            code: {
+                'Beta': vals.get('Beta', 0.0),
+                'Alpha': 0.0,
+                'DV01': vals.get('BetaDV01', 0.0),
+                'BetaDV01': vals.get('BetaDV01', 0.0),
+                'AlphaDV01': 0.0,
+            }
+            for code, vals in net_pos.items()
+        }
+    elif _netpos_mode == 'alpha':
+        net_pos_view = {
+            code: {
+                'Beta': 0.0,
+                'Alpha': vals.get('Alpha', 0.0),
+                'DV01': vals.get('AlphaDV01', 0.0),
+                'BetaDV01': 0.0,
+                'AlphaDV01': vals.get('AlphaDV01', 0.0),
+            }
+            for code, vals in net_pos.items()
+        }
+    else:
+        net_pos_view = {
+            code: {
+                **vals,
+                'DV01': round(vals.get('BetaDV01', 0.0) + vals.get('AlphaDV01', 0.0), 4),
+            }
+            for code, vals in net_pos.items()
+        }
+
+    # Short-constraint note + substitutes: always the combined (mixed) book,
+    # since execution nets Beta and Alpha whatever the chart filter shows.
+    try:
+        _short_subs = build_short_substitutions(net_pos, _pos['otr_cgb'])
+    except Exception:
+        _short_subs = []
+
+    _view = (netpos_view or 'net').lower()
+    if _view == 'substitute':
+        # Executable book: combined net with disallowed shorts moved to their
+        # substitutes (book filter ignored -- substitution is combined-only).
+        netpos_fig = build_substituted_position_fig(net_pos, _short_subs)
+    elif _view == 'gross':
+        # GROSS: long and short kept apart per instrument (beta / alpha / mixed per the book filter)
+        def _g(vals, key):
+            if _netpos_mode == 'beta':
+                return vals.get(f'Beta{key}', 0.0)
+            if _netpos_mode == 'alpha':
+                return vals.get(f'Alpha{key}', 0.0)
+            return vals.get(f'Beta{key}', 0.0) + vals.get(f'Alpha{key}', 0.0)
+        gross_view = {
+            code: {'Long': _g(v, 'Long'), 'Short': _g(v, 'Short'),
+                   'DV01Long': _g(v, 'DV01Long'), 'DV01Short': _g(v, 'DV01Short')}
+            for code, v in gross_pos.items()
+        }
+        netpos_fig = build_gross_position_fig(gross_view)
+    else:
+        netpos_fig = build_net_position_fig(net_pos_view)
+    # ── DV01 Duration Ladder chart (book-filtered) ───────────────────────
+    _dv01_mode = (dv01_filter or 'mixed').lower()
+    if _dv01_mode == 'beta':
+        kt_grid_view = kt_grid_beta
+    elif _dv01_mode == 'alpha':
+        kt_grid_view = kt_grid_alpha
+    else:
+        kt_grid_view = kt_grid
+
+    if (dv01_view or 'net').lower() == 'substitute':
+        # Executable book: each substituted short leaves the ladder where it was
+        # booked and its substitute (pay FR007 / short CGB) enters at its own
+        # tenor. Combined book only -- the book filter is ignored, as in Net Position.
+        sub_grid = {t: dict(kt_grid[t]) for t in _TENOR_ORDER}
+        for r in _short_subs:
+            if not r['substitutes']:
+                continue
+            for (t, c), v in _pos['code_kt'].get(r['code'], {}).items():
+                sub_grid[t][c] = round(sub_grid[t][c] - v, 4)
+            for s in r['substitutes']:
+                t = _pos['dur_to_tenor'](float(s['tenor']))
+                c = 'Swaps' if s['kind'] == 'IRS' else 'Bonds'
+                sub_grid[t][c] = round(sub_grid[t][c] + s['dv01'], 4)
+        dv01_fig = build_dv01_ladder_fig(sub_grid, _TENOR_ORDER)
+    elif (dv01_view or 'net').lower() == 'gross':
+        def _kt_side(side):
+            books = ['beta'] if _dv01_mode == 'beta' else ['alpha'] if _dv01_mode == 'alpha' else ['beta', 'alpha']
+            return {t: {c: sum(kt_split[b][side][t][c] for b in books) for c in _KT_COLS} for t in _TENOR_ORDER}
+        dv01_fig = build_dv01_ladder_gross_fig(_kt_side('long'), _kt_side('short'), _TENOR_ORDER)
+    else:
+        dv01_fig = build_dv01_ladder_fig(kt_grid_view, _TENOR_ORDER)
+    return {'netpos': netpos_fig, 'dv01': dv01_fig, 'subs': _short_subs}
+
+
 def register_risk_dashboard_callbacks(app):
     """Register Summary > Risk subtab callbacks."""
 
@@ -450,9 +555,8 @@ def register_risk_dashboard_callbacks(app):
 
         _pos = build_risk_positions()
         beta_rows, alpha_rows = _pos['beta_rows'], _pos['alpha_rows']
-        net_pos, gross_pos = _pos['net_pos'], _pos['gross_pos']
-        kt_grid, kt_grid_beta, kt_grid_alpha = _pos['kt_grid'], _pos['kt_grid_beta'], _pos['kt_grid_alpha']
-        kt_split, _TENOR_ORDER, _KT_COLS = _pos['kt_split'], _pos['tenor_order'], _pos['kt_cols']
+        net_pos, kt_grid = _pos['net_pos'], _pos['kt_grid']
+        kt_split, _TENOR_ORDER = _pos['kt_split'], _pos['tenor_order']
 
         if not beta_rows and not alpha_rows:
             _empty_msg = "No positions found — run analysis (Beta) or optimization (Alpha) first."
@@ -500,71 +604,13 @@ def register_risk_dashboard_callbacks(app):
             else build_inventory_summary(beta_rows, alpha_rows)
         )
 
-        # ── Net position by instrument chart (book-filtered) ─────────────────
-        _netpos_mode = (netpos_filter or 'mixed').lower()
-        if _netpos_mode == 'beta':
-            net_pos_view = {
-                code: {
-                    'Beta': vals.get('Beta', 0.0),
-                    'Alpha': 0.0,
-                    'DV01': vals.get('BetaDV01', 0.0),
-                    'BetaDV01': vals.get('BetaDV01', 0.0),
-                    'AlphaDV01': 0.0,
-                }
-                for code, vals in net_pos.items()
-            }
-        elif _netpos_mode == 'alpha':
-            net_pos_view = {
-                code: {
-                    'Beta': 0.0,
-                    'Alpha': vals.get('Alpha', 0.0),
-                    'DV01': vals.get('AlphaDV01', 0.0),
-                    'BetaDV01': 0.0,
-                    'AlphaDV01': vals.get('AlphaDV01', 0.0),
-                }
-                for code, vals in net_pos.items()
-            }
-        else:
-            net_pos_view = {
-                code: {
-                    **vals,
-                    'DV01': round(vals.get('BetaDV01', 0.0) + vals.get('AlphaDV01', 0.0), 4),
-                }
-                for code, vals in net_pos.items()
-            }
-
-        # Short-constraint note + substitutes: always the combined (mixed) book,
-        # since execution nets Beta and Alpha whatever the chart filter shows.
-        try:
-            _short_subs = build_short_substitutions(net_pos, _pos['otr_cgb'])
-        except Exception:
-            _short_subs = []
-
-        _view = (netpos_view or 'net').lower()
-        if _view == 'substitute':
-            # Executable book: combined net with disallowed shorts moved to their
-            # substitutes (book filter ignored -- substitution is combined-only).
-            netpos_fig = build_substituted_position_fig(net_pos, _short_subs)
-        elif _view == 'gross':
-            # GROSS: long and short kept apart per instrument (beta / alpha / mixed per the book filter)
-            def _g(vals, key):
-                if _netpos_mode == 'beta':
-                    return vals.get(f'Beta{key}', 0.0)
-                if _netpos_mode == 'alpha':
-                    return vals.get(f'Alpha{key}', 0.0)
-                return vals.get(f'Beta{key}', 0.0) + vals.get(f'Alpha{key}', 0.0)
-            gross_view = {
-                code: {'Long': _g(v, 'Long'), 'Short': _g(v, 'Short'),
-                       'DV01Long': _g(v, 'DV01Long'), 'DV01Short': _g(v, 'DV01Short')}
-                for code, v in gross_pos.items()
-            }
-            netpos_fig = build_gross_position_fig(gross_view)
-        else:
-            netpos_fig = build_net_position_fig(net_pos_view)
+        figs = risk_figures(_pos, netpos_filter, netpos_view, dv01_filter, dv01_view)
+        _short_subs = figs['subs']
         netpos_graph = html.Div([
-            dcc.Graph(figure=netpos_fig, config={'displayModeBar': False}),
+            dcc.Graph(figure=figs['netpos'], config={'displayModeBar': False}),
             build_short_substitution_panel(_short_subs),
         ])
+        dv01_graph = dcc.Graph(figure=figs['dv01'], config={'displayModeBar': False})
 
         # ── Factor Risk (stored Beta book only, no SPDL/SPSL) ────────────────
         # Recomputed from summary_beta_portfolio.parquet, not the Run Analysis
@@ -574,39 +620,6 @@ def register_risk_dashboard_callbacks(app):
             factor_risk_df = stored_beta_factor_risk()
         except Exception:
             factor_risk_df = None
-
-        # ── DV01 Duration Ladder chart (book-filtered) ───────────────────────
-        _dv01_mode = (dv01_filter or 'mixed').lower()
-        if _dv01_mode == 'beta':
-            kt_grid_view = kt_grid_beta
-        elif _dv01_mode == 'alpha':
-            kt_grid_view = kt_grid_alpha
-        else:
-            kt_grid_view = kt_grid
-
-        if (dv01_view or 'net').lower() == 'substitute':
-            # Executable book: each substituted short leaves the ladder where it was
-            # booked and its substitute (pay FR007 / short CGB) enters at its own
-            # tenor. Combined book only -- the book filter is ignored, as in Net Position.
-            sub_grid = {t: dict(kt_grid[t]) for t in _TENOR_ORDER}
-            for r in _short_subs:
-                if not r['substitutes']:
-                    continue
-                for (t, c), v in _pos['code_kt'].get(r['code'], {}).items():
-                    sub_grid[t][c] = round(sub_grid[t][c] - v, 4)
-                for s in r['substitutes']:
-                    t = _pos['dur_to_tenor'](float(s['tenor']))
-                    c = 'Swaps' if s['kind'] == 'IRS' else 'Bonds'
-                    sub_grid[t][c] = round(sub_grid[t][c] + s['dv01'], 4)
-            dv01_fig = build_dv01_ladder_fig(sub_grid, _TENOR_ORDER)
-        elif (dv01_view or 'net').lower() == 'gross':
-            def _kt_side(side):
-                books = ['beta'] if _dv01_mode == 'beta' else ['alpha'] if _dv01_mode == 'alpha' else ['beta', 'alpha']
-                return {t: {c: sum(kt_split[b][side][t][c] for b in books) for c in _KT_COLS} for t in _TENOR_ORDER}
-            dv01_fig = build_dv01_ladder_gross_fig(_kt_side('long'), _kt_side('short'), _TENOR_ORDER)
-        else:
-            dv01_fig = build_dv01_ladder_fig(kt_grid_view, _TENOR_ORDER)
-        dv01_graph = dcc.Graph(figure=dv01_fig, config={'displayModeBar': False})
 
         # ── Factor Risk Attribution chart (sqrt-scale, from factor_risk_df) ────
         factor_fig = build_factor_risk_fig(factor_risk_df)

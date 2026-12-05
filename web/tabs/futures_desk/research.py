@@ -256,7 +256,8 @@ def daily_table(wf):
     dd = wf.get('daily')
     if not dd or not dd.get('rows'):
         return None
-    head = ["Candidate", "Same dates", "± SE", "Days", "Full history", "± SE", "Years", "Trades", "Win", "Payoff", "Exp bp", "Gate"]
+    head = ["Candidate", "Same dates", "± SE", "Days", "Full history", "± SE", "No stop", "Years", "Trades", "Win", "Payoff",
+            "Exp bp", "Gate"]
     body = []
     for name, r in sorted(dd['rows'].items(), key=lambda kv: -(kv[1]['recent'] if not math.isnan(kv[1]['recent']) else -9)):
         body.append(html.Tr([
@@ -264,21 +265,26 @@ def daily_table(wf):
             _cell(*_num(r['recent'], '+.2f')), _cell(*_num(r['recent_se'], '.2f', color=False)),
             _cell(str(r['recent_days'])),
             _cell(*_num(r['pooled'], '+.2f')), _cell(*_num(r['se'], '.2f', color=False)),
+            _cell(*_num(r.get('base_pooled'), '+.2f')) if 'base_pooled' in r else _cell('—', 'var(--text-muted)'),
             _cell(f"{r['years_positive']}/{r['years']} +"),
             _cell(str(r['trades'])),
             _cell('—' if r['win'] is None or math.isnan(r['win']) else f"{r['win'] * 100:.0f}%"),
             _cell(*_num(r['payoff'], '.2f', color=False)), _cell(*_num(r['expectancy_bp'], '+.1f')),
             _cell('pass', _GREEN) if daily_gate(dd, name)[0] else _cell('—', 'var(--text-muted)'),
         ], style={'borderBottom': '1px solid rgba(255,255,255,0.04)'}))
+    stop = (f"a fixed safety stop ({describe_exits(dd['exits'])}, {dd['stop_rule']}, no target; 'No stop' = the "
+            f"full-history Sharpe without it)" if dd.get('exits') else
+            "no stop / target (this result predates the daily safety stop: run the walk-forward again; approving "
+            "recomputes it with the stop)")
     return html.Div([
         html.Div("Daily strategies (held overnight)", style={'fontSize': '10px', 'fontWeight': '600',
                                                            'color': 'var(--text-primary)', 'margin': '10px 0 2px'}),
-        html.Div(f"Continuous daily series {dd['start']} to {dd['end']}, default parameters, same cost per side, no "
-                 f"stop / target. 'Same dates' = Sharpe over the days of the intraday run above (the fair comparison, "
+        html.Div(f"Continuous daily series {dd['start']} to {dd['end']}, default parameters, same cost per side, "
+                 f"{stop}. 'Same dates' = Sharpe over the days of the intraday run above (the fair comparison, "
                  f"but a short sample: see ± SE); 'Full history' uses all years. Gate = full-history Sharpe above 0 on at "
                  f"least {dd.get('min_trades', 30)} trades: a candidate that passes can be approved next to the product's "
                  f"intraday strategy (pick it below). It is traded near the close and held overnight, so it carries "
-                 f"gap risk the stop cannot cap. Rolls of the continuous series are not adjusted.",
+                 f"gap risk the stop cannot cap: a gap through the stop fills at the open. Rolls of the continuous series are not adjusted.",
                  style={'fontSize': '9px', 'color': 'var(--text-muted)', 'marginBottom': '4px'}),
         html.Div(html.Table([html.Thead(html.Tr([html.Th(h, style={**_TH, 'textAlign': 'left' if i == 0 else 'right'})
                                                  for i, h in enumerate(head)])), html.Tbody(body)],

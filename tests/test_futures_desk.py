@@ -1375,7 +1375,7 @@ def test_daily_approval_gate_store_portfolio_and_monitor(tmp_path, monkeypatch):
     d = _daily_world(tmp_path, monkeypatch)
     monkeypatch.setattr(walkforward, 'STRATEGIES', {**walkforward.STRATEGIES, 'ATR': lambda df: df.assign(signal=(df['close'] > df['close'].shift()).astype(float))})
     monkeypatch.setattr(fd_daily, 'STRATEGIES', walkforward.STRATEGIES)
-    dd = {'start': '2026-01-05', 'end': str(d.index[35].date()), 'exits': None, 'min_trades': 5,
+    dd = {'start': '2026-01-05', 'end': str(d.index[35].date()), 'exits': None, 'stop_rule': None, 'min_trades': 5,
           'rows': {'ATR@1D': {'pooled': 0.8, 'se': 0.5, 'days': 20, 'recent': 1.0, 'recent_se': 1.0, 'recent_days': 20, 'trades': 9,
                               'win': 0.5, 'payoff': 1.2, 'expectancy_bp': 5.0, 'years_positive': 1, 'years': 1},
                    'MA@1D': {'pooled': -0.2, 'se': 0.5, 'days': 20, 'trades': 9}, 'SAR@1D': {'pooled': 0.9, 'se': 0.5, 'days': 20, 'trades': 2}}}
@@ -1419,7 +1419,8 @@ def test_live_views_show_a_daily_row_with_its_own_sizing_and_no_flatten_reminder
            'round_trips': 1, 'stop_px': None, 'target_px': None, 'exited_at': None, 'trades': [], 'close_at': close_t,
            'final_at': close_t - pd.Timedelta(minutes=5),
            'bars': pd.DataFrame({'open': [800.0], 'high': [801.0], 'low': [799.0], 'close': [800.5]}, index=[pd.Timestamp('2026-11-17 14:00')])}
-    monkeypatch.setattr(fd_live, 'size_position', lambda p, e, px, cap, risk, mult: {'lots': 2, 'stop_pts': 8.0})
+    from web.tabs.futures_desk import live_desk as fd_live_desk   # desk_views sizes through live_desk.desk_data
+    monkeypatch.setattr(fd_live_desk, 'size_position', lambda p, e, px, cap, risk, mult: {'lots': 2, 'stop_pts': 8.0})
     monkeypatch.setattr(fd_live.manual_log, 'load_log', lambda day: {})
     table, orders, clock = fd_live.desk_views([row], {}, None, {}, {}, 1_000_000, 0.25, 0.5, 1.0, now=datetime(2026, 11, 17, 14, 20))
     assert table is not None and 'daily' in str(table) and 'AU1D|15:00|close' in str(orders)
@@ -1525,3 +1526,29 @@ def test_fills_report_slippage_and_round_trips(tmp_path):
     assert summ['IM|1D']['assumed_bp'] is None and summ['IM|1D']['over'] is None and summ['IM|1D']['trips'] == 0
     # the signal stored first is kept when the ticket is re-logged
     assert manual_log.load_log('2026-12-01', d)['AG|10:30|open']['signal_px'] == 8000.0
+
+
+def test_daily_candidates_carry_the_fixed_safety_stop(tmp_path):
+    from futures.backtest import walkforward as wfm
+    idx = pd.bdate_range('2022-01-03', periods=600)
+    c = pd.Series(100 + np.cumsum(np.sin(np.arange(600) / 15) * 0.8), index=idx)
+    df = pd.DataFrame({'Open': c, 'High': c * 1.01, 'Low': c * 0.99, 'Close': c, 'Volume': 100.0})   # range 2%
+    path = tmp_path / 'dailyK.pkl'
+    pickle.dump({'AU.SHF': df}, open(path, 'wb'))
+    d = wfm.run_daily('AU', 0.4, path=path)
+    assert d['exits']['stop'] == pytest.approx(2.0 * wfm.DAILY_STOP_RANGE_MULT, abs=0.01)
+    assert d['exits']['target'] is None and d['stop_rule']
+    assert all('base_pooled' in r for r in d['rows'].values())
+    none = wfm.run_daily('AU', 0.4, exits=None, path=path)
+    assert none['exits'] is None and none['stop_rule'] is None
+
+
+def test_daily_stop_shown_on_state_and_ticket():
+    from web.tabs.futures_desk import daily, actions
+    assert daily.stop_pct_of({'exits': {'stop': 6.0, 'target': None, 'unit': 'pct'}}) == 6.0
+    assert daily.stop_pct_of({'exits': None}) is None
+    row = {'product': 'AU', 'contract': 'AU2702', 'last_px': 600.0, 'held': 0, 'held_units': 0, 'position': 1,
+           'units': 1, 'max_units': 1, 'stop_pct': 5.0, 'closed': False,
+           'close_at': pd.Timestamp('2026-12-04 15:00'), 'final_at': pd.Timestamp('2026-12-04 14:55')}
+    acts = actions.daily_actions(row, {'lots': 2, 'stop_pts': 3.0}, {}, now=pd.Timestamp('2026-12-04 14:56'))
+    assert acts[0]['kind'] == 'open' and acts[0]['stop'] == pytest.approx(570.0, abs=0.05)

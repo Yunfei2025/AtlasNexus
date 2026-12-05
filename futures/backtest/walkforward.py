@@ -76,6 +76,11 @@ TIMEFRAMES = ['15min', '30min', '1h']
 DAILY_STRATEGIES = ['MA', 'Boll', 'ATR', 'SAR', 'DeMark']
 DAILY_FILE = DIR_INPUT / 'futures-dailyK_con.pkl'
 MIN_DAILY_TRADES = 30
+# Daily candidates carry one fixed safety stop: this many times the product's median daily range (high - low) / close,
+# no target. Chosen once (2026-12-04) to cap a single trade's loss, not to add Sharpe: across 19 products x 5
+# strategies stops of 1-3x the range changed Sharpe by under 0.05 on average and picking one per case did not hold
+# out of sample. Do not search it per product.
+DAILY_STOP_RANGE_MULT = 3.0
 # Approval gates (shown in the UI next to the table)
 MIN_CONTRACT_DAYS = 15   # a contract with fewer main-contract days is too short to judge
 MIN_TRADES = 30
@@ -171,6 +176,16 @@ def load_daily_df(product, path=None):
     return df[df['close'] > 0]
 
 
+def daily_stop(df, mult=DAILY_STOP_RANGE_MULT):
+    """The daily candidates' safety stop for bars `df`: mult x the median daily range in % of the close, as exits
+    (no target). None when the series has no usable high / low."""
+    rng = ((df['high'] - df['low']) / df['close']).replace([np.inf, -np.inf], np.nan).dropna()
+    rng = rng[rng > 0]
+    if len(rng) < 20:
+        return None
+    return normalize_exits(round(float(rng.median()) * 100 * mult, 2), None, 'pct')
+
+
 def daily_pnl(product, strategy, cost_bp, exits=None, path=None, fees=None):
     """Daily net P&L (return on notional) of one daily-bar strategy on the continuous series, held overnight.
     fees=product: cost_bp is the half-spread and the exchange fee is charged by holding period."""
@@ -180,8 +195,10 @@ def daily_pnl(product, strategy, cost_bp, exits=None, path=None, fees=None):
     return daily_pnl_of(apply_costs(STRATEGIES[strategy](df), cost_bp, flat_at_close=False, exits=exits, fees=fees))
 
 
-def run_daily(product, cost_bp, recent_from=None, exits=None, path=None, half_spread=None):
-    """Daily-bar candidates for `product` on its continuous daily series (held overnight). With `half_spread`
+def run_daily(product, cost_bp, recent_from=None, exits='auto', path=None, half_spread=None):
+    """Daily-bar candidates for `product` on its continuous daily series (held overnight). exits: 'auto' (default)
+    = the fixed safety stop daily_stop(); None = no stop; or explicit exits. Each row also carries 'base_pooled', its
+    full-history Sharpe with no stop, so the stop's cost is visible. With `half_spread`
     the cost is that spread per side plus the exchange fee charged by holding period (a daily trade closes on a
     later day, so the ordinary close fee, not close-today); without it cost_bp per side is the whole cost.
     Each row has the full-history Sharpe and the Sharpe since `recent_from` (the intraday run's first day), so
@@ -190,13 +207,17 @@ def run_daily(product, cost_bp, recent_from=None, exits=None, path=None, half_sp
     df = load_daily_df(product, path)
     if df is None:
         return None
+    if isinstance(exits, str):
+        exits = daily_stop(df)
     spread, fees = (cost_bp, None) if half_spread is None else (half_spread, product)
     per_side = cost_bp if half_spread is None else half_spread + fee_bp(product, float(df['close'].iloc[-1]),
                                                                         overnight=True)
     rows = {}
     for sname in DAILY_STRATEGIES:
         try:
-            res = apply_costs(STRATEGIES[sname](df), spread, flat_at_close=False, exits=exits, fees=fees)
+            raw = STRATEGIES[sname](df)
+            res = apply_costs(raw, spread, flat_at_close=False, exits=exits, fees=fees)
+            base = daily_pnl_of(apply_costs(raw, spread, flat_at_close=False, fees=fees)) if exits else None
         except Exception:
             continue
         pnl = daily_pnl_of(res)
@@ -210,8 +231,10 @@ def run_daily(product, cost_bp, recent_from=None, exits=None, path=None, half_sp
             'trades': st['trades'], 'win': st['win'], 'payoff': st['payoff'], 'expectancy_bp': st['expectancy_bp'],
             'years_positive': int((yearly['sum'] > 0).sum()), 'years': int(len(yearly)),
             'total_return': float(pnl.sum()),
+            'base_pooled': _sharpe(base) if base is not None else _sharpe(pnl),
         }
     return {'start': str(df.index.min().date()), 'end': str(df.index.max().date()), 'exits': exits,
+            'stop_rule': f'{DAILY_STOP_RANGE_MULT:g}x median daily range' if exits else None,
             'min_trades': MIN_DAILY_TRADES, 'rows': rows,
             # overnight cost per side today (spread + ordinary close fee); half_spread_bp set = fee by holding period
             'cost_bp': per_side, 'half_spread_bp': half_spread}
@@ -350,7 +373,8 @@ def run_walkforward(product, cost_bp=None, tick_dir=None, bar_dir=None, progress
         'session': 'night+day' if night else 'day', 'night_days': int(len(night_days)), 'continuous': bool(night and continuous),
         'rows': rows,
         # daily candidates hold overnight: the ordinary close fee applies, not the close-today one
-        'daily': run_daily(product, cost, main_of.index.min(), exits if isinstance(exits, dict) else None,
+        # the intraday stop / target is not applied to them: they carry their own safety stop (daily_stop)
+        'daily': run_daily(product, cost, main_of.index.min(),
                            half_spread=None if cost_bp is not None else half_spread),
         'daily_pnl': {k: {str(d.date()): float(v) for d, v in s.items()} for k, s in pnl.items()},
     }

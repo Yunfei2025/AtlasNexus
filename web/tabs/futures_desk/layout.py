@@ -125,8 +125,9 @@ def build_futures_desk_layout():
                   'padding': '12px 16px'}),
         ui_loading(type='circle', color='var(--accent-blue)', style={'minHeight': '40px'},
                     children=html.Div(id='fd-live-container', style={'padding': '0 16px 12px'})),
-        dcc.Store(id='fd-live-state', storage_type='memory'),   # memory: a reload never resumes fetching
-        dcc.Interval(id='fd-live-interval', interval=300_000, disabled=True),
+        # mirror of the server's live loop (live_runner), refreshed every 15 s by fd-clock-tick; the loop itself
+        # lives in memory on the server, so a server restart never resumes fetching
+        dcc.Store(id='fd-live-state', storage_type='memory'),
     ], style={**_card, 'overflow': 'visible'})
 
     monitor = html.Div([

@@ -244,6 +244,11 @@ def run_atlasnexus_daily_app():
         logger.info("Starting AtlasNexus Daily Console")
         logger.info("Web server starting... Press Ctrl+C to stop and return to main menu")
 
+        # Stay awake while the console runs: the live monitor, Wind and the phone app (/m) stop if the
+        # computer idle-sleeps. FI_KEEP_AWAKE=0 turns this off.
+        from utils.keep_awake import keep_awake
+        keep_awake()
+
         _launch_startup_eod(project_root)
 
         # Run the daily generation process in the background only when

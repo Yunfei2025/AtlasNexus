@@ -12,35 +12,19 @@ from dash.exceptions import PreventUpdate
 
 import plotly.graph_objects as go
 
-from futures.backtest.live_bars import (
-    CLOSE_TIME, NIGHT_END, NIGHT_START, SESSION_START, china_now, fetch_live_bars, fetch_lock, fetch_night_bars,
-)
+from futures.backtest.live_bars import CLOSE_TIME, NIGHT_END, NIGHT_START, SESSION_START, china_now
 from web.tabs.beta.data import THEME
 from . import approvals, manual_log
-from .actions import (
-    FLATTEN_WARN_MIN, LIMIT_TICKS, daily_actions, flatten_items, held_positions, product_actions, tf_minutes, your_pnl_cny,
-)
+from .actions import LIMIT_TICKS, product_actions  # noqa: F401  (product_actions: re-exported for callers)
 from .contracts import app_code, price_fmt
-from .daily import daily_state, fetch_tail
-from .monitor import is_night_day, live_state, night_led_state, night_state
-from .pool import CONTRACT_MULTIPLIER, MAX_BOOK, select_book, size_position
+from .live_desk import (
+    INTERVAL_CHOICES_MIN, collect_rows, default_products, desk_data, live_choices, save_settings, start_state,
+    traded_approvals, valid_number as _valid_number,
+)
+from .live_runner import runner
+from .pool import CONTRACT_MULTIPLIER, MAX_BOOK
 from .today import _AMBER, _GREEN, _RED, _TH, _note, _row, _table, _td, signal_cell
 from web.tabs.ui.components import status as ui_status
-
-INTERVAL_CHOICES_MIN = (5, 10, 15)
-
-
-def start_state(products, minutes):
-    """The live-monitor state for a Start click, or (None, message) when the request is not valid."""
-    products = [p for p in (products or []) if p]
-    if not products:
-        return None, "Pick at least one product to monitor live."
-    if len(products) > MAX_BOOK:
-        return None, f"Pick at most {MAX_BOOK} products (live data is fetched for these only)."
-    if minutes not in INTERVAL_CHOICES_MIN:
-        return None, "Refresh every 5, 10 or 15 minutes."
-    return {'running': True, 'products': list(products), 'minutes': int(minutes),
-            'started': china_now().strftime('%H:%M:%S')}, ''
 
 
 def live_chart(r):
@@ -313,37 +297,52 @@ def register_live_callbacks(app):
     def fd_live_options(_stamp, _tab, current):
         """Traded products (not halted, not on paper); an empty pick is filled with today's book so ▶ Start live
         is one click."""
-        opts = [{'label': f"{p} · {a['candidate']}", 'value': p}
-                for p, a in approvals.load_approved().items() if approvals.is_traded(a)]
-        seen = {o['value'] for o in opts}
-        opts += [{'label': f"{p} · {a['candidate']} (daily{', paper' if a.get('status') == 'paper' else ''})", 'value': p}
-                 for p, a in approvals.load_approved_daily().items()
-                 if a.get('status', 'approved') != 'halted' and p not in seen]
+        opts = [{'label': label, 'value': p} for p, label in live_choices()]
         valid = {o['value'] for o in opts}
         keep = [p for p in (current or []) if p in valid]
         if keep:
             return opts, (keep if keep != current else no_update)
-        try:
-            chosen = [p for p in select_book()['chosen'] if p in valid][:MAX_BOOK]
-        except Exception:
-            chosen = []
-        return opts, chosen
+        return opts, default_products(MAX_BOOK)
 
     @app.callback(
-        [Output('fd-live-state', 'data'), Output('fd-live-interval', 'disabled'),
-         Output('fd-live-interval', 'interval'), Output('fd-live-note', 'children')],
+        [Output('fd-live-state', 'data'), Output('fd-live-note', 'children')],
         [Input('fd-live-start', 'n_clicks'), Input('fd-live-stop', 'n_clicks')],
         [State('fd-live-products', 'value'), State('fd-live-minutes', 'value')],
         prevent_initial_call=True,
     )
     def fd_live_toggle(_start, _stop, products, minutes):
+        """Start / stop the server's live loop (live_runner), which the phone app controls too."""
         if ctx.triggered_id == 'fd-live-stop':
-            return {'running': False, 'products': products or []}, True, no_update, "Stopped. No more Wind requests."
-        state, msg = start_state(products, minutes)
-        if state is None:
-            return no_update, True, no_update, msg
-        return state, False, state['minutes'] * 60_000, (
-            f"Running: {', '.join(state['products'])} every {state['minutes']} min.")
+            return runner.state(), runner.stop(by='desktop')
+        ok, msg = runner.start(products, minutes, by='desktop')
+        return (runner.state() if ok else no_update), msg
+
+    @app.callback(
+        Output('fd-live-state', 'data', allow_duplicate=True),
+        Input('fd-clock-tick', 'n_intervals'),
+        State('fd-live-state', 'data'),
+        prevent_initial_call='initial_duplicate',
+    )
+    def fd_live_sync(_n, current):
+        """Every 15 s: pick up a start / stop from the phone and each finished fetch (the stamp changes)."""
+        st = runner.state()
+        if current and all(current.get(k) == st.get(k) for k in ('running', 'stamp')):
+            raise PreventUpdate
+        return st
+
+    @app.callback(
+        Output('fd-live-note', 'children', allow_duplicate=True),
+        Input('fd-live-state', 'data'),
+        prevent_initial_call=True,
+    )
+    def fd_live_note(state):
+        if not state:
+            raise PreventUpdate
+        if state.get('running'):
+            by = f" (started from the {state['by']})" if state.get('by') else ''
+            return f"Running: {', '.join(state['products'])} every {state['minutes']} min{by}."
+        return f"Stopped{' from the ' + state['by'] if state.get('by') else ''}. No more Wind requests." \
+            if state.get('stopped') else no_update
 
     @app.callback(Output('fd-backfill-note', 'children'), Input('fd-night-backfill', 'n_clicks'),
                   prevent_initial_call=True)
@@ -360,79 +359,31 @@ def register_live_callbacks(app):
     @app.callback(
         [Output('fd-live-container', 'children'), Output('fd-orders-container', 'children'),
          Output('fd-desk-clock', 'data')],
-        [Input('fd-live-interval', 'n_intervals'), Input('fd-live-state', 'data'), Input('fd-subtabs', 'value'),
+        [Input('fd-live-state', 'data'), Input('fd-subtabs', 'value'),
          Input('fd-data-stamp', 'data'), Input('fd-done-stamp', 'data'), Input('fd-mon-health', 'data')],
         [State('fd-capital', 'value'), State('fd-risk-pct', 'value'), State('fd-stop-mult', 'value'),
          State('fd-loss-limit', 'value')],
     )
-    def fd_live_refresh(_n, state, subtab, _stamp, _done, health, capital, risk_pct, stop_mult, loss_limit):
-        """Running: incremental fetch of the chosen products. Otherwise the book's products, from the saved
-        session; the finished day is fetched from Wind once when it is not on file yet. A Done / fill entry or
-        a health update only re-renders from the files on disk (no Wind call)."""
+    def fd_live_refresh(state, subtab, _stamp, _done, health, capital, risk_pct, stop_mult, loss_limit):
+        """Running: the rows of the server loop's last fetch (no Wind call here). Stopped: the book's products from
+        the saved session; the finished day is fetched from Wind once when it is not on file yet. A Done / fill
+        entry or a health update only re-renders from the files on disk."""
         if subtab != 'monitor':
             raise PreventUpdate
-        refetch = ctx.triggered_id not in ('fd-done-stamp', 'fd-mon-health')
-        running = bool(state and state.get('running'))
-        daily_members = []
-        try:
-            sel = select_book()
-            daily_members = sel['daily'] + sel['paper_daily']   # paper ones: shown for monitoring, no tickets
-        except Exception:
-            sel = None
-        if state and state.get('products'):
-            products = state['products']
+        state = runner.state()
+        if state.get('running'):
+            rows, fetch, _at = runner.latest()
+            if rows is None:   # first fetch still going
+                return (_note(f"Fetching {', '.join(state['products'])} from Wind…"),
+                        orders_view({}, {}, 0.0, 0.0, True), {})
         else:
-            products = ((sel['chosen'] if sel else []) + [p for p in daily_members if sel and p not in sel['chosen']])
-        if not products:
-            return live_view([], None, state), orders_view({}, {}, 0.0, 0.0, running), {}
-        night_products = [p for p in products if p in NIGHT_END]
-        if refetch:
-            if not fetch_lock.acquire(blocking=False):   # a previous fetch is still going: skip this tick
+            refetch = ctx.triggered_id not in ('fd-done-stamp', 'fd-mon-health')
+            rows, fetch = collect_rows({'running': False, 'products': state.get('products') or []}, refetch=refetch)
+            if rows is None:
                 return no_update, no_update, no_update
-            fetch_lock.release()
-            fetch = fetch_live_bars(products, closed_only=not running)
-            night_fetch = fetch_night_bars(night_products, closed_only=not running) if night_products else None
-            for p in daily_members:   # the continuous series' tail (days the file lacks + today's forming bar)
-                if p in approvals.load_approved_daily():
-                    tl = fetch_tail(p, closed_only=not running)
-                    if 'error' in tl:
-                        fetch.setdefault('products', {})[f'{p} daily'] = {'error': tl['error']}
-                    elif tl.get('skipped') and running:
-                        fetch['skipped'] = fetch.get('skipped') or f"{p} daily: {tl['skipped']}"
-        else:
-            fetch, night_fetch = {}, None
-        if night_fetch:
-            for p, v in (night_fetch.get('products') or {}).items():
-                if 'error' in v:
-                    fetch.setdefault('products', {})[f'{p} night'] = v
-            if night_fetch.get('skipped') and running:
-                fetch['skipped'] = fetch.get('skipped') or f"night: {night_fetch['skipped']}"
-        approved = {p: a for p, a in approvals.load_approved().items() if approvals.is_traded(a)}   # paper: no tickets
-        approved_daily = approvals.load_approved_daily()
-        rows = []
-        for p in products:
-            if p in daily_members and p in approved_daily:
-                try:
-                    rows.append({**daily_state(p, approved_daily[p]), 'paper': approved_daily[p].get('status') == 'paper'})
-                except Exception as e:
-                    fetch.setdefault('products', {})[f'{p} daily'] = {'error': f'daily position failed: {e}'}
-            try:
-                r = ((night_led_state(p, approved[p]) if is_night_day(approved[p]) else None)
-                     or live_state(p, approved[p])) if p in approved else None
-            except Exception as e:
-                fetch.setdefault('products', {})[p] = {'error': f'live position failed: {e}'}
-                r = None
-            if r:
-                rows.append(r)
-            if p in night_products and p in approved and not is_night_day(approved[p]):   # integrated ones trade the night
-                try:
-                    n = night_state(p, approved[p])
-                except Exception as e:
-                    fetch.setdefault('products', {})[f'{p} night'] = {'error': f'night position failed: {e}'}
-                    n = None
-                if n:
-                    rows.append(n)
-        return desk_views(rows, fetch, state, approved, health, capital, risk_pct, stop_mult, loss_limit)
+        if not rows:
+            return live_view([], None, state), orders_view({}, {}, 0.0, 0.0, state.get('running')), {}
+        return desk_views(rows, fetch, state, traded_approvals(), health, capital, risk_pct, stop_mult, loss_limit)
 
     @app.callback(
         Output('fd-done-stamp', 'data'),
@@ -482,54 +433,16 @@ def register_live_callbacks(app):
     )
 
 
-def _valid_number(v):
-    return isinstance(v, (int, float)) and v == v and v > 0
-
-
 def desk_views(rows, fetch, state, approved, health, capital, risk_pct, stop_mult, loss_limit, now=None):
     """(live table, orders card, clock data) for the rendered rows."""
     now = now or china_now()
     running = bool(state and state.get('running'))
-    sized = all(_valid_number(v) for v in (capital, risk_pct, stop_mult, loss_limit))
-    sizing, actions_by_day, last_px, bars = {}, {}, {}, set()
-    for r in rows:
-        if r.get('night') or r.get('paper'):   # night rows are display only; paper rows get no size and no tickets
-            continue
-        p = r['product']
-        key = r.get('key', p)   # a product can have an intraday and a daily row: they are sized separately
-        rec = {} if r.get('daily') else approved.get(p, {})
-        if sized:
-            try:
-                sizing[key] = size_position(p, rec.get('exits'), r['last_px'], capital, risk_pct, stop_mult)
-            except Exception:
-                sizing[key] = None
-        day = f"{r['day']:%Y-%m-%d}"
-        log = manual_log.load_log(day)
-        naive_now = now.replace(tzinfo=None) if hasattr(now, 'tzinfo') else now
-        actions_by_day.setdefault(day, []).extend(
-            (daily_actions(r, sizing.get(key), log, now=naive_now) if r.get('fresh', True) else []) if r.get('daily')
-            else product_actions(r, sizing.get(key), log, now=naive_now))
-        if not r.get('daily'):
-            last_px[p] = r['last_px']
-            if not r.get('closed'):
-                bars.add(tf_minutes(r['candidate']))
-    all_acts = [a for lst in actions_by_day.values() for a in lst]
-    intraday = [a for a in all_acts if not a.get('daily')]   # daily positions are held overnight: no flatten, no day P&L
-    held = held_positions(intraday)
-    pnl = your_pnl_cny(intraday, last_px)
-    limit_cny = capital * loss_limit / 100 if sized else 0.0
-    stored = {p: a.get('status') for p, a in approved.items()}
-    stored.update({f'{p}|1D': a.get('status') for p, a in approvals.load_approved_daily().items()})
-    table = live_view(rows, fetch, state, now=now, sizing=sizing, health=health, stored=stored)
-    if not sized:
+    d = desk_data(rows, approved, capital, risk_pct, stop_mult, loss_limit, now=now)
+    table = live_view(rows, fetch, state, now=now, sizing=d['sizing'], health=health, stored=d['stored'])
+    if not d['sized']:
         table = html.Div([_note("Set capital, risk, stop and loss limit in Today to size the tickets.", _RED), table])
-    orders = orders_view(actions_by_day, held, pnl, limit_cny, running)
-    clock = {
-        'flatten': flatten_items(held), 'warn_min': FLATTEN_WARN_MIN, 'bars': sorted(bars),
-        'night_ends': sorted({NIGHT_END[r['product']] for r in rows if r.get('session') == 'night+day' and r['product'] in NIGHT_END}),
-        'pending': [{'key': a['key'], 'text': a['ticket']} for a in all_acts if a['state'] == 'pending'],
-    }
-    return table, orders, clock
+    orders = orders_view(d['actions_by_day'], d['held'], d['pnl'], d['limit_cny'], running)
+    return table, orders, d['clock']
 
 
 CLOCK_JS = """

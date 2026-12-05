@@ -329,18 +329,22 @@ def build_book(capital, risk_pct, stop_mult, loss_limit_pct, today=None, max_n=M
             book['warnings'].append(f"{prod} daily is on Watch: {a.get('status_reason', '')}")
         try:
             st = daily.daily_state(prod, a)
+            # lots are sized on the σ stop; the strategy's safety stop (when it has one) is the stop shown and the
+            # risk is what a hit of it would lose
             sz = size_position(prod, {}, st['last_px'], capital, risk_pct, stop_mult, close=close)
-            stop_pts, lots, mult = sz['stop_pts'], (0 if paper else sz['lots']), sz['multiplier']
+            lots, mult = (0 if paper else sz['lots']), sz['multiplier']
             direction, entry_px = st['position'], st['entry_px']
+            stop_pct = st.get('stop_pct')
+            stop_pts = stop_pct / 100 * (entry_px if direction and entry_px is not None else st['last_px']) if stop_pct else sz['stop_pts']
             row.update(
                 contract=st['contract'], last_price=st['last_px'], last_time=st['as_of'], signal=direction,
                 held=st['held'], since=st['since'], daily_sigma=sz['daily_sigma'], stop_pts=stop_pts, lots=lots,
-                stop_src='σ', entry_price=entry_px if direction else None,
+                stop_src='strategy' if stop_pct else 'σ', entry_price=entry_px if direction else None,
                 stop_price=entry_px - direction * stop_pts if direction and entry_px is not None else None,
                 target_price=None, risk_cny=lots * stop_pts * mult, notional=lots * st['last_px'] * mult,
                 stale=not st['fresh'])
             if lots == 0 and not paper:
-                book['warnings'].append(f"{prod} daily: one lot risks {stop_pts * mult / capital * 100:.2f}% of capital "
+                book['warnings'].append(f"{prod} daily: one lot risks {sz['stop_pts'] * mult / capital * 100:.2f}% of capital "
                                         f"at this stop, above the {risk_pct:g}% budget: no position")
             if not st['fresh']:
                 book['warnings'].append(f"{prod} daily: the series ends {st['day']:%Y-%m-%d}: start the Live monitor (or wait for "

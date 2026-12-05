@@ -110,7 +110,8 @@ result = load_step_result("futures")  # reads runs/<latest-eod>/futures_result.j
 | `multiasset/` | Multi-asset universe, risk parity, factor optimizer |
 | `derivatives/` | Options pricing (bond + IRS) and vol analysis |
 | `portfolio/` | Portfolio optimizer (nlopt-based) |
-| `web/tabs/futures_desk/` | Futures Desk tab (after Alpha): Today / Research / Monitor for the daily intraday-futures workflow; walk-forward + approvals in `futures/backtest/walkforward.py`, stored in `../input/futures_desk/`. All desk calculations read 1-minute bars (`futures/backtest/minute_bars.py`), cached in `../input/futures_desk/bars/` (~0.1 MB/contract) so a computer without `../database/futures/` tick files gives the same results; `python -m futures.backtest.minute_bars` (or Today > Sync bar cache) refreshes the cache. Monitor > Live monitor (opt-in, ▶ Start live / ■ Stop) fetches Wind minute bars only for the chosen products into `../input/futures_desk/live/` |
+| `web/tabs/futures_desk/` | Futures Desk tab (after Alpha): Today / Research / Monitor for the daily intraday-futures workflow; walk-forward + approvals in `futures/backtest/walkforward.py`, stored in `../input/futures_desk/`. All desk calculations read 1-minute bars (`futures/backtest/minute_bars.py`), cached in `../input/futures_desk/bars/` (~0.1 MB/contract) so a computer without `../database/futures/` tick files gives the same results; `python -m futures.backtest.minute_bars` (or Today > Sync bar cache) refreshes the cache. Monitor > Live monitor (opt-in, ▶ Start live / ■ Stop) fetches Wind minute bars only for the chosen products into `../input/futures_desk/live/`; the fetch loop is a server thread (`live_runner.py`, in memory only, never auto-starts) shared by the tab and the phone app |
+| `web/mobile/`, `web/services/mobile.py` | iPhone home-screen app at `/m` on port 8080: live desk with ▶ Start / ■ Stop, Done / fill, saved alpha/beta books, Risk charts (same `risk_figures` as the desktop Risk subtab, Mixed/Beta/Alpha × Net/Gross/Executable; plotly.js served from the installed package at `/m/vendor/`), alerts (`futures_desk/alerts.py`, Bark push). Token + Bark key in `~/.atlasnexus/mobile.json` (machine-local, never in `../input`, which is pushed to git); sizing read from `../input/futures_desk/desk_settings.json`, written by Today |
 | `surface/` | Yield surface calibration and visualization |
 | `settings/` | All configuration (paths, symbols, instrument definitions) |
 | `data/` | Data loaders and Wind/local file providers |
@@ -134,6 +135,7 @@ Configured in `settings/paths.py` relative to project root (`bin-v4.0/../`):
 |----------|--------|
 | `FI_SHOW_LOG_WINDOW` | `1` to force Tk log window, `0` to suppress |
 | `FI_DISABLE_WINDOWS_CURVE_MP` | `1` to force serial curve backtest on Windows |
+| `FI_KEEP_AWAKE` | `0` to let the computer idle-sleep while `daily-web` runs (default: kept awake via `utils/keep_awake.py`, so the live monitor and the phone app keep working) |
 
 ## Remote access
 

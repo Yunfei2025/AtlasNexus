@@ -179,7 +179,10 @@ def daily_actions(row, sizing, log, now=None):
             state = 'pending'
         order_dir = d if kind == 'open' else -d
         limit = round_tick(last + order_dir * LIMIT_TICKS * (tick or 0), prod)
-        stop = round_tick(last - d * sizing['stop_pts'], prod) if kind == 'open' and sizing and sizing.get('stop_pts') else None
+        if kind == 'open' and row.get('stop_pct'):   # the strategy's safety stop, from today's close (the entry)
+            stop = round_tick(last * (1 - d * row['stop_pct'] / 100), prod)
+        else:
+            stop = round_tick(last - d * sizing['stop_pts'], prod) if kind == 'open' and sizing and sizing.get('stop_pts') else None
         a = {'key': key, 'product': prod, 'contract': contract, 'kind': kind, 'time': close_t, 'direction': order_dir,
              'lots': n, 'signal_px': last, 'state': state, 'stop': stop, 'target': None, 'fill': lg.get('fill'),
              'done_at': lg.get('at'), 'final_at': final, 'limit': limit, 'daily': True,

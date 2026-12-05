@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Desk">
+<meta name="theme-color" content="#0a162e">
+<link rel="apple-touch-icon" href="/m/icon-180.png">
+<link rel="manifest" href="/m/manifest.json">
+<title>Desk</title>
+<style>
+:root {
+  --bg: #0a162e; --panel: #112244; --panel2: #0e1d3a; --line: #1f3561; --text: #e6edf7; --muted: #8a9bb8;
+  --dim: #5f7290; --blue: #60a5fa; --green: #34d399; --red: #f87171; --amber: #fbbf24;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --safe-t: env(safe-area-inset-top); --safe-b: env(safe-area-inset-bottom);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif; }
+body { padding: calc(var(--safe-t) + 52px) 0 calc(var(--safe-b) + 64px); -webkit-text-size-adjust: 100%; }
+header { position: fixed; top: 0; left: 0; right: 0; z-index: 10; padding: calc(var(--safe-t) + 8px) 16px 8px;
+  background: rgba(10,22,46,0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+header h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: 0.01em; }
+.clock { font-size: 11px; color: var(--muted); text-align: right; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; padding: 3px 8px;
+  border-radius: 999px; border: 1px solid currentColor; letter-spacing: 0.04em; }
+.pill.live { color: var(--green); } .pill.off { color: var(--muted); } .pill.stale { color: var(--amber); }
+.pill.live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+  animation: pulse 1.6s infinite; }
+@keyframes pulse { 50% { opacity: 0.3; } }
+main { padding: 10px 12px; }
+section { margin-bottom: 14px; }
+h2 { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em;
+  margin: 16px 4px 6px; display: flex; justify-content: space-between; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.tile .l { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.tile .v { font-size: 20px; font-weight: 700; font-family: var(--mono); margin-top: 2px; }
+.tile .s { font-size: 11px; color: var(--muted); margin-top: 1px; }
+.bar { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; margin-top: 6px; }
+.bar > i { display: block; height: 100%; background: var(--green); }
+.g { color: var(--green); } .r { color: var(--red); } .a { color: var(--amber); } .m { color: var(--muted); }
+.mono { font-family: var(--mono); }
+.banner { border-radius: 10px; padding: 10px 12px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.banner.red { background: rgba(248,113,113,0.16); color: #fecaca; border: 1px solid rgba(248,113,113,0.5); }
+.banner.amber { background: rgba(251,191,36,0.12); color: #fde68a; border: 1px solid rgba(251,191,36,0.45); }
+.banner.info { background: var(--panel2); color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
+button { font: inherit; border: none; border-radius: 10px; padding: 12px 14px; font-weight: 700; cursor: pointer; }
+button:disabled { opacity: 0.4; }
+.btn-start { width: 100%; background: var(--green); color: #052e1f; font-size: 16px; }
+.btn-stop { background: rgba(248,113,113,0.15); color: var(--red); border: 1px solid rgba(248,113,113,0.5); }
+.btn-ghost { background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
+.row { display: flex; gap: 8px; align-items: center; }
+.row.sb { justify-content: space-between; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; }
+.chip { padding: 7px 11px; border-radius: 999px; font-size: 13px; background: var(--panel2); color: var(--muted);
+  border: 1px solid var(--line); font-weight: 600; }
+.chip.on { background: rgba(96,165,250,0.18); color: var(--blue); border-color: var(--blue); }
+.seg { display: flex; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 2px; }
+.seg button { flex: 1; padding: 7px 0; background: none; color: var(--muted); font-size: 13px; border-radius: 8px; }
+.seg button.on { background: var(--panel); color: var(--text); }
+.ticket { border-left: 4px solid var(--line); }
+.ticket.buy { border-left-color: var(--green); } .ticket.sell { border-left-color: var(--red); }
+.ticket.forming { border-left-color: var(--amber); }
+.ticket .head { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.ticket .txt { font-family: var(--mono); font-size: 16px; font-weight: 700; margin: 6px 0; word-break: break-word; }
+.ticket .det { font-size: 12px; color: var(--muted); }
+.ticket .acts { display: flex; gap: 8px; margin-top: 10px; }
+.ticket input { flex: 1; min-width: 0; font: inherit; font-family: var(--mono); background: var(--panel2);
+  color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+.done-btn { background: var(--blue); color: #08203f; }
+.done-btn.on { background: var(--panel2); color: var(--green); border: 1px solid var(--green); }
+.tag { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; border: 1px solid currentColor; }
+.strat .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.strat .name { font-weight: 700; font-size: 16px; }
+.strat .sub { font-size: 11px; color: var(--muted); }
+.kv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 8px; margin-top: 8px; }
+.kv div { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.kv b { display: block; font-size: 13px; color: var(--text); font-family: var(--mono); font-weight: 600;
+  text-transform: none; letter-spacing: 0; }
+svg.spark { width: 100%; height: 64px; display: block; margin-top: 8px; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+td, th { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+th { font-size: 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+td:first-child, th:first-child { text-align: left; }
+details summary { color: var(--muted); font-size: 13px; padding: 8px 4px; }
+.alert { display: grid; grid-template-columns: 46px 1fr; gap: 8px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.alert .t { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.alert .ti { font-weight: 700; font-size: 14px; }
+.alert .b { font-size: 12px; color: var(--muted); margin-top: 2px; word-break: break-word; }
+.alert.action .ti { color: var(--blue); } .alert.warn .ti { color: var(--amber); }
+nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 10; display: flex;
+  background: rgba(10,22,46,0.95); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid var(--line); padding-bottom: var(--safe-b); }
+nav button { flex: 1; background: none; color: var(--dim); padding: 9px 0 7px; font-size: 11px; font-weight: 600;
+  border-radius: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; }
+nav button.on { color: var(--blue); }
+nav svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+nav .badge { position: absolute; top: 4px; left: calc(50% + 8px); background: var(--red); color: #fff; font-size: 10px;
+  border-radius: 999px; padding: 0 5px; min-width: 16px; line-height: 16px; }
+.empty { text-align: center; color: var(--muted); font-size: 13px; padding: 18px 8px; }
+#login { padding: 40px 20px; } #login input { width: 100%; font: inherit; padding: 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); margin: 12px 0; }
+.plot { width: 100%; min-height: 120px; }
+.chart-card { padding: 8px 4px 4px; }
+.chart-card h3 { margin: 2px 8px 6px; font-size: 13px; font-weight: 700; }
+.ctl { margin: 0 0 8px; }
+.ctl .lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin: 0 4px 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11px; color: var(--muted); margin: 0 8px 6px; }
+.legend i { display: inline-block; width: 8px; height: 8px; border-radius: 1px; margin-right: 5px; }
+.toast { position: fixed; left: 16px; right: 16px; bottom: calc(var(--safe-b) + 72px); z-index: 20; padding: 12px;
+  border-radius: 10px; background: #1d3a6b; color: var(--text); font-size: 13px; text-align: center;
+  transition: opacity .3s; opacity: 0; pointer-events: none; }
+.toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1 id="title">Desk</h1></div>
+  <div class="row"><div class="clock" id="clock"></div><span class="pill off" id="pill">STOPPED</span></div>
+</header>
+<main id="app"><div class="empty">Loading…</div></main>
+<nav id="nav">
+  <button data-tab="desk" class="on"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 8-9"/><path d="M15 7h5v5"/></svg>Desk<span class="badge" id="badge-desk" hidden></span></button>
+  <button data-tab="positions"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>Positions</button>
+  <button data-tab="risk"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Risk</button>
+  <button data-tab="alerts"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 1112 0v5l2 2H4z"/><path d="M10 20a2 2 0 004 0"/></svg>Alerts</button>
+</nav>
+<div class="toast" id="toast"></div>
+<script>
+(function () {
+  'use strict';
+  var TOKEN_KEY = 'an_mobile_token';
+  var qs = new URLSearchParams(location.search);
+  if (qs.get('t')) localStorage.setItem(TOKEN_KEY, qs.get('t'));
+  var token = localStorage.getItem(TOKEN_KEY) || '';
+  var startTab = (location.hash || '').slice(1);
+  var S = { tab: ['desk', 'positions', 'risk', 'alerts'].indexOf(startTab) >= 0 ? startTab : 'desk', snap: null, pick: null, minutes: 10, risk: { book: 'mixed', pos: 'net', dv01: 'net', data: null, busy: false }, busy: false, editing: false, lastLoad: 0 };
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); };
+  var num = function (v, d) { return v == null ? '—' : Number(v).toLocaleString('en-US', {minimumFractionDigits: d || 0, maximumFractionDigits: d || 0}); };
+  var sgn = function (v, d) { return v == null ? '—' : (v > 0 ? '+' : '') + num(v, d); };
+  var cls = function (v) { return v > 0 ? 'g' : (v < 0 ? 'r' : ''); };
+
+  function toast(msg) { var t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, 2600); }
+
+  function api(path, body) {
+    var opt = { method: body ? 'POST' : 'GET', headers: { 'X-Token': token } };
+    if (body) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    return fetch('/m/api/' + path, opt).then(function (r) {
+      if (r.status === 401) { showLogin('The access code was not accepted.'); throw new Error('unauthorised'); }
+      return r.json().then(function (j) { if (!r.ok) throw new Error(j.message || ('HTTP ' + r.status)); return j; });
+    });
+  }
+
+  function showLogin(msg) {
+    $('app').innerHTML = '<div id="login"><h2 style="margin:0 0 8px">Access code</h2>' +
+      '<div class="m" style="font-size:13px">' + esc(msg || 'Enter the token from ~/.atlasnexus/mobile.json on the desk computer.') + '</div>' +
+      '<input id="tok" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="token">' +
+      '<button class="btn-start" id="tok-go">Continue</button></div>';
+    $('tok-go').onclick = function () { token = $('tok').value.trim(); localStorage.setItem(TOKEN_KEY, token); load(true); };
+  }
+
+  function load(force) {
+    if (!token) { showLogin(); return; }
+    if (S.busy || (S.editing && !force)) return;
+    S.busy = true;
+    api('snapshot').then(function (j) { S.snap = j; S.lastLoad = Date.now(); render(); })
+      .catch(function (e) { if (e.message !== 'unauthorised') toast('Cannot reach the desk: ' + e.message); })
+      .then(function () { S.busy = false; });
+  }
+
+  // ── header ────────────────────────────────────────────────────────────────────────────────────────────
+  function bj() { return new Date(Date.now() + 8 * 3600e3); }
+  function clockText() {
+    var d = bj(), h = d.getUTCHours(), m = d.getUTCMinutes(), wd = d.getUTCDay(), now = h * 60 + m;
+    var pad = function (x) { return String(x).padStart(2, '0'); };
+    var open = wd >= 1 && wd <= 5 && now >= 540 && now < 915 && !(now >= 690 && now < 780);
+    var txt = 'Beijing ' + pad(h) + ':' + pad(m);
+    if (open) { var c = now < 690 ? 690 : 900; var l = c - now; txt += ' · ' + (now < 690 ? 'lunch' : 'close') + ' in ' + (l >= 60 ? Math.floor(l / 60) + 'h' + pad(l % 60) : l + 'm'); }
+    else txt += ' · market closed';
+    return txt;
+  }
+  function header() {
+    $('clock').textContent = clockText();
+    var st = S.snap && S.snap.desk && S.snap.desk.status, p = $('pill');
+    if (!st) return;
+    if (st.running && st.stale) { p.className = 'pill stale'; p.textContent = '⚠ STALE'; }
+    else if (st.running) { p.className = 'pill live'; p.textContent = 'LIVE ' + (st.last_fetch ? st.last_fetch.slice(0, 5) : ''); }
+    else { p.className = 'pill off'; p.textContent = 'STOPPED'; }
+  }
+
+  // ── desk ──────────────────────────────────────────────────────────────────────────────────────────────
+  function control(d) {
+    var st = d.status;
+    if (st.running) {
+      var next = st.next_fetch_in_s != null ? ' · next in ' + Math.ceil(st.next_fetch_in_s / 60) + ' min' : '';
+      return '<div class="card"><div class="row sb"><div><div style="font-weight:700">Live: ' + esc(st.products.join(', ')) + '</div>' +
+        '<div class="m" style="font-size:12px">every ' + st.minutes + ' min · started ' + esc(st.started || '') + ' from the ' + esc(st.by || 'desktop') +
+        '<br>last fetch ' + esc(st.last_fetch || '…') + next + '</div></div></div>' +
+        (st.error ? '<div class="banner red" style="margin-top:8px">' + esc(st.error) + '</div>' : '') +
+        '<div class="row" style="margin-top:10px"><button class="btn-ghost" style="flex:1" data-act="refresh">↻ Fetch now</button>' +
+        '<button class="btn-stop" style="flex:1" data-act="stop">■ Stop</button></div></div>';
+    }
+    if (S.pick === null) S.pick = (st.products && st.products.length ? st.products : d.default_products).slice();
+    var chips = d.choices.map(function (c) {
+      return '<span class="chip' + (S.pick.indexOf(c.value) >= 0 ? ' on' : '') + '" data-pick="' + esc(c.value) + '">' + esc(c.label) + '</span>'; }).join('');
+    var seg = [5, 10, 15].map(function (m) { return '<button class="' + (S.minutes === m ? 'on' : '') + '" data-min="' + m + '">' + m + ' min</button>'; }).join('');
+    return '<div class="card"><div class="row sb"><div style="font-weight:700">Live monitor is stopped</div>' +
+      '<span class="m" style="font-size:12px">' + S.pick.length + '/' + d.max_products + '</span></div>' +
+      '<div class="chips">' + (chips || '<span class="m">No approved products.</span>') + '</div>' +
+      '<div class="seg" style="margin-bottom:10px">' + seg + '</div>' +
+      '<button class="btn-start" data-act="start"' + (S.pick.length ? '' : ' disabled') + '>▶ Start live</button>' +
+      '<div class="m" style="font-size:11px;margin-top:8px">Wind is called on the desk computer only while running, for these products only.</div></div>';
+  }
+
+  function tiles(d) {
+    var used = d.limit_cny && d.pnl < 0 ? -d.pnl / d.limit_cny : 0;
+    var todo = d.todo.filter(function (a) { return a.state === 'pending'; }).length;
+    var forming = d.todo.length - todo;
+    var held = d.held.map(function (h) { return h.product + ' ' + (h.direction > 0 ? 'L' : 'S') + h.lots; }).join(', ');
+    return '<div class="tiles">' +
+      '<div class="tile"><div class="l">Your P&amp;L today</div><div class="v ' + cls(d.pnl) + '">' + sgn(d.pnl) + '</div><div class="s">CNY · from tickets done</div></div>' +
+      '<div class="tile"><div class="l">Loss limit</div><div class="v ' + (used >= 1 ? 'r' : used >= 0.5 ? 'a' : '') + '">' + Math.round(used * 100) + '%</div>' +
+      '<div class="bar"><i style="width:' + Math.min(100, used * 100) + '%;background:' + (used >= 1 ? 'var(--red)' : used >= 0.5 ? 'var(--amber)' : 'var(--green)') + '"></i></div>' +
+      '<div class="s">of ' + num(d.limit_cny) + ' CNY</div></div>' +
+      '<div class="tile"><div class="l">You hold</div><div class="v">' + d.held.length + '</div><div class="s">' + esc(held || 'flat') + '</div></div>' +
+      '<div class="tile"><div class="l">To do</div><div class="v ' + (todo ? 'a' : '') + '">' + todo + '</div><div class="s">' + (forming ? '+' + forming + ' provisional' : 'tickets') + '</div></div>' +
+      '</div>';
+  }
+
+  function flattenBanner(d) {
+    var t = bj(), now = t.getUTCHours() * 60 + t.getUTCMinutes();
+    return d.flatten.filter(function (f) { var p = f.close.split(':'); var l = +p[0] * 60 + +p[1] - now; return l <= 10 && l > -15; })
+      .map(function (f) { return '<div class="banner red">FLATTEN before ' + esc(f.close) + ': ' + esc(f.text) + '</div>'; }).join('');
+  }
+
+  function ticket(a, muted) {
+    var side = a.direction > 0 ? 'buy' : 'sell';
+    var tag = a.state === 'forming' ? '<span class="tag a">PROVISIONAL until ' + esc(a.final_at) + '</span>'
+      : a.state === 'missed' ? '<span class="tag m">not needed</span>' : a.state === 'unsized' ? '<span class="tag a">unsized</span>'
+      : a.state === 'done' ? '<span class="tag g">done ' + esc(a.done_at || '') + '</span>' : '<span class="tag ' + (a.direction > 0 ? 'g' : 'r') + '">TO DO</span>';
+    var det = ['signal ' + a.signal_s];
+    if (a.stop != null) det.push('stop ' + a.stop_s);
+    if (a.target != null) det.push('target ' + a.target_s);
+    if (a.drift_ticks != null) det.push('moved ' + sgn(a.drift_ticks) + ' ticks');
+    if (a.slip_ticks != null) det.push('slippage ' + sgn(a.slip_ticks) + ' ticks');
+    var id = esc(a.day + '|' + a.key);
+    var acts = (a.state === 'missed' || a.state === 'unsized') ? '' :
+      '<div class="acts"><button class="done-btn' + (a.state === 'done' ? ' on' : '') + '" data-done="' + id + '">' + (a.state === 'done' ? '✓ Done' : 'Mark done') + '</button>' +
+      '<input type="number" inputmode="decimal" step="any" placeholder="fill price" value="' + (a.fill != null ? a.fill : '') + '" data-fill="' + id + '">' +
+      '<button class="btn-ghost" data-savefill="' + id + '">Save</button></div>';
+    return '<div class="card ticket ' + (a.state === 'forming' ? 'forming' : side) + '" style="' + (muted ? 'opacity:.65' : '') + '">' +
+      '<div class="head"><span>' + (a.kind === 'open' ? 'OPEN' : 'CLOSE') + (a.daily ? ' · daily' : '') + ' · bar ' + esc(a.time) + '</span>' + tag + '</div>' +
+      '<div class="txt ' + (muted ? 'm' : (a.direction > 0 ? 'g' : 'r')) + '">' + esc(a.ticket) + '</div>' +
+      '<div class="det">' + esc(det.join(' · ')) + '</div>' +
+      (a.warn && !muted ? '<div class="a" style="font-size:12px;margin-top:4px;font-weight:600">⚠ ' + esc(a.warn) + '</div>' : '') + acts + '</div>';
+  }
+
+  function spark(r) {
+    var pts = r.closes || []; if (pts.length < 2) return '';
+    var vals = pts.map(function (p) { return p[1]; });
+    var lv = [r.entry, r.stop, r.target].filter(function (v) { return v != null; });
+    var lo = Math.min.apply(null, vals.concat(lv)), hi = Math.max.apply(null, vals.concat(lv));
+    if (hi === lo) { hi += 1; lo -= 1; }
+    var W = 300, H = 64, pad = 4;
+    var x = function (i) { return pad + i * (W - 2 * pad) / (pts.length - 1); };
+    var y = function (v) { return pad + (hi - v) * (H - 2 * pad) / (hi - lo); };
+    var d = vals.map(function (v, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); }).join('');
+    var col = r.day_return > 0 ? 'var(--green)' : r.day_return < 0 ? 'var(--red)' : 'var(--blue)';
+    var hl = function (v, c) { return v == null ? '' : '<line x1="0" x2="' + W + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '" stroke="' + c + '" stroke-dasharray="4 3" stroke-width="1"/>'; };
+    return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' + hl(r.entry, 'var(--muted)') +
+      hl(r.stop, 'var(--red)') + hl(r.target, 'var(--green)') + '<path d="' + d + '" fill="none" stroke="' + col + '" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>';
+  }
+
+  function strat(r) {
+    var pos = r.position > 0 ? '<span class="tag g">LONG</span>' : r.position < 0 ? '<span class="tag r">SHORT</span>' : '<span class="tag m">FLAT</span>';
+    var hc = { ok: 'g', approved: 'g', watch: 'a', halt: 'r', halted: 'r', paper: 'a' }[r.health] || 'm';
+    var label = [r.candidate, r.contract];
+    if (r.night) label.push('night (display only)');
+    if (r.daily) label.push('daily, holding ' + sgn(r.held));
+    if (r.paper) label.push('PAPER');
+    return '<div class="card strat"><div class="top"><div><span class="name">' + esc(r.product) + '</span> ' + pos +
+      (r.health ? ' <span class="tag ' + hc + '">' + esc(r.health) + '</span>' : '') +
+      '<div class="sub">' + esc(label.join(' · ')) + '</div></div>' +
+      '<div style="text-align:right"><div class="mono ' + (r.gap ? 'a' : cls(r.day_return)) + '" style="font-weight:700;font-size:16px">' + sgn(r.day_return * 100, 2) + '%' + (r.gap ? ' ⚠' : '') + '</div>' +
+      '<div class="sub">' + (r.pnl_cny != null ? sgn(r.pnl_cny) + ' CNY paper' : '') + '</div></div></div>' +
+      '<div class="kv"><div>Last<b>' + esc(r.last_s) + '</b></div><div>Entry<b>' + esc(r.entry_s) + '</b></div>' +
+      '<div>Stop<b class="r">' + esc(r.stop_s) + '</b></div><div>Target<b class="g">' + esc(r.target_s) + '</b></div></div>' +
+      spark(r) +
+      '<div class="sub" style="margin-top:4px">' + (r.closed ? esc((r.day || '').slice(5, 10)) + ' closed' : 'bars to ' + esc(r.as_of)) +
+      ' · ' + (r.lots != null && !r.night ? r.lots + (r.lots === 1 ? ' lot · ' : ' lots · ') : '') + (r.round_trips != null ? r.round_trips + ' round trips' : '') +
+      (r.exited_at ? ' · <span class="a">stop/target hit ' + esc(r.exited_at) + '</span>' : '') + '</div>' +
+      (r.gap ? '<div class="a" style="font-size:12px;margin-top:4px">Bar cache missing ' + esc(r.gap.missing.map(function (x) { return x.slice(5, 10); }).join(', ')) + ': not evidence until synced.</div>' : '') +
+      '</div>';
+  }
+
+  function deskView() {
+    var j = S.snap; if (j.desk_error) return '<div class="banner red">Desk unavailable: ' + esc(j.desk_error) + '</div>';
+    var d = j.desk, out = [];
+    out.push(flattenBanner(d));
+    if (d.limit_cny && d.pnl < 0 && -d.pnl >= d.limit_cny) out.push('<div class="banner red">Daily loss limit reached: stop opening new positions today.</div>');
+    if (d.status.running && d.status.stale) out.push('<div class="banner amber">No fetch since ' + esc(d.status.last_fetch || 'the start') + '. Is the desk computer awake and Wind logged in?</div>');
+    out.push(control(d));
+    out.push(tiles(d));
+    out.push('<h2><span>Orders to place</span><span>' + d.todo.length + '</span></h2>');
+    out.push(d.todo.length ? d.todo.map(function (a) { return ticket(a, false); }).join('')
+      : '<div class="card empty">Nothing to do now.' + (d.status.running ? '' : ' Start live during the session to get new tickets.') + '</div>');
+    out.push('<h2><span>Strategies</span><span>' + d.rows.length + '</span></h2>');
+    out.push(d.rows.length ? d.rows.map(strat).join('') : '<div class="card empty">No live bars yet for the chosen products.</div>');
+    if (d.log.length) out.push('<details><summary>Today\'s log (' + d.log.length + ')</summary>' + d.log.map(function (a) { return ticket(a, true); }).join('') + '</details>');
+    d.notes.forEach(function (n) { out.push('<div class="banner ' + (n.level === 'error' ? 'red' : 'amber') + '">' + esc(n.text) + '</div>'); });
+    var s = d.settings;
+    out.push('<div class="m" style="font-size:11px;padding:8px 4px">Sizing from Today: capital ' + num(s.capital) + ' · risk ' + s.risk_pct + '% · stop ' + s.stop_mult + '×σ · loss limit ' + s.loss_limit + '%. Set stop / target as conditional orders in your broker app. Updated ' + esc(d.now.slice(11, 16)) + '.</div>');
+    return out.join('');
+  }
+
+  // ── positions ─────────────────────────────────────────────────────────────────────────────────────────
+  function positionsView() {
+    var p = S.snap.positions; if (!p) return '<div class="banner red">Positions unavailable: ' + esc(S.snap.positions_error || '') + '</div>';
+    var out = [];
+    var mtm = p.alpha.reduce(function (t, a) { var v = parseFloat(a['MtM Value (MM CNY)']); return t + (isFinite(v) ? v : 0); }, 0);
+    out.push('<h2><span>Alpha book</span><span>' + esc(p.alpha_at || '') + '</span></h2>');
+    if (p.alpha.length) out.push('<div class="tiles" style="margin-bottom:8px"><div class="tile"><div class="l">Alpha MtM</div><div class="v ' + cls(mtm) + '">' + sgn(mtm, 2) + '</div><div class="s">MM CNY, at last save</div></div>' +
+      '<div class="tile"><div class="l">Trades</div><div class="v">' + p.alpha.length + '</div><div class="s">open spreads</div></div></div>');
+    out.push(p.alpha.length ? p.alpha.map(function (a) {
+      var dir = String(a.Direction || '').toUpperCase();
+      return '<div class="card strat"><div class="top"><div><span class="name">' + esc(a.ID) + '</span> <span class="tag ' + (dir === 'BUY' ? 'g' : 'r') + '">' + esc(dir) + '</span>' +
+        '<div class="sub">' + esc([a['Spread Type'], a.Style, a['Open date'] ? 'since ' + a['Open date'] : ''].filter(Boolean).join(' · ')) + '</div></div>' +
+        '<div style="text-align:right"><div class="mono" style="font-weight:700">' + esc(a['MtM Value (MM CNY)'] != null ? a['MtM Value (MM CNY)'] : '—') + '</div><div class="sub">MtM MM CNY</div></div></div>' +
+        '<div class="kv"><div>Open<b>' + esc(a['Open price (bp)']) + '</b></div><div>Now<b>' + esc(a['Close Price (bp)']) + '</b></div>' +
+        '<div>Stop<b class="r">' + esc(a['Stop (bp)']) + '</b></div><div>Target<b class="g">' + esc(a['Target (bp)']) + '</b></div>' +
+        '<div>Z<b>' + esc(a['Z-Score']) + '</b></div><div>DV01 k<b>' + esc(a['DV01 (k CNY/bp)']) + '</b></div>' +
+        '<div>Carry MM<b>' + esc(a['MtM Carry (MM CNY)'] != null ? a['MtM Carry (MM CNY)'] : '—') + '</b></div><div>Vol mm<b>' + esc(a['Volume (mm)'] || '—') + '</b></div></div></div>';
+    }).join('') : '<div class="card empty">No saved alpha book.</div>');
+    out.push('<h2><span>Beta book</span><span>' + esc(p.beta_at || '') + '</span></h2>');
+    out.push(p.beta.length ? '<div class="card"><table><tr><th>Asset</th><th>Capital MM</th><th>DV01 MM</th><th>Wt %</th></tr>' +
+      p.beta.map(function (b) { return '<tr><td>' + esc(b['Asset Name']) + '<div class="m" style="font-size:10px">' + esc(b.Instrument) + '</div></td><td class="mono">' +
+        num((b['Capital (CNY)'] || 0) / 1e6) + '</td><td class="mono">' + num(b['DV01 (MM CNY)'], 3) + '</td><td class="mono">' + num(b['Weight (%)'], 1) + '</td></tr>'; }).join('') +
+      '</table></div>' : '<div class="card empty">No saved beta book.</div>');
+    out.push('<h2><span>Holdings (tickets)</span><span>' + p.tickets.length + '</span></h2>');
+    out.push(p.tickets.length ? '<div class="card"><table><tr><th>Code</th><th>Holding</th></tr>' +
+      p.tickets.map(function (t) { return '<tr><td class="mono">' + esc(t.code) + (t.override ? '<div class="m" style="font-size:10px">→ ' + esc(t.override) + '</div>' : '') + '</td><td class="mono ' + cls(t.holding) + '">' + sgn(t.holding) + '</td></tr>'; }).join('') +
+      '</table></div>' : '<div class="card empty">No holdings on file.</div>');
+    out.push('<div class="m" style="font-size:11px;padding:8px 4px">Alpha and beta are the books as last saved on the desk (Run Optimization / Portfolio save), not live marks.</div>');
+    return out.join('');
+  }
+
+  function alertsView() {
+    var a = S.snap.alerts || [];
+    var out = ['<h2><span>Today</span><span>' + a.length + '</span></h2>'];
+    out.push(a.length ? '<div class="card">' + a.map(function (x) {
+      return '<div class="alert ' + esc(x.level) + '"><div class="t">' + esc(x.t.slice(0, 5)) + '</div><div><div class="ti">' + esc(x.title) + '</div><div class="b">' + esc(x.body) + '</div></div></div>'; }).join('') + '</div>'
+      : '<div class="card empty">No alerts today.</div>');
+    out.push('<div class="banner info">' + (S.snap.bark ? 'Push alerts are on (Bark). They arrive even when this app is closed.'
+      : 'Push alerts are off. Install the free Bark app, copy its key, and put it in ~/.atlasnexus/mobile.json on the desk computer as "bark_key", then restart the console.') + '</div>');
+    return out.join('');
+  }
+
+  // ── risk (the desktop Risk tab's charts, built on the desk by the same code) ──────────────────────────
+  var plotlyLoading = null;
+  function ensurePlotly(src) {
+    if (window.Plotly) return Promise.resolve();
+    if (!plotlyLoading) plotlyLoading = new Promise(function (ok, fail) {
+      var sc = document.createElement('script'); sc.src = src; sc.onload = ok;
+      sc.onerror = function () { plotlyLoading = null; fail(new Error('chart library did not load')); };
+      document.head.appendChild(sc);
+    });
+    return plotlyLoading;
+  }
+  function loadRisk() {
+    var R = S.risk; if (R.busy) return;
+    R.busy = true; R.error = null; renderRisk();
+    api('risk?book=' + R.book + '&pos=' + R.pos + '&dv01=' + R.dv01)
+      .then(function (j) { if (j.error) throw new Error(j.error); R.data = j; R.at = new Date(); return ensurePlotly(j.plotly); })
+      .catch(function (e) { R.error = e.message; })
+      .then(function () { R.busy = false; renderRisk(); });
+  }
+  function seg(name, opts, cur) {
+    return '<div class="seg">' + opts.map(function (o) {
+      return '<button class="' + (o[0] === cur ? 'on' : '') + '" data-risk="' + name + ':' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
+  }
+  function kpiTiles(k) {
+    if (!k) return '';
+    var t = function (l, v, c, sub) { return '<div class="tile"><div class="l">' + l + '</div><div class="v ' + c + '">' + v + '</div><div class="s">' + sub + '</div></div>'; };
+    var cap = k.alpha_long != null;
+    return '<div class="tiles" style="margin-bottom:8px">' +
+      t('Total long', '+' + num(k.long / 1000, 1) + 'k', 'g', cap ? 'MM capital · β ' + num(k.beta_long / 1000, 1) + 'k + α margin ' + num(k.alpha_long / 1000, 2) + 'k' : 'MM notional') +
+      t('Total short', '−' + num(k.short / 1000, 1) + 'k', 'r', cap ? 'MM capital · β ' + num(k.beta_short / 1000, 1) + 'k + α margin ' + num(k.alpha_short / 1000, 2) + 'k' : 'MM notional') +
+      t('Net exposure', (k.net >= 0 ? '+' : '−') + num(Math.abs(k.net) / 1000, 1) + 'k', cls(k.net), cap ? 'capital basis' : 'β + α') +
+      t('Total DV01', num(k.dv01, 2), '', 'MM/bp net' + (k.gross_dv01 != null ? ' · gross ' + num(k.gross_dv01, 2) : '')) + '</div>';
+  }
+  function subsCard(subs) {
+    if (!subs || !subs.length) return '<div class="card" style="font-size:12px"><span class="g">No disallowed net shorts</span> <span class="m">· nothing to substitute.</span></div>';
+    var orders = {};
+    var rows = subs.map(function (r) {
+      var txt = r.substitutes.length ? r.substitutes.map(function (x) {
+        var o = orders[x.code] = orders[x.code] || [0, 0]; o[0] += x.notional_mm; o[1] += x.dv01;
+        return x.code + ' ' + sgn(x.notional_mm); }).join(' + ') : '—';
+      return '<tr><td class="mono ' + (r.substitutes.length ? '' : 'r') + '">' + esc(r.code) + '<div class="m" style="font-size:10px">' + esc(r.bond || '') + '</div></td>' +
+        '<td class="mono r">' + sgn(r.net_mm) + '</td><td class="mono">' + sgn(r.dv01, 3) + '</td><td class="mono" style="color:' + (r.substitutes.length ? 'var(--blue)' : 'var(--red)') + '">' + esc(txt) + '</td></tr>';
+    }).join('');
+    var ol = Object.keys(orders).sort().map(function (c) { return c + ' ' + sgn(orders[c][0]) + 'MM (' + sgn(orders[c][1], 3) + '/bp)'; }).join(' · ');
+    return '<div class="card"><div class="m" style="font-size:11px;margin-bottom:6px">Cash bonds are shorted only in CGB 5Y/10Y/30Y; other net shorts in the combined book are executed as DV01-matched substitutes.</div>' +
+      '<table><tr><th>Instrument</th><th>Net MM</th><th>DV01</th><th>Execute as MM</th></tr>' + rows + '</table>' +
+      (ol ? '<div class="mono" style="font-size:12px;color:var(--blue);margin-top:8px">Orders: ' + esc(ol) + '</div>' : '') + '</div>';
+  }
+  function phoneLayout(fig, kind) {
+    var L = fig.layout || {};
+    L.autosize = true; delete L.width;
+    L.font = Object.assign({}, L.font, { size: 10 });
+    var m = Object.assign({}, L.margin || {});
+    if (kind === 'netpos') {
+      m.l = Math.min(m.l || 80, 78); m.r = 34;
+      // a phone is narrow: give the outside value labels more room than the desktop's 15% so they clear the names
+      var xa = L.xaxis || {}, r = xa.range;
+      if (r && r.length === 2) {
+        var span = (r[1] - r[0]) || 1;
+        L.xaxis = Object.assign({}, xa, { range: [r[0] < 0 ? r[0] - 0.22 * span : r[0], r[1] > 0 ? r[1] + 0.12 * span : r[1]], nticks: 5 });
+      }
+    }
+    if (kind === 'factor') {
+      m.l = Math.min(m.l || 80, 70); m.r = 78;
+      // √-scale axis: fewer ticks (no overlap on a phone) and headroom for the longest bar's value label
+      var xs = ((fig.data || [])[0] || {}).x || [], mx = Math.max.apply(null, [0].concat(xs));
+      var fx = L.xaxis || {}, tv = [], tt = [];
+      (fx.tickvals || []).forEach(function (v, i) { var lab = (fx.ticktext || [])[i]; if (['0.05', '0.1', '1.4'].indexOf(lab) < 0) { tv.push(v); tt.push(lab); } });
+      L.xaxis = Object.assign({}, fx, { range: [0, (mx || 1) * 1.32], tickangle: 0 }, tv.length ? { tickvals: tv, ticktext: tt } : {});
+    }
+    if (kind === 'dv01') { m.l = 40; m.r = 8; }
+    L.margin = m;
+    L.dragmode = false;
+    return L;
+  }
+  function drawRisk() {
+    var d = S.risk.data; if (!d || !window.Plotly) return;
+    ['netpos', 'dv01', 'factor'].forEach(function (k) {
+      var el = $('plot-' + k); if (!el || !d[k]) return;
+      Plotly.react(el, d[k].data, phoneLayout(JSON.parse(JSON.stringify(d[k])), k), { displayModeBar: false, responsive: true, scrollZoom: false });
+    });
+  }
+  function renderRisk() {
+    if (S.tab !== 'risk') return;
+    var R = S.risk, d = R.data, out = [];
+    out.push('<div class="ctl"><div class="lbl">Book</div>' + seg('book', [['mixed', 'Mixed'], ['beta', 'Beta'], ['alpha', 'Alpha']], R.book) + '</div>');
+    if (R.error) out.push('<div class="banner red">Risk unavailable: ' + esc(R.error) + '</div>');
+    if (R.busy && !d) out.push('<div class="card empty">Building the risk charts on the desk…</div>');
+    if (d && d.empty) out.push('<div class="card empty">' + esc(d.empty) + '</div>');
+    if (d && !d.empty) {
+      out.push(kpiTiles(d.kpis));
+      var exec = function (v) { return v === 'substitute' && R.book !== 'mixed' ? '<div class="m" style="font-size:11px;margin:0 8px 6px">Executable is the combined book: the book switch does not apply.</div>' : ''; };
+      out.push('<h2><span>Position by instrument</span><span>MM CNY</span></h2>');
+      out.push('<div class="ctl">' + seg('pos', [['net', 'Net'], ['gross', 'Gross'], ['substitute', 'Executable']], R.pos) + '</div>');
+      out.push('<div class="card chart-card">' + exec(R.pos) +
+        '<div class="legend"><span><i style="background:#3d8bd4"></i>Beta only</span><span><i style="background:#e0a23c"></i>Alpha long</span><span><i style="background:#d56b6b"></i>Alpha short</span><span><i style="background:#41b078"></i>Mixed long</span></div>' +
+        '<div class="plot" id="plot-netpos"></div></div>');
+      if (R.pos === 'substitute' || (d.subs && d.subs.length)) out.push(subsCard(d.subs));
+      out.push('<h2><span>DV01 duration ladder</span><span>MM/bp</span></h2>');
+      out.push('<div class="ctl">' + seg('dv01', [['net', 'Net'], ['gross', 'Gross'], ['substitute', 'Executable']], R.dv01) + '</div>');
+      out.push('<div class="card chart-card">' + exec(R.dv01) + '<div class="plot" id="plot-dv01"></div></div>');
+      out.push('<h2><span>Factor risk attribution</span><span>stored Beta book</span></h2>');
+      out.push('<div class="card chart-card"><div class="plot" id="plot-factor"></div></div>');
+      out.push('<div class="m" style="font-size:11px;padding:4px 4px 10px">' + d.n_beta + ' beta · ' + d.n_alpha + ' alpha positions, from the books as last saved on the desk · ' +
+        (R.busy ? 'updating…' : 'loaded ' + (R.at ? R.at.toTimeString().slice(0, 5) : '')) + '</div>');
+      out.push('<button class="btn-ghost" style="width:100%" data-act="risk-reload"' + (R.busy ? ' disabled' : '') + '>↻ Reload risk</button>');
+    }
+    var y = window.scrollY;
+    $('app').innerHTML = out.join('');
+    window.scrollTo(0, y);
+    drawRisk();
+  }
+
+  function render() {
+    header();
+    if (!S.snap) return;
+    var todo = S.snap.desk ? S.snap.desk.todo.filter(function (a) { return a.state === 'pending'; }).length : 0;
+    var b = $('badge-desk'); b.hidden = !todo; b.textContent = todo;
+    if (S.tab === 'risk') return;   // its own loader and renderer: a desk refresh must not redraw the charts
+    var y = window.scrollY;
+    $('app').innerHTML = S.tab === 'desk' ? deskView() : S.tab === 'positions' ? positionsView() : alertsView();
+    window.scrollTo(0, y);
+  }
+
+  // ── actions ───────────────────────────────────────────────────────────────────────────────────────────
+  function findAction(id) {
+    var d = S.snap.desk, all = d.todo.concat(d.log);
+    for (var i = 0; i < all.length; i++) if (all[i].day + '|' + all[i].key === id) return all[i];
+    return null;
+  }
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest('[data-tab],[data-act],[data-pick],[data-min],[data-done],[data-savefill],[data-risk]');
+    if (!el) return;
+    if (el.dataset.tab) {
+      S.tab = el.dataset.tab;
+      document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b === el); });
+      window.scrollTo(0, 0);
+      if (S.tab === 'risk') { if (!S.risk.data) loadRisk(); else renderRisk(); } else render();
+      return;
+    }
+    if (el.dataset.risk) {
+      var kv = el.dataset.risk.split(':');
+      if (S.risk[kv[0]] !== kv[1]) { S.risk[kv[0]] = kv[1]; loadRisk(); }
+      return;
+    }
+    if (el.dataset.act === 'risk-reload') { loadRisk(); return; }
+    if (el.dataset.pick) {
+      var p = el.dataset.pick, i = S.pick.indexOf(p);
+      if (i >= 0) S.pick.splice(i, 1); else if (S.pick.length < S.snap.desk.max_products) S.pick.push(p); else toast('At most ' + S.snap.desk.max_products + ' products.');
+      render(); return;
+    }
+    if (el.dataset.min) { S.minutes = +el.dataset.min; render(); return; }
+    var act = el.dataset.act;
+    if (act === 'start') {
+      el.disabled = true;
+      api('start', { products: S.pick, minutes: S.minutes }).then(function (r) { toast(r.message); setTimeout(function () { load(true); }, 1500); })
+        .catch(function (e) { toast(e.message); el.disabled = false; });
+    } else if (act === 'stop') {
+      if (!confirm('Stop the live monitor? No more Wind requests until you start it again.')) return;
+      api('stop', {}).then(function (r) { toast(r.message); S.pick = null; load(true); }).catch(function (e) { toast(e.message); });
+    } else if (act === 'refresh') {
+      api('refresh', {}).then(function () { toast('Fetching…'); setTimeout(function () { load(true); }, 4000); }).catch(function (e) { toast(e.message); });
+    } else if (el.dataset.done) {
+      var a = findAction(el.dataset.done); if (!a) return;
+      api('done', { day: a.day, key: a.key, done: a.state !== 'done', lots: a.lots, px: a.signal_px, dir: a.direction })
+        .then(function () { toast(a.state !== 'done' ? 'Marked done' : 'Unmarked'); load(true); }).catch(function (e) { toast(e.message); });
+    } else if (el.dataset.savefill) {
+      var b = findAction(el.dataset.savefill); if (!b) return;
+      var inp = document.querySelector('input[data-fill="' + CSS.escape(el.dataset.savefill) + '"]');
+      var v = parseFloat(inp && inp.value);
+      api('fill', { day: b.day, key: b.key, fill: isFinite(v) && v > 0 ? v : null, px: b.signal_px, dir: b.direction })
+        .then(function () { S.editing = false; toast(isFinite(v) ? 'Fill saved' : 'Fill cleared'); load(true); }).catch(function (e) { toast(e.message); });
+    }
+  });
+  // don't redraw under the keyboard while a fill price is being typed
+  document.addEventListener('focusin', function (e) { if (e.target.matches('input[data-fill]')) S.editing = true; });
+  document.addEventListener('focusout', function (e) { if (e.target.matches('input[data-fill]')) setTimeout(function () { S.editing = false; }, 300); });
+
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) load(true); });
+  setInterval(function () { if (!document.hidden) load(false); }, 20000);
+  setInterval(header, 15000);
+  document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === S.tab); });
+  if (S.tab === 'risk') loadRisk();
+  load(true);
+})();
+</script>
+</body>
+</html>

@@ -154,6 +154,12 @@ def forward_replay_daily(product, rec, live_dir=None):
     return {'series': series, 'trades': st['trades'], 'win': st['win']}
 
 
+def stop_pct_of(rec):
+    """The daily approval's safety stop in % of the entry price, or None (approvals from before the stop)."""
+    ex = rec.get('exits') or {}
+    return float(ex['stop']) if ex.get('stop') and ex.get('unit') == 'pct' else None
+
+
 def _contract_name(product, symbol):
     """The real contract an order must name (the series itself is the continuous code)."""
     try:
@@ -181,6 +187,8 @@ def daily_state(product, rec, now=None, live_dir=None):
     changed = sig.index[(sig != sig.shift()).to_numpy()]
     since = changed[-1] if len(changed) else None
     entry_px = float(res['close'].loc[since]) if target != 0 and since is not None else None
+    stop_pct = stop_pct_of(rec)
+    stop_px = entry_px * (1 - np.sign(target) * stop_pct / 100) if stop_pct and entry_px is not None else None
     close_hm = day_close(product)
     close_t = day + pd.Timedelta(hours=int(close_hm[:2]), minutes=int(close_hm[3:]))
     tail = load_tail(symbol, live_dir) if symbol else None
@@ -198,7 +206,7 @@ def daily_state(product, rec, now=None, live_dir=None):
         'since': since, 'entry_px': entry_px, 'last_px': float(df['close'].iloc[-1]),
         'as_of': as_of, 'fetched_at': pd.Timestamp(now),
         'day_return': float(res['strategy_returns'].iloc[-1]) / units, 'round_trips': int(held != target),
-        'stop_px': None, 'target_px': None, 'exited_at': None, 'trades': [],
+        'stop_px': stop_px, 'stop_pct': stop_pct, 'target_px': None, 'exited_at': None, 'trades': [],
         'final_at': close_t - pd.Timedelta(minutes=FINAL_MIN_BEFORE_CLOSE), 'close_at': close_t,
         'bars': df.tail(40)[['open', 'high', 'low', 'close']],
     }

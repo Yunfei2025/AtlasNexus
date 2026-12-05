@@ -125,6 +125,9 @@ app.title = "AtlasNexus"
 @app.server.after_request
 def _disable_http_cache(response):
     """Disable HTTP caching so layout/data are always requested fresh."""
+    if response.headers.get("X-AN-Cache") == "immutable":   # versioned static files (phone app's plotly.js)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
@@ -185,6 +188,14 @@ register_volatility_callbacks(app)
 register_trend_callbacks(app)
 register_market_data_callbacks(app)
 register_pricer_callbacks(app)
+
+# iPhone home-screen app at /m: live desk with ▶ Start / ■ Stop, positions and alerts (web/services/mobile.py).
+try:
+    from web.services.mobile import register_mobile
+    register_mobile(app.server)
+except Exception:
+    import logging as _logging
+    _logging.getLogger(__name__).exception("Mobile app routes not registered")
 
 
 def build_header():

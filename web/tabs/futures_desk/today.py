@@ -210,6 +210,11 @@ def register_today_callbacks(app):
             bad = html.Div("Capital, risk, stop and loss limit must all be positive numbers.",
                            style={'color': _RED, 'fontSize': '11px'})
             return bad, html.Div(), ''
+        try:   # the server's live loop and the phone app size tickets from this file
+            from .live_desk import save_settings
+            save_settings(*vals)
+        except Exception:
+            pass
         status = (stamp or {}).get('msg', '')
         try:
             book = build_book(capital, risk_pct, stop_mult, loss_limit)
