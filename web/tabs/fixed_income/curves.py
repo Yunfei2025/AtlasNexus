@@ -54,7 +54,7 @@ def build_curves_layout():
                                 style={
                                     "background": "var(--surface-panel)",
                                     "border": "1px solid var(--border-strong)",
-                                    "borderRadius": "6px 6px 0 0",
+                                    "borderRadius": "4px 4px 0 0",
                                     "borderBottom": "none",
                                     "padding": "10px 12px",
                                 },
@@ -71,7 +71,6 @@ def build_curves_layout():
                                             "height": "auto",
                                             "width": "60px",
                                             "textAlign": "left",
-                                            "border": "1px solid #061E44",
                                         },
                                     ),
                                 ],
@@ -79,7 +78,7 @@ def build_curves_layout():
                                 style={
                                     "background": "var(--surface-panel)",
                                     "border": "1px solid var(--border-strong)",
-                                    "borderRadius": "0 0 6px 6px",
+                                    "borderRadius": "0 0 4px 4px",
                                     "borderTop": "1px solid var(--border-default)",
                                     "padding": "10px 12px",
                                     "flex": "1",
@@ -121,7 +120,7 @@ def build_curves_layout():
                             ),
                             dcc.Graph(
                                 id="curves-graph",
-                                style={"height": "660px"},
+                                style={"height": "clamp(520px, 70vh, 720px)"},
                                 config={
                                     "displayModeBar": False,
                                     "displaylogo": False,
@@ -164,12 +163,12 @@ def build_curves_layout():
                 style={
                     "display": "flex",
                     "flexDirection": "row",
-                    "gap": "16px",
+                    "gap": "12px",
                     "alignItems": "flex-start",
                 },
             ),
         ],
-        style={"padding": "16px", "margin": "10px"},
+        style={"padding": "10px 0 16px"},
     )
 
 

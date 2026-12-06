@@ -322,7 +322,7 @@ def register_combination_callbacks(app):
                 xaxis={'title': '', 'gridcolor': GRID, 'tickformat': '%b\n%Y'},
                 yaxis={'title': 'Correlation', 'gridcolor': GRID, 'range': [-1, 1]},
                 template=THEME['chart_template'], paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
-                height=260, margin={'l': 55, 'r': 20, 't': 40, 'b': 35}, showlegend=False,
+                height=320, margin={'l': 55, 'r': 20, 't': 40, 'b': 35}, showlegend=False,
             )
             rolling_corr_section = dcc.Graph(figure=rolling_chart, config={'displayModeBar': False})
         else:
@@ -384,16 +384,23 @@ def register_combination_callbacks(app):
                               cap_mm=result['total_capital_mm']),
                 alloc_card,
                 reco,
-            ], style={'display': 'flex', 'gap': '10px', 'flexWrap': 'wrap', 'marginBottom': '14px'}),
-            # Row 2: diversification frontier (1) : combined-book backtest (3)
+            ], style={'display': 'grid', 'gridTemplateColumns': 'repeat(auto-fit, minmax(195px, 1fr))',
+                      'gap': '10px', 'marginBottom': '12px'}),
+            # Row 2: full-width Combined Book Backtest equity curve
+            html.Div([
+                dcc.Graph(figure=combined_chart, config={'displayModeBar': False}),
+            ], style={'backgroundColor': THEME['bg_main'], 'padding': '8px 10px', 'borderRadius': '4px',
+                      'border': f'1px solid {THEME["table_header"]}', 'marginBottom': '12px'}),
+            # Row 3: 2-column split — Diversification Frontier (left) | Rolling Correlation (right)
             html.Div([
                 html.Div([dcc.Graph(figure=frontier, config={'displayModeBar': False})],
-                         style={'flex': '1', 'minWidth': '260px'}),
-                html.Div([dcc.Graph(figure=combined_chart, config={'displayModeBar': False})],
-                         style={'flex': '3', 'minWidth': '400px'}),
-            ], style={'display': 'flex', 'gap': '10px', 'flexWrap': 'wrap', 'marginBottom': '14px'}),
-            # Row 3: rolling correlation diagnostic, full width
-            html.Div([rolling_corr_section]),
+                         style={'backgroundColor': THEME['bg_main'], 'padding': '8px 10px', 'borderRadius': '4px',
+                                'border': f'1px solid {THEME["table_header"]}', 'minWidth': '0'}),
+                html.Div([rolling_corr_section],
+                         style={'backgroundColor': THEME['bg_main'], 'padding': '8px 10px', 'borderRadius': '4px',
+                                'border': f'1px solid {THEME["table_header"]}', 'minWidth': '0'}),
+            ], style={'display': 'grid', 'gridTemplateColumns': 'repeat(auto-fit, minmax(380px, 1fr))',
+                      'gap': '10px', 'marginBottom': '8px'}),
             overlap,
         ])
 

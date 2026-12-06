@@ -137,6 +137,14 @@ def build_factor_history_layout():
     ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '10px', 'padding': '16px', 'margin': '10px'})
 
 
+def _chart_card(title, child):
+    """Titled .an-card frame (10-12px gap below) around a chart or container."""
+    return html.Div([
+        html.Div(title, className='an-card-hdr', style={'padding': '8px 12px'}),
+        html.Div(child, style={'padding': '4px 4px 0'}),
+    ], className='an-card', style={'marginBottom': '12px'})
+
+
 def build_beta_backtest_combined_layout():
     """Wrap the Backtest subtab as two inner sheets — Individual Factors and Portfolio.
 
@@ -144,30 +152,27 @@ def build_beta_backtest_combined_layout():
     Portfolio:          historical allocation analysis (previously the Rebalance subtab).
     """
     return html.Div([
-        html.H1("Beta Backtest", style={
-            'margin': '0 0 8px', 'fontSize': '22px', 'fontWeight': '600',
-            'color': 'var(--text-primary)',
-        }),
-        html.Div(
-            "Backtest individual factor or the full portfolio using historical data. "
-            "Evaluate factor-model signal performance with IC-weighted positioning, "
-            "risk-parity vol scaling, and transaction cost modelling.",
-            style={'fontSize': '13px', 'color': 'var(--text-secondary)',
-                   'marginBottom': '20px'}
-        ),
-
-        dcc.Tabs(
-            id='beta-backtest-inner-tabs',
-            value='individual-factors',
-            className='tab-container an-pill-toggle',
-            children=[
-                dcc.Tab(label='Individual Factors', value='individual-factors',
-                        className='tab an-pill-toggle', selected_className='tab an-pill-toggle an-pill-toggle--selected'),
-                dcc.Tab(label='Portfolio', value='portfolio',
-                        className='tab an-pill-toggle', selected_className='tab an-pill-toggle an-pill-toggle--selected'),
-            ],
-            style={'marginBottom': '20px'},
-        ),
+        # Single compact row: mode toggle (left) + active strategy summary (right)
+        html.Div([
+            dcc.Tabs(
+                id='beta-backtest-inner-tabs',
+                value='individual-factors',
+                className='tab-container an-pill-toggle',
+                children=[
+                    dcc.Tab(label='Individual Factors', value='individual-factors',
+                            className='tab an-pill-toggle', selected_className='tab an-pill-toggle an-pill-toggle--selected'),
+                    dcc.Tab(label='Portfolio', value='portfolio',
+                            className='tab an-pill-toggle', selected_className='tab an-pill-toggle an-pill-toggle--selected'),
+                ],
+                style={'width': 'fit-content'},
+            ),
+            html.Div(id='beta-bt-mode-summary', style={
+                'fontSize': '12px', 'color': 'var(--text-secondary)',
+                'fontFamily': 'var(--font-mono, monospace)', 'textAlign': 'right',
+                'whiteSpace': 'nowrap', 'overflow': 'hidden', 'textOverflow': 'ellipsis',
+            }),
+        ], style={'display': 'flex', 'alignItems': 'center', 'justifyContent': 'space-between',
+                  'gap': '16px', 'marginBottom': '12px'}),
         # Both panels are pre-rendered; CSS show/hide via callback.
         html.Div(id='beta-backtest-indiv-div',
                  children=build_risk_factor_backtest_layout(),
@@ -388,28 +393,32 @@ def build_multiasset_backtest_layout():
                         [ui_icon("play"), "Run Historical Analysis"], id='run-history-button', n_clicks=0,
                         variant="success", style_overrides={'padding': '10px 12px', 'fontSize': '11px', 'width': '100%'},
                     ),
-                    an_button(
-                        [ui_icon("save"), "Save Result"], id='save-history-backtest-button', n_clicks=0,
-                        variant="secondary", style_overrides={'padding': '10px 12px', 'fontSize': '11px', 'width': '100%'},
-                    ),
+                    html.Div([
+                        an_button(
+                            [ui_icon("save"), "Save Result"], id='save-history-backtest-button', n_clicks=0,
+                            variant="secondary", style_overrides={'padding': '10px 8px', 'fontSize': '11px', 'width': '100%'},
+                        ),
+                        an_button(
+                            [ui_icon("download"), "Download Data"], id='download-history-data-button', n_clicks=0,
+                            variant="secondary", style_overrides={'padding': '10px 8px', 'fontSize': '11px', 'width': '100%'},
+                        ),
+                        an_button(
+                            [ui_icon("file"), "Gen Report"], id='gen-report-button', n_clicks=0,
+                            variant="secondary", style_overrides={'padding': '10px 8px', 'fontSize': '11px', 'width': '100%'},
+                        ),
+                        an_button(
+                            [ui_icon("download"), "DL Report"], id='dl-report-button', n_clicks=0, disabled=True,
+                            variant="success", style_overrides={'padding': '10px 8px', 'fontSize': '11px', 'width': '100%'},
+                        ),
+                    ], style={'display': 'grid', 'gridTemplateColumns': '1fr 1fr', 'gap': '8px'}),
                     html.Span(id='save-history-backtest-status',
                               style={'color': 'var(--text-muted)', 'fontSize': '11px', 'display': 'block'}),
-                    an_button(
-                        [ui_icon("download"), "Download Data"], id='download-history-data-button', n_clicks=0,
-                        variant="secondary", style_overrides={'padding': '10px 12px', 'fontSize': '11px', 'width': '100%'},
-                    ),
-                    an_button(
-                        [ui_icon("file"), "Generate Report"], id='gen-report-button', n_clicks=0,
-                        variant="secondary", style_overrides={'padding': '10px 12px', 'fontSize': '11px', 'width': '100%'},
-                    ),
-                    an_button(
-                        [ui_icon("download"), "Download Report"], id='dl-report-button', n_clicks=0, disabled=True,
-                        variant="success", style_overrides={'padding': '10px 12px', 'fontSize': '11px', 'width': '100%'},
-                    ),
                     html.Div(id='report-status-message', style={'marginTop': '10px', 'fontSize': '13px'}),
                 ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '10px'}),
             ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '12px',
-                      'flex': '0 0 300px', 'minWidth': '260px', 'maxWidth': '320px'}),
+                      'flex': '0 0 300px', 'minWidth': '260px', 'maxWidth': '320px',
+                      'position': 'sticky', 'top': '96px', 'alignSelf': 'flex-start',
+                      'maxHeight': 'calc(100vh - 110px)', 'overflowY': 'auto'}),
 
             # ============================= RIGHT: metrics + charts =============================
             html.Div([
@@ -421,12 +430,12 @@ def build_multiasset_backtest_layout():
                     type="circle",
                     color=THEME['accent'],
                     children=[
-                        dcc.Graph(id='historical-allocation-chart', config={'displayModeBar': False}),
-                        html.Div(style={'height': '20px'}),
-                        dcc.Graph(id='pnl-attribution-chart', config={'displayModeBar': False}),
-                        html.Div(style={'height': '20px'}),
+                        _chart_card('Historical Allocation',
+                                    dcc.Graph(id='historical-allocation-chart', config={'displayModeBar': False})),
+                        _chart_card('P&L Attribution',
+                                    dcc.Graph(id='pnl-attribution-chart', config={'displayModeBar': False})),
                         # Asset Pool Changes Section
-                        html.Div(id='asset-changes-container')
+                        _chart_card('Asset Pool Changes', html.Div(id='asset-changes-container')),
                     ]
                 ),
 
@@ -749,7 +758,9 @@ def build_risk_factor_backtest_layout():
                     ),
                 ], style={'display': 'flex', 'gap': '8px'}),
             ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '12px',
-                      'flex': '0 0 300px', 'minWidth': '260px', 'maxWidth': '320px'}),
+                      'flex': '0 0 300px', 'minWidth': '260px', 'maxWidth': '320px',
+                      'position': 'sticky', 'top': '96px', 'alignSelf': 'flex-start',
+                      'maxHeight': 'calc(100vh - 110px)', 'overflowY': 'auto'}),
 
             # ============================= RIGHT: results =============================
             html.Div([
@@ -1032,13 +1043,16 @@ def build_factor_backtest_layout():
         ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '10px', 'minWidth': '0'}),
         params_column,
         ], style={'padding': '12px 14px', 'display': 'grid',
-                  'gridTemplateColumns': 'minmax(0, 1fr) minmax(0, 1fr)', 'gap': '16px'}),
+                  'gridTemplateColumns': 'minmax(0, 1fr)', 'gap': '16px'}),
 
     ], style={
-        'width': '440px', 'flexShrink': '0',
+        # narrow sticky walk-forward parameter rail
+        'width': '250px', 'flexShrink': '0',
         'border': '1px solid var(--border-strong)',
         'borderRadius': '4px',
-        'overflow': 'hidden',
+        'overflow': 'hidden auto',
+        'position': 'sticky', 'top': '96px', 'alignSelf': 'flex-start',
+        'maxHeight': 'calc(100vh - 110px)',
     })
 
     # Evidence: multi-contract walk-forward; click a candidate to chart it in Backtest Results
@@ -1103,29 +1117,21 @@ def build_factor_backtest_layout():
         ui_loading(
             type='circle', color='var(--accent-blue)', style={'minHeight': '400px'},
             children=html.Div([
-                html.Div(id='bf-perf-results-container', style={'padding': '12px 16px 0'}),
                 html.Div(id='bf-results-container', style={'padding': '12px 16px'}),
             ]),
         ),
         dcc.Store(id='bf-drill'),
     ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'minWidth': '0'})
 
+    # Sticky left parameter rail | right column: OOS KPI strip -> equity curve / results -> candidate approval table
     return html.Div([
+        sidebar,
         html.Div([
-            html.H1("Futures Strategy Backtest", style={'margin': '0 0 3px', 'fontSize': '20px',
-                                                       'fontWeight': '600', 'color': 'var(--text-primary)'}),
-            html.Div("Walk-forward evidence · click a candidate to chart it · custom runs in Controls",
-                    style={'fontSize': '11px', 'color': 'var(--text-muted)'}),
-        ], style={'marginBottom': '12px'}),
-
-        # Top row: Controls (+ parameters) | walk-forward evidence (stretched to the Controls height)
-        html.Div([sidebar, wf_card],
-                 style={'display': 'grid', 'gridTemplateColumns': '440px minmax(0, 1fr)',
-                        'gap': '10px', 'alignItems': 'stretch'}),
-
-        # Full-width results: metrics + chart
-        results_card,
-    ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '10px', 'padding': '16px', 'margin': '10px'})
+            html.Div(id='bf-perf-results-container'),   # OOS KPI strip (filled by the run / candidate click)
+            results_card,
+            wf_card,
+        ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '12px', 'minWidth': '0', 'flex': '1'}),
+    ], style={'display': 'flex', 'gap': '12px', 'alignItems': 'flex-start', 'padding': '10px 0 16px'})
 
 
 def build_pool_correlation_card():

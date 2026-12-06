@@ -59,7 +59,7 @@ def create_layout():
             "padding":      "12px 14px 10px",
             "background":   "var(--surface-panel)",
             "border":       "1px solid var(--border-strong)",
-            "borderRadius": "6px 6px 0 0",
+            "borderRadius": "4px 4px 0 0",
             "borderBottom": "none",
         },
     ))
@@ -199,7 +199,7 @@ def create_layout():
         ],
         style={
             **_PANEL_BASE,
-            "borderRadius": "0 0 6px 6px",
+            "borderRadius": "0 0 4px 4px",
         },
     ))
 
@@ -238,7 +238,8 @@ def create_layout():
                 # Right chart
                 dcc.Graph(
                     id="surface-graph",
-                    style={"height": "calc(80vh - 38px)"},
+                    className="an-card",
+                    style={"height": "clamp(520px, 72vh, 760px)"},
                     figure=dict(layout=dict(
                         plot_bgcolor=app_color["graph_bg"],
                         paper_bgcolor=app_color["graph_bg"],
@@ -249,8 +250,8 @@ def create_layout():
             style={
                 "display":              "grid",
                 "gridTemplateColumns":  "220px 1fr",
-                "gap":                  "16px",
+                "gap":                  "12px",
                 "alignItems":           "start",
             },
         ),
-    ], style={"padding": "16px", "margin": "10px"})
+    ], style={"padding": "10px 0 16px"})

@@ -517,6 +517,40 @@ def register_live_callbacks(app):
         manual_log.set_fill(tid['day'], tid['key'], fill, signal_px=tid.get('px') or None, direction=tid.get('dir'))
         return {'t': time.time()}
 
+    # Session status strip: from the last server render (fd-desk-clock) and the live loop state; no Wind call.
+    @app.callback(
+        [Output('fd-st-session', 'children'), Output('fd-st-feed', 'children'),
+         Output('fd-st-alerts', 'children'), Output('fd-st-flatten', 'children')],
+        [Input('fd-clock-tick', 'n_intervals'), Input('fd-desk-clock', 'data'), Input('fd-live-state', 'data')],
+    )
+    def fd_status_strip(_n, clock, live):
+        now = china_now()
+        mins = now.hour * 60 + now.minute
+        clock = clock or {}
+        weekday = now.weekday() < 5
+        day_open = weekday and 9 * 60 <= mins < 15 * 60 + 15 and not (11 * 60 + 30 <= mins < 13 * 60)
+        session = 'Day open' if day_open else ('Break' if weekday and 9 * 60 <= mins < 15 * 60 + 15 else 'Closed')
+        if (weekday and mins >= 21 * 60) and clock.get('night_ends'):
+            session = 'Night open'
+        st = runner.state() if not live else live
+        feed = (f"Running · {len(st.get('products') or [])} products / {st.get('minutes')} min"
+                if st.get('running') else 'Stopped')
+        n_pending = len(clock.get('pending') or [])
+        alerts = f"{n_pending} pending" if n_pending else 'None'
+        closes = []
+        for f in clock.get('flatten') or []:
+            try:
+                h, m = str(f['close']).split(':')
+                closes.append(int(h) * 60 + int(m))
+            except Exception:
+                pass
+        if day_open and closes:
+            left = max(0, min(closes) - mins)
+            flatten = f"{left // 60}h {left % 60:02d}m" if left >= 60 else f"{left}m"
+        else:
+            flatten = '—'
+        return session, feed, alerts, flatten
+
     # Clock, bar / close countdowns, flatten banner, tab title and browser notifications: in the browser, every
     # 15 s, from the last server render (no server or Wind call).
     app.clientside_callback(

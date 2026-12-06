@@ -145,36 +145,78 @@ def build_risk_layout():
         return base
 
     # --- Assemble Layout ---
-    # The Books/Risk/Tickets subtab bar is rendered by the app-level
+    # The Books/Backtest/Risk/Tickets subtab bar is rendered by the app-level
     # _make_tab_switcher; we only build the content divs here.
     return html.Div([
 
-        # ── Books subtab ─────────────────────────────────────────────────────
+        # ── Books subtab (Portfolio Allocation Snapshot) ─────────────────────
         html.Div(id='summary-tab-books', children=[
 
-        # Books has two pages of its own -- Portfolio Combination (Beta+Alpha
-        # blend analytics) and Portfolio Allocation Snapshot (per-book trade
-        # tables) -- switched the same way Alpha > Backtest switches
-        # Individual/Portfolio: a dcc.Tabs pill bar, both pages mounted at
-        # once, visibility toggled by CSS display (see
-        # toggle_books_page_visibility in books/controls.py) so neither
-        # page's inputs/results reset when you switch back and forth.
-        dcc.Tabs(
-            id='summary-books-page-tabs', value='combination',
-            className='tab-container an-pill-toggle',
-            children=[
-                dcc.Tab(label='Portfolio Combination', value='combination',
-                        className='tab an-pill-toggle', selected_className='tab an-pill-toggle an-pill-toggle--selected'),
-                dcc.Tab(label='Portfolio Allocation Snapshot', value='allocation',
-                        className='tab an-pill-toggle', selected_className='tab an-pill-toggle an-pill-toggle--selected'),
-            ],
-            style={'marginBottom': '16px', 'width': 'fit-content'},
-        ),
+        # Top 4-metric Book Summary Strip (populated from beta/alpha row stores)
+        html.Div(id='summary-books-kpi-strip', className='an-kpi-grid', style={'marginBottom': '10px'}),
 
-        # 1. Combination page — full page, no collapse. Both the strip and the
-        # detail body are rendered by a callback from the two books' *saved*
-        # backtest results (see books/combination.py); nothing here is
-        # computed at layout time.
+        # Portfolio Allocation Snapshot page — full-width Beta/Alpha toggle
+        html.Div(id='summary-books-page-allocation', style={'display': 'block'}, children=[
+        html.Div([
+            html.Div([
+                html.Div([
+                    html.Span("Allocation Snapshot",
+                              style={'color': THEME['text_main'], 'fontWeight': '600', 'fontSize': '12px',
+                                     'letterSpacing': '.06em', 'textTransform': 'uppercase'}),
+                    # Book toggle pills
+                    html.Div([
+                        html.Button("Beta", id='summary-book-beta-btn', n_clicks=0,
+                                     style=book_btn_style(True, THEME['accent'])),
+                        html.Button("Alpha", id='summary-book-alpha-btn', n_clicks=0,
+                                     style=book_btn_style(False, THEME['warning'])),
+                    ], style={'display': 'flex'}),
+                    # Column-visibility pills (merged into unified toolbar)
+                    html.Div([
+                        html.Button("Col: Volume", id='summary-col-pill-volume', n_clicks=0, style=col_pill_style(False)),
+                    ], id='summary-col-pills-row', style={'display': 'flex', 'alignItems': 'center', 'gap': '6px'}),
+                ], style={'display': 'flex', 'alignItems': 'center', 'gap': '10px', 'flexWrap': 'wrap'}),
+                html.Div([
+                    html.Span(id='summary-refresh-status',
+                              style={'fontSize': '11px', 'color': THEME['text_sub'],
+                                     'fontFamily': 'var(--font-mono)'}),
+                    html.Button("Refresh", id='summary-refresh-btn', n_clicks=0,
+                                style={'fontSize': '12px', 'fontWeight': '600', 'padding': '5px 14px',
+                                       'backgroundColor': THEME['accent'],
+                                       'color': THEME['bg_card'],
+                                       'border': f'1px solid {THEME["accent"]}',
+                                       'borderRadius': '4px', 'cursor': 'pointer'}),
+                    html.Button("Delete All", id='summary-delete-all-btn', n_clicks=0,
+                                style={'fontSize': '11px', 'padding': '4px 10px',
+                                       'backgroundColor': THEME['bg_input'],
+                                       'color': THEME['danger'],
+                                       'border': f'1px solid {THEME["danger"]}',
+                                       'borderRadius': '4px', 'cursor': 'pointer'}),
+                ], style={'display': 'flex', 'alignItems': 'center', 'gap': '8px', 'flexWrap': 'wrap'}),
+            ], style={'display': 'flex', 'justifyContent': 'space-between',
+                      'alignItems': 'center', 'marginBottom': '10px', 'paddingBottom': '8px',
+                      'borderBottom': f'1px solid {THEME["table_header"]}', 'flexWrap': 'wrap', 'gap': '10px'}),
+
+            # Book / table state stores
+            dcc.Store(id='summary-book-active', data='beta'),
+            dcc.Store(id='summary-col-visibility', data={'open_date': False, 'volume': False}),
+            dcc.Store(id='summary-beta-sort', data={'col': None, 'dir': 'asc'}),
+            dcc.Store(id='summary-alpha-sort', data={'col': None, 'dir': 'asc'}),
+            dcc.Store(id='summary-beta-active-date-row', data=None),
+            dcc.Store(id='summary-alpha-active-date-row', data=None),
+            dcc.Store(id='summary-beta-rows-store', data=[]),
+            dcc.Store(id='summary-alpha-rows-store', data=[]),
+
+            # Single full-width table container — content swapped by book toggle
+            html.Div(id='summary-beta-table-container', style={'minHeight': '60px'}),
+            html.Div(id='summary-alpha-table-container', style={'minHeight': '60px', 'display': 'none'}),
+
+        ], className='risk-panel', style={'padding': '14px 16px'}),
+        ]),  # end summary-books-page-allocation
+
+        ]),  # end summary-tab-books
+
+        # ── Backtest subtab (Portfolio Combination) ──────────────────────────
+        html.Div(id='summary-tab-backtest', children=[
         html.Div(id='summary-books-page-combination', children=[
         html.Div([
             html.Div([
@@ -188,22 +230,17 @@ def build_risk_layout():
                           id='summary-combo-refresh', n_clicks=0, title="Reload saved Beta/Alpha backtests from disk",
                            style={'fontSize': '13px', 'color': THEME['text_sub'], 'marginLeft': '8px', 'flexShrink': '0',
                                   'cursor': 'pointer', 'padding': '2px 4px'}),
-            ], style={'display': 'flex', 'alignItems': 'center', 'padding': '4px 0'}),
+            ], style={'display': 'flex', 'alignItems': 'center', 'padding': '2px 0'}),
 
             html.Div([
                 html.Hr(style={'borderColor': THEME['table_header'], 'margin': '12px 0'}),
 
-                # --- Blend-math note: how Combined return/vol are derived. Lives
-                # at the top of the panel (not inside the Combined card) since it
-                # explains all three cards' numbers, not just one.
+                # --- Blend-math note: how Combined return/vol are derived.
                 html.Div(id='summary-combo-formula', style={
-                    'fontSize': '10px', 'color': THEME['text_sub'], 'marginBottom': '14px',
-                    'paddingBottom': '10px', 'borderBottom': f'1px solid {THEME["table_header"]}'}),
+                    'fontSize': '10px', 'color': THEME['text_sub'], 'marginBottom': '12px',
+                    'paddingBottom': '8px', 'borderBottom': f'1px solid {THEME["table_header"]}'}),
 
-                # --- Controls: one aligned row of labelled fields; help text lives in the
-                # tooltips (title=) and the hint line below, not under each field. Alpha's
-                # margin share is NOT auto-optimised (a fixed split, so changing the window
-                # changes only the measured performance, not the split itself).
+                # --- Controls: one aligned row of labelled fields
                 html.Div([
                     html.Div([
                         _combo_label("Total Capital (BN CNY)"),
@@ -244,79 +281,20 @@ def build_risk_layout():
                                        'backgroundColor': THEME['bg_input'], 'color': THEME['text_main'],
                                        'border': f'1px solid {THEME["accent"]}', 'borderRadius': '4px',
                                        'cursor': 'pointer', 'whiteSpace': 'nowrap'}),
-                ], style={'display': 'flex', 'alignItems': 'flex-end', 'gap': '18px',
-                          'flexWrap': 'wrap', 'padding': '12px 14px', 'marginBottom': '8px',
+                ], style={'display': 'flex', 'alignItems': 'flex-end', 'gap': '16px',
+                          'flexWrap': 'wrap', 'padding': '10px 14px', 'marginBottom': '8px',
                           'backgroundColor': THEME['bg_main'], 'borderRadius': '4px',
                           'border': f'1px solid {THEME["table_header"]}'}),
                 html.Div(id='summary-combo-margin-hint',
-                         style={'fontSize': '10px', 'color': THEME['text_sub'], 'marginBottom': '16px'}),
-
+                         style={'fontSize': '10px', 'color': THEME['text_sub'], 'marginBottom': '14px'}),
 
                 # --- Rendered analysis: metric cards, frontier, equity curves ---
                 ui_loading(id='summary-combo-loading', type='circle', color=THEME['accent'],
                             children=html.Div(id='summary-combo-body')),
             ]),
-        ], style={'backgroundColor': THEME['bg_card'], 'padding': '14px 20px', 'borderRadius': '4px'}),
+        ], className='risk-panel', style={'padding': '14px 16px'}),
         ]),  # end summary-books-page-combination
-
-        # 2. Portfolio Allocation Snapshot page — full-width Beta/Alpha toggle
-        html.Div(id='summary-books-page-allocation', style={'display': 'none'}, children=[
-        html.Div([
-            html.Div([
-                html.Span("Portfolio Allocation Snapshot",
-                          style={'color': THEME['text_main'], 'fontWeight': 'bold', 'fontSize': '13px'}),
-                html.Div([
-                    # Book toggle pills
-                    html.Div([
-                        html.Button("Beta", id='summary-book-beta-btn', n_clicks=0,
-                                     style=book_btn_style(True, THEME['accent'])),
-                        html.Button("Alpha", id='summary-book-alpha-btn', n_clicks=0,
-                                     style=book_btn_style(False, THEME['warning'])),
-                    ], style={'display': 'flex'}),
-                    html.Button("REFRESH", id='summary-refresh-btn', n_clicks=0,
-                                style={'fontSize': '13px', 'fontWeight': 'bold', 'padding': '8px 20px',
-                                       'backgroundColor': THEME['accent'],
-                                       'color': THEME['bg_card'],
-                                       'border': f'1px solid {THEME["accent"]}',
-                                       'borderRadius': '4px', 'cursor': 'pointer'}),
-                    html.Button("Delete All", id='summary-delete-all-btn', n_clicks=0,
-                                style={'fontSize': '11px', 'padding': '3px 10px',
-                                       'backgroundColor': THEME['bg_input'],
-                                       'color': THEME['danger'],
-                                       'border': f'1px solid {THEME["danger"]}',
-                                       'borderRadius': '4px', 'cursor': 'pointer'}),
-                    html.Span(id='summary-refresh-status',
-                              style={'fontSize': '11px', 'color': THEME['text_sub'],
-                                     'fontStyle': 'italic'}),
-                ], style={'display': 'flex', 'alignItems': 'center', 'gap': '10px'}),
-            ], style={'display': 'flex', 'justifyContent': 'space-between',
-                      'alignItems': 'center', 'marginBottom': '12px', 'flexWrap': 'wrap', 'gap': '10px'}),
-
-            # Column-visibility pills — track via dcc.Store, options depend on active book
-            dcc.Store(id='summary-book-active', data='beta'),
-            dcc.Store(id='summary-col-visibility', data={'open_date': False, 'volume': False}),
-            dcc.Store(id='summary-beta-sort', data={'col': None, 'dir': 'asc'}),
-            dcc.Store(id='summary-alpha-sort', data={'col': None, 'dir': 'asc'}),
-            dcc.Store(id='summary-beta-active-date-row', data=None),
-            dcc.Store(id='summary-alpha-active-date-row', data=None),
-            dcc.Store(id='summary-beta-rows-store', data=[]),
-            dcc.Store(id='summary-alpha-rows-store', data=[]),
-            html.Div([
-                html.Span("Columns", style={
-                    'fontSize': '10px', 'fontWeight': '600', 'letterSpacing': '.07em',
-                    'textTransform': 'uppercase', 'color': THEME['text_sub'], 'marginRight': '4px',
-                }),
-                html.Button("Volume", id='summary-col-pill-volume', n_clicks=0, style=col_pill_style(False)),
-            ], id='summary-col-pills-row', style={'display': 'flex', 'alignItems': 'center', 'gap': '6px', 'marginBottom': '10px', 'flexWrap': 'wrap'}),
-
-            # Single full-width table container — content swapped by book toggle
-            html.Div(id='summary-beta-table-container', style={'minHeight': '60px'}),
-            html.Div(id='summary-alpha-table-container', style={'minHeight': '60px', 'display': 'none'}),
-
-        ], style={'backgroundColor': THEME['bg_card'], 'padding': '16px 20px', 'borderRadius': '4px'}),
-        ]),  # end summary-books-page-allocation
-
-        ]),  # end summary-tab-books
+        ]),  # end summary-tab-backtest
 
         # ── Risk subtab ──────────────────────────────────────────────────────
         html.Div(id='summary-tab-risk', children=[
@@ -349,7 +327,8 @@ def build_risk_layout():
             html.Div([
                 html.Div([
                     html.Div([
-                        html.Div("Position by Instrument (net / gross)", className='risk-panel-header'),
+                        html.Div("Position by Instrument (net / gross)", className='risk-panel-header',
+                                 style={'borderBottom': 'none', 'marginBottom': 0, 'paddingBottom': 0}),
                         html.Div([
                             dcc.Dropdown(
                                 id='risk-netpos-view',
@@ -376,7 +355,8 @@ def build_risk_layout():
                                 style={'minWidth': '120px', 'fontSize': '11px'},
                             ),
                         ], style={'display': 'flex', 'gap': '8px'}),
-                    ], style={'display': 'flex', 'justifyContent': 'space-between', 'alignItems': 'center', 'gap': '10px'}),
+                    ], style={'display': 'flex', 'justifyContent': 'space-between', 'alignItems': 'center', 'gap': '10px',
+                              'marginBottom': '12px', 'paddingBottom': '8px', 'borderBottom': '1px solid var(--border-subtle)'}),
                     html.Div([
                         html.Div([
                             html.Div(style={'width': '8px', 'height': '8px', 'borderRadius': '1px',
@@ -395,7 +375,8 @@ def build_risk_layout():
                 html.Div([
                     html.Div([
                         html.Div([
-                            html.Div("DV01 Duration Ladder (MM/bp)", className='risk-panel-header'),
+                            html.Div("DV01 Duration Ladder (MM/bp)", className='risk-panel-header',
+                                     style={'borderBottom': 'none', 'marginBottom': 0, 'paddingBottom': 0}),
                             html.Div([
                                 dcc.Dropdown(
                                     id='risk-dv01-view',
@@ -422,7 +403,8 @@ def build_risk_layout():
                                     style={'minWidth': '120px', 'fontSize': '11px'},
                                 ),
                             ], style={'display': 'flex', 'gap': '8px'}),
-                        ], style={'display': 'flex', 'justifyContent': 'space-between', 'alignItems': 'center', 'gap': '10px'}),
+                        ], style={'display': 'flex', 'justifyContent': 'space-between', 'alignItems': 'center', 'gap': '10px',
+                                  'marginBottom': '12px', 'paddingBottom': '8px', 'borderBottom': '1px solid var(--border-subtle)'}),
                         html.Div(id='risk-dv01-container',
                                  children=[html.Div("Click Refresh to load positions.",
                                                     style={'color': THEME['text_sub'], 'fontStyle': 'italic',

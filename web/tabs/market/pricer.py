@@ -680,7 +680,7 @@ def build_pricer_layout() -> html.Div:
 
     return html.Div(
         [
-            # ── Controls row ─────────────────────────────────────────────────
+            # ── Controls toolbar card ────────────────────────────────────────
             html.Div(
                 [
                     html.Div(
@@ -691,7 +691,7 @@ def build_pricer_layout() -> html.Div:
                                 options=_L1_OPTIONS,
                                 value="TBond",
                                 clearable=False,
-                                style={"fontSize": "12px", "width": "160px"},
+                                style={"fontSize": "12px", "width": "185px"},
                             ),
                         ],
                     ),
@@ -703,7 +703,7 @@ def build_pricer_layout() -> html.Div:
                                 options=_BOND_TERM_OPTIONS,
                                 value="1-3Y",
                                 clearable=False,
-                                style={"fontSize": "12px", "width": "120px"},
+                                style={"fontSize": "12px", "width": "130px"},
                             ),
                         ],
                     ),
@@ -717,13 +717,8 @@ def build_pricer_layout() -> html.Div:
                                         id="pricer-refresh-btn",
                                         n_clicks=0,
                                         style={
-                                            "background":   "rgba(69,182,230,0.08)",
-                                            "color":        "var(--accent-cyan)",
-                                            "border":       "1px solid var(--accent-cyan)",
-                                            "borderRadius": "4px",
-                                            "padding":      "7px 14px",
-                                            "fontSize":     "11px",
-                                            "cursor":       "pointer",
+                                            "padding": "6px 14px",
+                                            "fontSize": "12px",
                                         },
                                     ),
                                     html.Span(
@@ -731,6 +726,7 @@ def build_pricer_layout() -> html.Div:
                                         style={
                                             "color":    "var(--text-muted)",
                                             "fontSize": "11px",
+                                            "fontFamily": "var(--font-mono)",
                                         },
                                     ),
                                 ],
@@ -739,20 +735,21 @@ def build_pricer_layout() -> html.Div:
                         ],
                     ),
                 ],
+                className="an-card",
                 style={
                     "display":      "flex",
                     "gap":          "12px",
                     "alignItems":   "flex-end",
                     "flexWrap":     "wrap",
-                    "marginBottom": "14px",
+                    "padding":      "10px 14px",
+                    "marginBottom": "12px",
                 },
             ),
             # ── Table area ────────────────────────────────────────────────────
             html.Div(id="pricer-table-container"),
         ],
         style={
-            "padding": "16px",
-            "margin":  "10px",
+            "padding": "10px 0 16px",
         },
     )
 

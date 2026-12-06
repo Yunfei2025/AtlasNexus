@@ -96,18 +96,18 @@ _INTERVAL_RUN_CTR_MS  = 5_000   # run center log tail / job status
 # Module-level style constants (shared across all layout builders)
 # ---------------------------------------------------------------------------
 _BTN_STYLE: dict = {
-    'background': '#1a3a6e', 'color': '#ffffff', 'border': '1px solid #2a5298',
+    'background': 'var(--an-navy-500)', 'color': '#ffffff', 'border': '1px solid var(--an-border)',
     'borderRadius': '4px', 'padding': '6px 14px', 'cursor': 'pointer', 'fontSize': '13px',
 }
 _LBL_STYLE: dict = {
-    'color': '#aab0c0', 'fontSize': '11px', 'marginBottom': '4px', 'display': 'block',
+    'color': 'var(--an-muted)', 'fontSize': '11px', 'marginBottom': '4px', 'display': 'block',
 }
 _INPUT_STYLE: dict = {
-    'background': '#112e66', 'color': '#ffffff', 'border': '1px solid #2a5298',
+    'background': 'var(--an-navy-600)', 'color': '#ffffff', 'border': '1px solid var(--an-border)',
     'borderRadius': '4px', 'padding': '5px 8px', 'width': '100%', 'fontSize': '13px',
 }
 _DD_STYLE: dict = {'fontSize': '13px'}
-_DD_THEME: dict = {'backgroundColor': '#112e66', 'optionHeight': 30}
+_DD_THEME: dict = {'backgroundColor': '#17345c', 'optionHeight': 30}  # #17345c = --an-navy-600 (literal: component theme prop)
 
 assets_folder = str(project_root / "web" / "assets")
 
@@ -303,7 +303,7 @@ def build_tabs_panel():
                                             style={**_btn_style, 'flex': '1'}),
                             ], style={'display': 'flex', 'gap': '10px'}),
                             html.Button("Run EOD + Update Data", id="an-btn-eod-update", n_clicks=0,
-                                        style={**_btn_style, 'width': '100%'}),
+                                        style={**_btn_style, 'width': '100%', 'borderColor': 'var(--an-blue)'}),
                             html.Button("Refresh Instruments", id="an-btn-refresh-instruments", n_clicks=0,
                                         style={**_btn_style, 'width': '100%'}),
                         ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '8px'}),
@@ -377,7 +377,7 @@ def build_tabs_panel():
                                         step=1,
                                         style=_input_style,
                                     ),
-                                ], style={'width': '56px'}),
+                                ], style={'width': '68px'}),
                             ], style={'display': 'flex', 'gap': '10px'}),
                             html.Button(
                                 [ui_icon("play"), "Run Backfill"],
@@ -405,30 +405,34 @@ def build_tabs_panel():
                             ),
                             html.Span(
                                 id="an-gen-factor-series-status",
-                                style={'color': '#aab0c0', 'fontSize': '12px'},
+                                style={'color': 'var(--an-muted)', 'fontSize': '12px'},
                             ),
-                        ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '10px'}),
+                        ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '8px'}),
                     ], className="rc-panel"),
 
-                    # Data Viewer panel
+                ], className="rc-left-col"),
+
+                # ── RIGHT COLUMN: Status bar + Step Matrix + Log viewer + Unified Data Viewer ──
+                html.Div([
+                    html.Div(
+                        id="an-job-status",
+                        children="No job running.",
+                        style={'fontStyle': 'italic', 'color': 'var(--an-muted)', 'fontSize': '12px'},
+                    ),
+                    html.Div(id="an-run-center-content"),
+
                     html.Div([
                         html.Div("Data Viewer", className="rc-section-label"),
                         html.Div([
-                            html.Label("File Path (relative to input/ or database/)", style=_lbl_style),
-                            dcc.Input(
-                                id="an-dv-filepath",
-                                type="text",
-                                placeholder="e.g. futures-InstrumentInfo.pkl or pool/CBondPool20260416.pkl",
-                                style=_input_style,
-                            ),
-                        ], style={'marginBottom': '10px'}),
-                        html.Button(
-                            "Load",
-                            id="an-dv-load-btn",
-                            n_clicks=0,
-                            style={**_btn_style, 'width': '100%', 'marginBottom': '10px'},
-                        ),
-                        html.Div([
+                            html.Div([
+                                html.Label("File Path (relative to input/ or database/)", style=_lbl_style),
+                                dcc.Input(
+                                    id="an-dv-filepath",
+                                    type="text",
+                                    placeholder="e.g. futures-InstrumentInfo.pkl or pool/CBondPool20260416.pkl",
+                                    style=_input_style,
+                                ),
+                            ], style={'flex': '1', 'minWidth': '220px'}),
                             html.Div([
                                 html.Label("Preview", style=_lbl_style),
                                 dcc.RadioItems(
@@ -440,12 +444,12 @@ def build_tabs_panel():
                                     ],
                                     value='head',
                                     inline=True,
-                                    style={'color': '#aab0c0', 'fontSize': '12px'},
-                                    labelStyle={'marginRight': '12px'},
+                                    style={'color': 'var(--an-muted)', 'fontSize': '12px', 'paddingTop': '6px'},
+                                    labelStyle={'marginRight': '10px'},
                                 ),
-                            ], style={'flex': '1'}),
+                            ]),
                             html.Div([
-                                html.Label("Start N", style=_lbl_style),
+                                html.Label("Row Start", style=_lbl_style),
                                 dcc.Input(
                                     id="an-dv-row-start",
                                     type="number",
@@ -456,7 +460,7 @@ def build_tabs_panel():
                                 ),
                             ], style={'width': '64px'}),
                             html.Div([
-                                html.Label("N", style=_lbl_style),
+                                html.Label("Rows", style=_lbl_style),
                                 dcc.Input(
                                     id="an-dv-row-n",
                                     type="number",
@@ -465,14 +469,9 @@ def build_tabs_panel():
                                     step=1,
                                     style=_input_style,
                                 ),
-                            ], style={'width': '64px'}),
-                        ], style={'display': 'flex', 'gap': '10px', 'alignItems': 'flex-end'}),
-                        html.Div([
+                            ], style={'width': '58px'}),
                             html.Div([
-                                html.Label("Columns", style=_lbl_style),
-                            ], style={'flex': '1'}),
-                            html.Div([
-                                html.Label("Start N", style=_lbl_style),
+                                html.Label("Col Start", style=_lbl_style),
                                 dcc.Input(
                                     id="an-dv-column-start",
                                     type="number",
@@ -483,7 +482,7 @@ def build_tabs_panel():
                                 ),
                             ], style={'width': '64px'}),
                             html.Div([
-                                html.Label("N", style=_lbl_style),
+                                html.Label("Cols", style=_lbl_style),
                                 dcc.Input(
                                     id="an-dv-column-n",
                                     type="number",
@@ -492,31 +491,24 @@ def build_tabs_panel():
                                     step=1,
                                     style=_input_style,
                                 ),
-                            ], style={'width': '64px'}),
-                        ], style={'display': 'flex', 'gap': '10px', 'alignItems': 'flex-end', 'marginTop': '10px'}),
-                        html.Div(id="an-dv-error", style={'color': '#e06c75', 'fontSize': '12px', 'marginTop': '8px'}),
-                    ], className="rc-panel"),
-
-                ], className="rc-left-col"),
-
-                # ── RIGHT COLUMN: Status bar + Log viewer + Data Viewer ──────
-                html.Div([
-                    html.Div(
-                        id="an-job-status",
-                        children="No job running.",
-                        style={'fontStyle': 'italic', 'color': '#aab0c0', 'fontSize': '12px'},
-                    ),
-                    html.Div(id="an-run-center-content"),
-
-                    html.Div([
-                        html.Div("Data Viewer Preview", className="rc-section-label"),
-                        html.Div(id="an-dv-breadcrumb", style={'marginBottom': '10px'}),
-                        html.Div(id="an-dv-tree", style={'marginBottom': '10px'}),
+                            ], style={'width': '58px'}),
+                            html.Button(
+                                "Load",
+                                id="an-dv-load-btn",
+                                n_clicks=0,
+                                style={**_btn_style, 'height': '36px', 'padding': '0 18px',
+                                       'borderColor': 'var(--an-blue)'},
+                            ),
+                        ], style={'display': 'flex', 'gap': '8px', 'alignItems': 'flex-end',
+                                  'flexWrap': 'wrap', 'marginBottom': '10px'}),
+                        html.Div(id="an-dv-error", style={'color': '#e06c75', 'fontSize': '12px', 'marginBottom': '6px'}),
+                        html.Div(id="an-dv-breadcrumb", style={'marginBottom': '8px'}),
+                        html.Div(id="an-dv-tree", style={'marginBottom': '8px'}),
                         html.Div(id="an-dv-preview", style={'width': '100%', 'minWidth': 0}),
                     ], className="rc-panel"),
                 ], className="rc-right-col"),
 
-            ], className="rc-grid", style={'marginTop': '28px'}),
+            ], className="rc-grid", style={'marginTop': '10px'}),
 
             dcc.Store(id="an-dv-state", storage_type="memory"),
             dcc.Interval(id="an-run-center-interval", interval=_INTERVAL_RUN_CTR_MS, n_intervals=0),
@@ -564,7 +556,7 @@ def build_tabs_panel():
                     dcc.Tab(label="Pairs",      value="pairs",      className="an-subtab", selected_className="an-subtab--selected an-subtab--amber"),
                 ],
                 style={**summary_subtabs_style, "marginTop": "8px"},
-                colors={**summary_subtabs_colors, "primary": "#f39c12"},
+                colors={**summary_subtabs_colors, "primary": "#e0a23c"},
             ),
             html.Div([
                 html.Div(id="alpha-candidates-div", children=build_candidates_layout(), style={"display": "block"}),
@@ -584,17 +576,19 @@ def build_tabs_panel():
                 id="an-summary-subtabs",
                 value="books",
                 children=[
-                    dcc.Tab(label="Books",   value="books",   className="an-subtab", selected_className="an-subtab--selected an-subtab--blue"),
-                    dcc.Tab(label="Risk",    value="risk",    className="an-subtab", selected_className="an-subtab--selected an-subtab--amber"),
-                    dcc.Tab(label="Tickets", value="tickets", className="an-subtab", selected_className="an-subtab--selected an-subtab--green"),
+                    dcc.Tab(label="Books",    value="books",    className="an-subtab", selected_className="an-subtab--selected an-subtab--blue"),
+                    dcc.Tab(label="Backtest", value="backtest", className="an-subtab", selected_className="an-subtab--selected an-subtab--blue"),
+                    dcc.Tab(label="Risk",     value="risk",     className="an-subtab", selected_className="an-subtab--selected an-subtab--amber"),
+                    dcc.Tab(label="Tickets",  value="tickets",  className="an-subtab", selected_className="an-subtab--selected an-subtab--green"),
                 ],
                 style={**summary_subtabs_style, "marginTop": "8px"},
                 colors=summary_subtabs_colors,
             ),
             html.Div([
-                html.Div(id="summary-books-div",   children=_risk_inner.children[0], style={"display": "block"}),
-                html.Div(id="summary-risk-div",    children=_risk_inner.children[1], style={"display": "none"}),
-                html.Div(id="summary-tickets-div", children=_risk_inner.children[2], style={"display": "none"}),
+                html.Div(id="summary-books-div",    children=_risk_inner.children[0], style={"display": "block"}),
+                html.Div(id="summary-backtest-div", children=_risk_inner.children[1], style={"display": "none"}),
+                html.Div(id="summary-risk-div",     children=_risk_inner.children[2], style={"display": "none"}),
+                html.Div(id="summary-tickets-div",  children=_risk_inner.children[3], style={"display": "none"}),
             ], style={"position": "relative"}),
         ],
         className="an-tab-pane",
@@ -1081,7 +1075,7 @@ def _dv_render_tree(node) -> "html.Div":
             id={'type': 'an-dv-node', 'key': str(k)},
             n_clicks=0,
             style={
-                'background': '#112e66', 'color': '#cdd6f4', 'border': '1px solid #2a5298',
+                'background': 'var(--an-navy-600)', 'color': 'var(--an-text)', 'border': '1px solid var(--an-border)',
                 'borderRadius': '4px', 'padding': '4px 10px', 'fontSize': '12px', 'cursor': 'pointer',
                 'margin': '0 6px 6px 0',
             },
@@ -1129,14 +1123,14 @@ def _dv_render_preview(node, mode: str, row_start, row_n, column_start, column_n
         view = view.iloc[:, column_start:column_start + column_n]
         view = view.reset_index()
         return html.Div([
-            html.Div(f"shape: {df.shape[0]} rows x {df.shape[1]} cols", style={'color': '#aab0c0', 'fontSize': '11px', 'marginBottom': '6px'}),
+            html.Div(f"shape: {df.shape[0]} rows x {df.shape[1]} cols", style={'color': 'var(--an-muted)', 'fontSize': '11px', 'marginBottom': '6px'}),
             dash_table.DataTable(
                 columns=[{'name': str(c), 'id': str(c)} for c in view.columns],
                 data=view.astype(object).where(pd.notnull(view), None).to_dict('records'),
                 style_table={'overflowX': 'auto', 'width': '100%', 'maxWidth': '100%'},
                 style_cell={'textAlign': 'center', 'fontSize': '12px', 'padding': '4px 8px',
-                            'backgroundColor': '#0d1b3d', 'color': '#cdd6f4', 'border': '1px solid #2a5298'},
-                style_header={'backgroundColor': '#112e66', 'fontWeight': '600'},
+                            'backgroundColor': 'var(--an-navy-800)', 'color': 'var(--an-text)', 'border': '1px solid var(--an-border)'},
+                style_header={'backgroundColor': 'var(--an-navy-600)', 'fontWeight': '600'},
                 page_size=50,
             ),
         ])
@@ -1316,10 +1310,24 @@ _make_tab_switcher(
     ["beta-backtest-indiv-div", "beta-backtest-port-div"],
     ["individual-factors",      "portfolio"],
 )
+@app.callback(
+    Output("beta-bt-mode-summary", "children"),
+    [Input("beta-backtest-inner-tabs", "value"),
+     Input("rfbt-asset-class", "value"),
+     Input("rfbt-factor", "value"),
+     Input("backtest-alloc-mode", "value")],
+)
+def _beta_bt_mode_summary(mode, asset_class, factor, alloc_mode):
+    if mode == "portfolio":
+        label = {"risk_parity": "Pure Risk Parity", "factor_scaling": "Factor Model Scaling"}
+        return f"Portfolio · {label.get(alloc_mode, alloc_mode or '—')}"
+    return f"{asset_class or '—'} · {factor or 'select factor'}"
+
+
 _make_tab_switcher(
     "an-summary-subtabs",
-    ["summary-books-div", "summary-risk-div", "summary-tickets-div"],
-    ["books",             "risk",             "tickets"],
+    ["summary-books-div", "summary-backtest-div", "summary-risk-div", "summary-tickets-div"],
+    ["books",             "backtest",             "risk",             "tickets"],
 )
 _make_tab_switcher(
     "an-market-subtabs",
@@ -1488,9 +1496,47 @@ def _update_run_center(n, job_id):
 
     log_viewer = html.Div(log_children, id="an-run-center-log-viewer", className="rc-log-viewer")
 
+    step_pills = []
+    if meta and getattr(meta, "steps", None):
+        for step_name, step_st in meta.steps.items():
+            st_lower = str(step_st).lower()
+            pill_cls = "ok" if st_lower in ("ok", "completed", "success") else ("error" if "fail" in st_lower or "err" in st_lower else "warn")
+            step_pills.append(
+                html.Div(
+                    [
+                        html.Span(step_name, style={"color": "var(--text-secondary)", "fontFamily": "var(--font-mono)", "fontSize": "11px"}),
+                        html.Span(
+                            [html.Span(className="dot"), str(step_st)],
+                            className=f"an-status-pill {pill_cls}",
+                        ),
+                    ],
+                    style={
+                        "display": "flex",
+                        "alignItems": "center",
+                        "justifyContent": "space-between",
+                        "background": "var(--surface-panel)",
+                        "border": "1px solid var(--border-default)",
+                        "borderRadius": "3px",
+                        "padding": "5px 9px",
+                    },
+                )
+            )
+    steps_strip = html.Div(
+        step_pills,
+        style={
+            "display": "grid",
+            "gridTemplateColumns": "repeat(auto-fit, minmax(135px, 1fr))",
+            "gap": "6px",
+        },
+    ) if step_pills else None
+
+    children = [status_bar]
+    if steps_strip is not None:
+        children.append(steps_strip)
+    children.append(html.Div(log_viewer, className="rc-panel-flush"))
+
     return (
-        html.Div([status_bar, html.Div(log_viewer, className="rc-panel-flush")],
-                 style={"display": "flex", "flexDirection": "column", "gap": "14px"}),
+        html.Div(children, style={"display": "flex", "flexDirection": "column", "gap": "10px"}),
         clear_job_id,
     )
 

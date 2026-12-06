@@ -52,9 +52,10 @@ def build_futures_desk_layout():
             "Write 1-minute bars of every intraday tick file to database/futures_desk/bars (~0.2 MB per contract), "
             "so another computer that shares database/ can run Research, Today and Monitor without the tick files in database/futures. "
             "Only contracts whose tick file changed are rebuilt.")),
-        html.Div(id='fd-today-status', style={'fontSize': '10px', 'color': 'var(--text-muted)', 'alignSelf': 'flex-end'}),
-    ], style={**_card, 'display': 'flex', 'gap': '16px', 'alignItems': 'flex-start', 'padding': '12px 16px',
-              'flexWrap': 'wrap', 'overflow': 'visible'})
+        html.Div(id='fd-today-status', style={'fontSize': '10px', 'color': 'var(--text-muted)', 'alignSelf': 'flex-end',
+                                              'marginLeft': 'auto'}),
+    ], className='an-card', style={'display': 'flex', 'gap': '16px', 'alignItems': 'flex-end', 'padding': '8px 12px',
+                                   'flexWrap': 'wrap', 'overflow': 'visible'})
 
     today = html.Div([
         dcc.Store(id='fd-data-stamp'),
@@ -74,13 +75,13 @@ def build_futures_desk_layout():
                                   children=html.Div(id='fd-book-container', style={'padding': '12px 16px'}))],
                      style={**_card, 'minWidth': '0'}),
             html.Div(build_pool_correlation_card(), style={'minWidth': '0'}),
-        ], style={'display': 'grid', 'gridTemplateColumns': 'minmax(0, 1.6fr) minmax(360px, 1fr)', 'gap': '10px',
+        ], style={'display': 'grid', 'gridTemplateColumns': 'minmax(0, 1.55fr) minmax(360px, 1fr)', 'gap': '12px',
                   'alignItems': 'start'}),
         html.Div([html.Div("Pool screen", style=_head),
                   ui_loading(type='circle', color='var(--accent-blue)', style={'minHeight': '80px'},
                               children=html.Div(id='fd-screen-container', style={'padding': '12px 16px'}))],
                  style=_card),
-    ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '10px', 'padding': '16px', 'margin': '10px'})
+    ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '12px', 'padding': '10px 0 16px'})
 
     orders = html.Div([
         html.Div([
@@ -173,7 +174,16 @@ def build_futures_desk_layout():
         html.Div(playbook_view(), style={**_card, 'padding': '12px 16px'}),
     ])
 
+    status_strip = html.Div([
+        html.Div([html.Div(label, className='an-kpi-cell__label'),
+                  html.Div("—", id=id_, className='an-kpi-cell__value', style={'fontSize': '14px'})],
+                 className='an-kpi-cell')
+        for label, id_ in (("Session", 'fd-st-session'), ("Live Feed", 'fd-st-feed'),
+                           ("Alerts", 'fd-st-alerts'), ("Flatten Countdown", 'fd-st-flatten'))
+    ], className='an-kpi-grid', style={'marginBottom': '0'})
+
     monitor = html.Div([
+        status_strip,
         orders,
         playbook,
         live,
@@ -206,7 +216,7 @@ def build_futures_desk_layout():
                                   children=html.Div(id='fd-mon-container', style={'padding': '12px 16px'}))],
                      style={**_card, 'marginTop': '10px'}),
         ]),
-    ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '10px', 'padding': '16px', 'margin': '10px'})
+    ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '12px', 'padding': '10px 0 16px'})
 
     return html.Div([
         dcc.Tabs(

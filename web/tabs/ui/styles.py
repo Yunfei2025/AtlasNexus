@@ -163,6 +163,12 @@ _AXIS: Dict[str, Any] = {
     "ticks":         "",
     "tickfont":      {"family": _FONT_MONO, "size": 11, "color": "#6f83a3"},
     "title_font":    {"family": _FONT_SANS, "size": 11, "color": TOKENS["muted"]},
+    "showspikes":    True,
+    "spikemode":     "across",
+    "spikesnap":     "cursor",
+    "spikethickness": 1,
+    "spikecolor":    "rgba(164,182,210,0.35)",
+    "spikedash":     "dot",
 }
 
 PLOTLY_LAYOUT_DEFAULTS: Dict[str, Any] = {
@@ -177,7 +183,7 @@ PLOTLY_LAYOUT_DEFAULTS: Dict[str, Any] = {
         "borderwidth": 0,
         "font":        {"family": _FONT_SANS, "size": 11, "color": TOKENS["muted"]},
     },
-    "margin": {"t": 40, "b": 36, "l": 48, "r": 16},
+    "margin": {"t": 28, "b": 32, "l": 46, "r": 14},
     "hoverlabel": {
         "bgcolor":     TOKENS["navy_900"],
         "bordercolor": "#2a517f",

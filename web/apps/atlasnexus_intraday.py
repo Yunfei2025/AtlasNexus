@@ -8,8 +8,10 @@ Port: 8081
 
 from __future__ import annotations
 
+import datetime
 import pathlib
-import Path
+import sys
+from pathlib import Path
 from dash import dcc, html
 from dash.dependencies import Input, Output, State
 
@@ -39,22 +41,28 @@ app.title = "AtlasNexus Intraday Console"
 def build_header():
     return html.Div(
         [
+            # ---- Left: title + mode badge ----
             html.Div(
                 [
-                    html.H4("AtlasNexus · Intraday", className="app__header__title"), #资产汇策
-                    html.P(id="ani-refresh-time", className="app__header__title--grey"),
-                    html.P(id="ani-latest-run", className="app__header__title--grey"),
+                    html.H4("AtlasNexus", className="app__header__title"),
+                    html.Span("INTRADAY", className="an-mode-badge"),
                 ],
                 className="app__header__desc",
             ),
+            # ---- Right: as-of/status chips, live clock, job status, run buttons ----
             html.Div(
                 [
                     dcc.Store(id="ani-job-id", storage_type="memory"),
-                    html.A(html.Button("Run Intraday Snapshot", id="ani-btn-run", n_clicks=0)),
-                    html.A(html.Button("Run Intraday (+update)", id="ani-btn-run-update", n_clicks=0)),
-                    html.Div(id="ani-job-status", children="No job running."),
+                    html.Div(id="ani-header-chips"),
+                    html.Div(className="an-header-divider"),
+                    html.Div(id="ani-header-clock", className="an-live-clock"),
+                    html.Div(className="an-header-divider"),
+                    html.Div(id="ani-job-status", className="an-header-status", children="No job running."),
+                    html.Div(className="an-header-divider"),
+                    html.Button("Run Snapshot", id="ani-btn-run", n_clicks=0, className="an-manual-btn"),
+                    html.Button("Run + Update", id="ani-btn-run-update", n_clicks=0, className="an-manual-btn"),
                 ],
-                className="app__dropdown",
+                className="app__header__right",
             ),
         ],
         className="app__header",
@@ -101,16 +109,28 @@ app.layout = create_layout()
 
 
 @app.callback(
-    Output("ani-refresh-time", "children"),
-    Output("ani-latest-run", "children"),
+    Output("ani-header-clock", "children"),
+    Output("ani-header-chips", "children"),
     Input("ani-interval", "n_intervals"),
 )
 def _tick(n):
+    now = datetime.datetime.now().strftime("%H:%M:%S")
     meta = find_latest_run(mode="intraday")
-    return (
-        f"Refresh tick: {n}",
-        f"Latest intraday run: {format_run_meta(meta)}",
+    asof_value = meta.asof if meta and meta.asof else "—"
+    status_raw = meta.status if meta and meta.status else "unknown"
+    status_ok = status_raw.lower() == "completed"
+    chips = html.Div(
+        [
+            html.Div([
+                html.Span("AS OF", className="an-meta-chip__label"),
+                html.Span(asof_value, className="an-meta-chip__value"),
+            ], className="an-meta-chip"),
+            html.Span([html.Span(className="dot"), f"Intraday {status_raw.lower()}"],
+                      className=f"an-status-pill {'ok' if status_ok else 'warn'}"),
+        ],
+        style={"display": "flex", "alignItems": "center", "gap": "14px"},
     )
+    return html.Span(now, title="Local time on this computer"), chips
 
 
 @app.callback(

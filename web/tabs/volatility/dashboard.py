@@ -300,87 +300,49 @@ def build_volatility_layout() -> html.Div:
         'boxSizing': 'border-box',
     }
 
+    _btn_base = {'padding': '6px 14px', 'borderRadius': '4px', 'fontSize': '10px', 'cursor': 'pointer'}
+    _fld = lambda label, child, w: html.Div([html.Label(label, style=_label_style), child],
+                                            style={'width': w})
+    toolbar = html.Div([
+        _fld("Ticker", dcc.Dropdown(
+            id='vol-ticker-dropdown', options=VOL_TICKER_OPTIONS, value=DEFAULT_TICKER,
+            clearable=False, style={'fontSize': '11px'}), '200px'),
+        _fld("Lookback", dcc.Input(
+            id='vol-lookback-input', type='number', value=DEFAULT_LOOKBACK,
+            min=5, max=60, step=1, style=_input_style), '90px'),
+        _fld("Std Dev ×", dcc.Input(
+            id='vol-numstd-input', type='number', value=DEFAULT_NUM_STD,
+            min=1.0, max=3.0, step=0.1, style=_input_style), '90px'),
+        html.Button([ui_icon("play"), "Run Analysis"], id='vol-run-analysis-btn', n_clicks=0,
+                    style={**_btn_base, 'background': 'var(--positive)', 'color': 'var(--navy-950)',
+                           'border': 'none', 'fontWeight': '700'}),
+        html.Button([ui_icon("refresh"), "Refresh"], id='vol-refresh-data-btn', n_clicks=0,
+                    style={**_btn_base, 'background': 'transparent', 'color': 'var(--text-muted)',
+                           'border': '1px solid var(--border-default)'}),
+        html.Div(id='vol-status-line', children="Ready",
+                 style={'color': THEME['text_sub'], 'fontSize': '10px', 'marginLeft': 'auto'}),
+    ], className='an-card', style={'display': 'flex', 'gap': '16px', 'alignItems': 'flex-end',
+                                   'flexWrap': 'wrap', 'padding': '8px 12px'})
+
+    performance = html.Div([
+        _vol_card_header("Performance"),
+        ui_loading(
+            id='vol-loading', type='circle', color=THEME['accent'], style={'minHeight': '60px'},
+            children=html.Div(id='vol-performance-container', children=_VOL_EMPTY_MSG,
+                              style={'padding': '10px 12px', 'fontSize': '10px'}),
+        ),
+    ], className='an-card')
+
     return html.Div([
-        html.Div([
-            html.H1("Volatility Analysis", style={
-                'margin': '0 0 3px', 'fontSize': '20px', 'fontWeight': '600',
-                'color': 'var(--text-primary)',
-            }),
-            html.Div(
-                "IV term structure, Bollinger bands strategy, and performance",
-                style={'fontSize': '11px', 'color': 'var(--text-muted)'},
-            ),
-        ], style={'marginBottom': '4px'}),
-
-        # ── Main layout: Controls (left) + Charts (right) ──────────────────────
-        html.Div([
-            # Controls card — narrow, fixed width
-            html.Div([
-                _vol_card_header("Controls"),
-                html.Div([
-                    html.Div([
-                        html.Label("Ticker", style=_label_style),
-                        dcc.Dropdown(
-                            id='vol-ticker-dropdown',
-                            options=VOL_TICKER_OPTIONS,
-                            value=DEFAULT_TICKER,
-                            clearable=False,
-                            style={'fontSize': '11px'},
-                        ),
-                    ]),
-                    html.Div([
-                        html.Label("Lookback", style=_label_style),
-                        dcc.Input(
-                            id='vol-lookback-input', type='number', value=DEFAULT_LOOKBACK,
-                            min=5, max=60, step=1, style=_input_style,
-                        ),
-                    ]),
-                    html.Div([
-                        html.Label("Std Dev ×", style=_label_style),
-                        dcc.Input(
-                            id='vol-numstd-input', type='number', value=DEFAULT_NUM_STD,
-                            min=1.0, max=3.0, step=0.1, style=_input_style,
-                        ),
-                    ]),
-                    html.Button(
-                        [ui_icon("play"), "Run"], id='vol-run-analysis-btn', n_clicks=0,
-                        style={'padding': '6px 12px', 'background': 'var(--positive)', 'color': 'var(--navy-950)',
-                               'border': 'none', 'borderRadius': '4px', 'fontSize': '10px', 'fontWeight': '700',
-                               'cursor': 'pointer', 'width': '100%'},
-                    ),
-                    html.Button(
-                        [ui_icon("refresh"), "Refresh"], id='vol-refresh-data-btn', n_clicks=0,
-                        style={'padding': '6px 12px', 'background': 'transparent', 'color': 'var(--text-muted)',
-                               'border': '1px solid var(--border-default)', 'borderRadius': '4px', 'fontSize': '10px',
-                               'cursor': 'pointer', 'width': '100%'},
-                    ),
-                    html.Div(id='vol-status-line', children="Ready",
-                             style={'color': THEME['text_sub'], 'fontSize': '8px'}),
-
-                    # ── Performance (moved to bottom of controls) ────────────────
-                    html.Div([
-                        html.Div("Performance", style={'fontSize': '10px', 'fontWeight': '600', 'color': THEME['text_sub'], 'marginBottom': '8px'}),
-                        ui_loading(
-                            id='vol-loading',
-                            type='circle',
-                            color=THEME['accent'],
-                            style={'minHeight': '60px'},
-                            children=html.Div(id='vol-performance-container', children=_VOL_EMPTY_MSG),
-                        ),
-                    ], style={'padding': '10px', 'background': THEME['bg_input'], 'borderRadius': '4px',
-                              'border': f"1px solid {THEME['border_sub']}", 'fontSize': '9px'}),
-                ], style={'padding': '12px 14px', 'display': 'flex', 'flexDirection': 'column', 'gap': '12px'}),
-            ], style={'width': '220px', 'flexShrink': '0', 'border': '1px solid var(--border-strong)',
-                      'borderRadius': '4px', 'overflow': 'hidden'}),
-
-            # ── Chart cards (populated after Run) — right side ────────────────
-            html.Div(id='vol-results-container', children=[], style={'flex': '1', 'minWidth': '0'}),
-        ], style={'display': 'flex', 'gap': '12px', 'alignItems': 'flex-start'}),
+        toolbar,
+        performance,
+        # 2-column chart split, populated after Run
+        html.Div(id='vol-results-container', children=[]),
 
         # Store for data
         dcc.Store(id='vol-data-store', data=None),
 
-    ], style={'padding': '10px', 'display': 'flex', 'flexDirection': 'column', 'gap': '10px'})
+    ], style={'padding': '10px 0 16px', 'display': 'flex', 'flexDirection': 'column', 'gap': '12px'})
 
 
 def _vol_chart_card(title: str, graph: dcc.Graph, legend_items: list[tuple[str, str]] | None = None) -> html.Div:
@@ -583,7 +545,8 @@ def build_vol_results_display(
             "Term Structure Slope Z-Score (1M-3M)",
             dcc.Graph(figure=fig_slope, config={'displayModeBar': False}, style={'height': '200px'}),
         ),
-    ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '10px'})
+    ], style={'display': 'grid', 'gridTemplateColumns': 'repeat(2, minmax(0, 1fr))', 'gap': '12px',
+              'alignItems': 'start'})
 
     return performance_table, charts_div
 

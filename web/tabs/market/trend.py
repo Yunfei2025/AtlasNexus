@@ -223,7 +223,7 @@ def build_trend_layout() -> html.Div:
                                 style={
                                     "background": "var(--surface-panel)",
                                     "border": "1px solid var(--border-strong)",
-                                    "borderRadius": "6px 6px 0 0",
+                                    "borderRadius": "4px 4px 0 0",
                                     "borderBottom": "none",
                                     "padding": "10px 12px",
                                 },
@@ -239,14 +239,14 @@ def build_trend_layout() -> html.Div:
                                             "flexDirection": "column",
                                             "gap": "2px",
                                             "overflowY": "auto",
-                                            "maxHeight": "480px",
+                                            "maxHeight": "520px",
                                         },
                                     ),
                                 ],
                                 style={
                                     "background": "var(--surface-panel)",
                                     "border": "1px solid var(--border-strong)",
-                                    "borderRadius": "0 0 6px 6px",
+                                    "borderRadius": "0 0 4px 4px",
                                     "borderTop": "1px solid var(--border-default)",
                                     "padding": "10px 12px",
                                     "flex": "1",
@@ -255,8 +255,8 @@ def build_trend_layout() -> html.Div:
                             ),
                         ],
                         style={
-                            "width": "160px",
-                            "minWidth": "160px",
+                            "width": "190px",
+                            "minWidth": "190px",
                             "flexShrink": "0",
                             "display": "flex",
                             "flexDirection": "column",
@@ -283,7 +283,7 @@ def build_trend_layout() -> html.Div:
                             html.Div(
                                 dcc.Graph(
                                     id="an-trend-graph",
-                                    style={"height": "820px"},
+                                    style={"height": "clamp(560px, 72vh, 820px)"},
                                     config={
                                         "displayModeBar": False,
                                         "displaylogo": False,
@@ -326,13 +326,13 @@ def build_trend_layout() -> html.Div:
                 style={
                     "display": "flex",
                     "flexDirection": "row",
-                    "gap": "16px",
+                    "gap": "12px",
                     "alignItems": "flex-start",
                 },
             ),
         ],
         style={
-            "padding": "16px",
+            "padding": "10px 0 16px",
             "margin": "10px",
         },
     )

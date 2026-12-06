@@ -54,6 +54,14 @@ def _entries_by_side(trades_df):
             trades_df[d.isin(('SHORT', 'BUY'))].copy())
 
 
+def chart_card(title: str, graph, margin_bottom: str = '12px') -> html.Div:
+    """Titled .an-card frame around a chart (hdr 8px 12px, chart flush below)."""
+    return html.Div([
+        html.Div(title, className='an-card-hdr', style={'padding': '8px 12px'}),
+        html.Div(graph, style={'padding': '4px 4px 0'}),
+    ], className='an-card', style={'marginBottom': margin_bottom})
+
+
 def build_backtest_results_display(results: Dict[str, Any], title: str = "Backtest Results") -> html.Div:
     """Build the display for backtest results."""
     import plotly.graph_objects as go
@@ -249,7 +257,7 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
             xaxis=dict(gridcolor=GRID, tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
             yaxis=dict(title='Spread (bp)', gridcolor=GRID),
         )
-    instrument_div = html.Div([dcc.Graph(figure=instrument_fig, config={'displayModeBar': False}, style={'height': f'{_chart_height}px'})], style={'marginBottom': '15px'})
+    instrument_div = chart_card('Spread / Instrument & Trades', dcc.Graph(figure=instrument_fig, config={'displayModeBar': False}, style={'height': f'{_chart_height}px'}))
 
     score_div = html.Div()
     is_hybrid = bool(results.get('hybrid'))
@@ -408,7 +416,7 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
             showlegend=_show_legend,
             legend=dict(orientation='h', yanchor='bottom', y=1.10, xanchor='right', x=1, font=dict(size=10)),
         )
-        score_div = html.Div([dcc.Graph(figure=signal_fig, config={'displayModeBar': False}, style={'height': '230px'})], style={'marginBottom': '15px'})
+        score_div = chart_card('Z-Score / Signal', dcc.Graph(figure=signal_fig, config={'displayModeBar': False}, style={'height': '230px'}))
 
     # ---- Position History: reconstruct daily +1/0/-1 exposure from trades_df
     # (entry_date/exit_date/direction) plus any still-open trade, aligned to the
@@ -450,7 +458,7 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
             xaxis=dict(gridcolor=GRID, tickformat='%b\n%Y', hoverformat='%Y-%m-%d', **_xaxis_range),
             yaxis=dict(title='Position', gridcolor=GRID, tickvals=[-1, 0, 1], range=[-1.2, 1.2]),
         )
-        position_div = html.Div([dcc.Graph(figure=position_fig, config={'displayModeBar': False}, style={'height': '160px'})], style={'marginBottom': '15px'})
+        position_div = chart_card('Position', dcc.Graph(figure=position_fig, config={'displayModeBar': False}, style={'height': '160px'}))
 
     equity_fig = go.Figure()
     equity_ts  = results.get('equity_ts')
@@ -507,7 +515,7 @@ def build_backtest_results_display(results: Dict[str, Any], title: str = "Backte
         yaxis=dict(title='bp', gridcolor=GRID),
         legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='right', x=1, font=dict(size=10), bgcolor='rgba(0,0,0,0)'),
     )
-    equity_div = html.Div([dcc.Graph(figure=equity_fig, config={'displayModeBar': False}, style={'height': '250px'})], style={'marginBottom': '15px'})
+    equity_div = chart_card('Equity Curve / Drawdown', dcc.Graph(figure=equity_fig, config={'displayModeBar': False}, style={'height': '250px'}))
 
     trades_table = html.Div()
     if ('trades_df' in results and results['trades_df'] is not None and len(results['trades_df']) > 0) or open_trade:

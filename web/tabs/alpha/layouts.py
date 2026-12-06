@@ -203,7 +203,7 @@ def build_candidates_layout() -> html.Div:
                 ], style=_filter_panel),
 
                 html.Div([
-                    html.Label("Direction", style=_label_style),
+                    html.Label("Parameters", style=_label_style),
                     dcc.RadioItems(
                         id='alpha-direction-filter',
                         options=[
@@ -213,71 +213,47 @@ def build_candidates_layout() -> html.Div:
                         ],
                         value='all',
                         inputStyle={'marginRight': '6px', 'accentColor': THEME['accent']},
-                        labelStyle={'color': 'var(--text-primary)', 'display': 'block', 'marginBottom': '4px',
-                                    'fontSize': '12px', 'cursor': 'pointer'},
+                        labelStyle={'color': 'var(--text-primary)', 'fontSize': '12px', 'cursor': 'pointer'},
+                        style={'display': 'flex', 'gap': '12px', 'flexWrap': 'wrap'},
                     ),
-                ], style=_filter_panel),
-
-                html.Div([
-                    html.Label("Z-Score Threshold", style=_label_style),
-                    dcc.Slider(
-                        id='alpha-zscore-threshold',
-                        min=1.0, max=3.5, step=0.25, value=2.0,
-                        marks={i: f'{i:.1f}' for i in [1.0, 1.5, 2.0, 2.5, 3.0, 3.5]},
-                        tooltip={'placement': 'bottom', 'always_visible': False},
-                    ),
-                    html.Div("MR: BUY z > +σ, SELL z < −σ. Momentum/Carry: MAD-normalized hysteresis.", style=_hint_style),
-                ], style=_filter_panel),
-
-                # Satellite-only; core and MR rows exempt. Thresholds fixed (75% / p<0.10),
-                # see [[alpha-backtest-no-param-tuning]].
-                html.Div([
-                    html.Label("Seasonal Gate", style=_label_style),
+                    html.Div([
+                        html.Label("MR entry |Z| ≥", style={**_label_style, 'marginBottom': '0', 'display': 'inline'}),
+                        dcc.Input(id='alpha-zscore-threshold', type='number', value=2.0, min=1.0, max=3.5, step=0.25,
+                                  debounce=True, style={'width': '64px', 'fontSize': '12px'}),
+                    ], style={'display': 'flex', 'alignItems': 'center', 'gap': '8px', 'marginTop': '10px'}),
+                    # Seasonal gate: satellite-only, core and MR rows exempt; thresholds fixed (75% / p<0.10),
+                    # see [[alpha-backtest-no-param-tuning]].
                     dcc.Checklist(
                         id='seasonal-prefilter-toggle',
-                        options=[{'label': ' Apply before scan', 'value': 'on'}],
+                        options=[{'label': ' Seasonal gate', 'value': 'on'}],
                         value=[],
                         inputStyle={'marginRight': '6px', 'accentColor': THEME['accent']},
                         labelStyle={'color': 'var(--text-primary)', 'fontSize': '12px', 'cursor': 'pointer'},
+                        style={'marginTop': '8px'},
                     ),
-                    html.Div("Drops satellite trend rows in noisy months. Core and MR unaffected.", style=_hint_style),
+                    html.Div("|Z| applies to MR rows. Seasonal gate drops satellite trend rows in noisy months.",
+                             style=_hint_style),
                     # Hidden fixed defaults (kept for scan_candidates' State signature)
                     dcc.Dropdown(id='seasonal-prefilter-min-consistency', options=[{'label': '75%', 'value': 75}],
                                  value=75, clearable=False, style={'display': 'none'}),
                     dcc.Dropdown(id='seasonal-prefilter-p-thresh', options=[{'label': '0.10', 'value': 0.10}],
                                  value=0.10, clearable=False, style={'display': 'none'}),
                 ], style=_filter_panel),
+
+                # Sector PCA extremes: market context only, not traded from here
+                html.Div([
+                    html.Label("Sector PCA Extremes", style=_label_style),
+                    html.Div(id='alpha-pca-extremes',
+                             style={'display': 'flex', 'flexDirection': 'column', 'gap': '4px', 'fontSize': '11px'}),
+                    html.Div("Info only · top 3 |Z| vs PCA fit.", style=_hint_style),
+                ], style=_filter_panel),
             ], style={'padding': '10px 14px', 'display': 'grid', 'gap': '10px', 'alignItems': 'stretch',
-                      'gridTemplateColumns': 'minmax(260px, 1.6fr) minmax(110px, 0.7fr) minmax(220px, 1.4fr) minmax(180px, 1fr)'}),
+                      'gridTemplateColumns': 'minmax(280px, 1.5fr) minmax(220px, 1fr) minmax(240px, 1fr)'}),
         ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden',
                   'marginBottom': '10px'}),
 
         html.Div(id='alpha-scan-status', style={'color': THEME['text_sub'], 'fontSize': '11px', 'marginBottom': '4px'}),
 
-        # ── Card 1b: Sector PCA pair screen ──────────────────────────────────
-        # Separate from the main scan: picks an oversold-vs-overbought PAIR
-        # (sector_pca_screen.py); "Add pair" appends both legs to alpha-selected-candidates.
-        html.Div([
-            _alpha_card_header(
-                "Sector PCA — Rich/Cheap Screen",
-                badge_text="Oversold vs. overbought pair",
-                action=html.Button(
-                    [ui_icon("search"), "Scan Sector PCA Pairs"], id='alpha-pca-scan-btn', n_clicks=0,
-                    style={'padding': '5px 14px', 'background': 'var(--accent-amber)', 'color': 'var(--navy-950)',
-                           'border': 'none', 'borderRadius': '4px', 'fontSize': '10px', 'fontWeight': '700',
-                           'letterSpacing': '0.05em', 'cursor': 'pointer'},
-                ),
-            ),
-            ui_loading(
-                id='loading-pca-pairs', type='circle', color=THEME['accent'],
-                children=html.Div(
-                    html.Div("Ranks residuals by |Z|; checks gap-to-field, turn, R², OU stationarity/half-life "
-                             "on the constructed spread.", style={**_hint_style, 'marginTop': '0'}),
-                    id='alpha-pca-pairs-container', style={'padding': '8px 14px 10px'},
-                ),
-            ),
-        ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden',
-                  'marginBottom': '10px'}),
         # ── Card 2: Candidates & Correlation Check ──────────────────────────
         html.Div([
             _alpha_card_header("Candidates & Correlation Check"),
@@ -665,28 +641,26 @@ def build_basket_layout() -> html.Div:
 def build_backtest_layout() -> html.Div:
     """Build the BACKTEST subtab layout."""
     return html.Div([
-        html.H1("Alpha Backtest", style={
-            'margin': '0 0 6px', 'fontSize': '22px', 'fontWeight': '600',
-            'color': 'var(--text-primary)',
-        }),
-        html.Div(
-            "Backtest individual spread trades or the full portfolio using historical data. "
-            "Evaluate strategy performance with z-score (mean-reversion or momentum) or directional-change trend rules.",
-            style={'fontSize': '13px', 'color': 'var(--text-secondary)', 'maxWidth': '800px',
-                   'marginBottom': '16px'}
-        ),
-
-        dcc.Tabs(
-            id='backtest-mode-tabs', value='individual',
-            className='tab-container an-pill-toggle',
-            children=[
-                dcc.Tab(label='Individual Spread', value='individual',
-                        className='tab an-pill-toggle', selected_className='tab an-pill-toggle an-pill-toggle--selected'),
-                dcc.Tab(label='Portfolio', value='portfolio',
-                        className='tab an-pill-toggle', selected_className='tab an-pill-toggle an-pill-toggle--selected'),
-            ],
-            style={'marginBottom': '16px', 'width': 'fit-content'},
-        ),
+        # Single compact row: mode toggle (left) + active spread/source summary (right)
+        html.Div([
+            dcc.Tabs(
+                id='backtest-mode-tabs', value='individual',
+                className='tab-container an-pill-toggle',
+                children=[
+                    dcc.Tab(label='Individual Spread', value='individual',
+                            className='tab an-pill-toggle', selected_className='tab an-pill-toggle an-pill-toggle--selected'),
+                    dcc.Tab(label='Portfolio', value='portfolio',
+                            className='tab an-pill-toggle', selected_className='tab an-pill-toggle an-pill-toggle--selected'),
+                ],
+                style={'width': 'fit-content'},
+            ),
+            html.Div(id='bt-mode-summary', style={
+                'fontSize': '12px', 'color': 'var(--text-secondary)',
+                'fontFamily': 'var(--font-mono, monospace)', 'textAlign': 'right',
+                'whiteSpace': 'nowrap', 'overflow': 'hidden', 'textOverflow': 'ellipsis',
+            }),
+        ], style={'display': 'flex', 'alignItems': 'center', 'justifyContent': 'space-between',
+                  'gap': '16px', 'marginBottom': '12px'}),
 
         # Persists 'bt-spread-type' / 'bt-instrument' / 'bt-portfolio-source'
         # selections across a page reload (both panels below now stay mounted
@@ -844,7 +818,9 @@ def build_individual_backtest_panel(saved_selection: dict | None = None) -> html
                     html.Span(id='bt-save-params-status', style={'color': 'var(--text-muted)', 'fontSize': '11px', 'display': 'block'}),
                 ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '8px'}),
             ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '12px',
-                      'flex': '0 0 300px', 'minWidth': '260px', 'maxWidth': '320px'}),
+                      'flex': '0 0 300px', 'minWidth': '260px', 'maxWidth': '320px',
+                      'position': 'sticky', 'top': '96px', 'alignSelf': 'flex-start',
+                      'maxHeight': 'calc(100vh - 110px)', 'overflowY': 'auto'}),
 
             # ============================= RIGHT: charts + trade history =============================
             html.Div([
@@ -1003,19 +979,23 @@ def build_portfolio_backtest_panel(saved_selection: dict | None = None) -> html.
                         [ui_icon("play"), "Run Portfolio Backtest"], id='bt-run-portfolio-btn', n_clicks=0,
                         variant="success", style_overrides={'padding': '10px 14px', 'fontSize': '12px', 'width': '100%'},
                     ),
-                    an_button(
-                        [ui_icon("save"), "Save Result"], id='bt-save-portfolio-result-btn', n_clicks=0,
-                        variant="secondary", style_overrides={'padding': '10px 14px', 'fontSize': '12px', 'width': '100%', 'marginTop': '8px'},
-                    ),
-                    an_button(
-                        [ui_icon("download"), "Download Data"], id='bt-download-portfolio-data-btn', n_clicks=0,
-                        variant="secondary", style_overrides={'padding': '10px 14px', 'fontSize': '12px', 'width': '100%', 'marginTop': '8px'},
-                    ),
+                    html.Div([
+                        an_button(
+                            [ui_icon("save"), "Save Result"], id='bt-save-portfolio-result-btn', n_clicks=0,
+                            variant="secondary", style_overrides={'padding': '10px 8px', 'fontSize': '12px', 'width': '100%'},
+                        ),
+                        an_button(
+                            [ui_icon("download"), "Download Data"], id='bt-download-portfolio-data-btn', n_clicks=0,
+                            variant="secondary", style_overrides={'padding': '10px 8px', 'fontSize': '12px', 'width': '100%'},
+                        ),
+                    ], style={'display': 'grid', 'gridTemplateColumns': '1fr 1fr', 'gap': '8px', 'marginTop': '8px'}),
                     dcc.Download(id='bt-portfolio-data-download'),
                     html.Span(id='bt-save-portfolio-result-status', style={'color': 'var(--text-muted)', 'fontSize': '11px', 'marginTop': '6px', 'display': 'block'}),
                 ], style=_card),
             ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '12px',
-                      'flex': '0 0 300px', 'minWidth': '260px', 'maxWidth': '320px'}),
+                      'flex': '0 0 300px', 'minWidth': '260px', 'maxWidth': '320px',
+                      'position': 'sticky', 'top': '96px', 'alignSelf': 'flex-start',
+                      'maxHeight': 'calc(100vh - 110px)', 'overflowY': 'auto'}),
 
             # ============================= RIGHT: charts + results =============================
             html.Div([

@@ -13,24 +13,6 @@ from web.tabs.beta.data import THEME
 def register_risk_book_control_callbacks(app):
     """Register the Summary > Books control callbacks."""
 
-    # ── Combination / Allocation Snapshot page switcher ─────────────────────────
-    # Both pages are mounted at once (see build_risk_layout); switching
-    # 'summary-books-page-tabs' only toggles which is visible, the same
-    # pattern Alpha > Backtest uses for Individual/Portfolio -- so neither
-    # page's inputs (capital, margin share, window, book/column toggles)
-    # reset when you switch back and forth.
-    @app.callback(
-        [Output('summary-books-page-combination', 'style'),
-         Output('summary-books-page-allocation', 'style')],
-        Input('summary-books-page-tabs', 'value'),
-    )
-    def _toggle_books_page(page):
-        show = {'display': 'block'}
-        hide = {'display': 'none'}
-        if page == 'allocation':
-            return hide, show
-        return show, hide
-
     # ── Beta / Alpha book toggle ────────────────────────────────────────────────
     _ACCENT = THEME['accent']
     _WARN = THEME['warning']
@@ -64,16 +46,12 @@ def register_risk_book_control_callbacks(app):
         col_vis = col_vis or {}
         if book == 'alpha':
             return []  # the only pill (Volume) is Beta-only now
-        label = html.Span("Columns", style={
-            'fontSize': '10px', 'fontWeight': '600', 'letterSpacing': '.07em',
-            'textTransform': 'uppercase', 'color': THEME['text_sub'], 'marginRight': '4px',
-        })
-        names = {'volume': 'Volume'}
+        names = {'volume': 'Col: Volume'}
         pills = []
         for k in ('volume',):
             style = _col_pill_style(bool(col_vis.get(k)))
             pills.append(html.Button(names[k], id=f'summary-col-pill-{k}', n_clicks=0, style=style))
-        return [label, *pills]
+        return pills
     
     @app.callback(
         [Output('summary-book-active', 'data'),
@@ -123,3 +101,54 @@ def register_risk_book_control_callbacks(app):
             raise dash.exceptions.PreventUpdate
         col_vis[key] = not col_vis.get(key, False)
         return col_vis
+
+    # ── Top 4-metric Book Summary Strip ─────────────────────────────────────────
+    @app.callback(
+        Output('summary-books-kpi-strip', 'children'),
+        [Input('summary-beta-rows-store', 'data'),
+         Input('summary-alpha-rows-store', 'data'),
+         Input('summary-book-active', 'data')],
+    )
+    def _update_books_kpi_strip(beta_rows, alpha_rows, active_book):
+        from web.tabs.ui.styles import POS, NEG
+
+        def _fnum(val):
+            if val is None:
+                return None
+            s = str(val).replace(',', '').replace('%', '').strip()
+            if not s or s == '—':
+                return None
+            try:
+                return float(s)
+            except (ValueError, TypeError):
+                return None
+
+        b_rows = [r for r in (beta_rows or []) if isinstance(r, dict) and r.get('Asset Name') not in ('TOTAL', None, '')]
+        a_rows = [r for r in (alpha_rows or []) if isinstance(r, dict) and r.get('ID') not in ('TOTAL', None, '')]
+
+        beta_cap = sum(v for r in b_rows if (v := _fnum(r.get('Capital (MM CNY)'))) is not None)
+        alpha_margin = sum(v for r in a_rows if (v := _fnum(r.get('Margin (MM)'))) is not None)
+
+        beta_mtm_vals = [v for r in b_rows if (v := _fnum(r.get('MtM (MM CNY)'))) is not None]
+        alpha_mtm_vals = [v for r in a_rows if (v := _fnum(r.get('MtM Value (MM CNY)'))) is not None]
+        has_mtm = bool(beta_mtm_vals or alpha_mtm_vals)
+        total_mtm = sum(beta_mtm_vals) + sum(alpha_mtm_vals)
+
+        def _kpi(label, value, color=THEME['text_main'], sub=None):
+            return html.Div([
+                html.Div(label, className='an-kpi-label'),
+                html.Div([
+                    html.Span(value, style={'color': color}),
+                    html.Span(f"  {sub}", style={'fontSize': '11px', 'color': THEME['text_sub'], 'fontWeight': '400'}) if sub else None,
+                ], className='an-kpi-value', style={'fontFamily': 'var(--font-mono)', 'fontSize': '16px', 'fontWeight': '600'}),
+            ], className='an-kpi-cell')
+
+        mtm_str = f"{total_mtm:+,.2f} MM" if has_mtm else "—"
+        mtm_col = (POS if total_mtm >= 0 else NEG) if has_mtm else THEME['text_sub']
+
+        return [
+            _kpi("Beta Capital", f"¥{beta_cap:,.0f} MM" if b_rows else "—", THEME['accent']),
+            _kpi("Alpha Margin", f"¥{alpha_margin:,.1f} MM" if a_rows else "—", THEME['warning']),
+            _kpi("Active Positions", f"{len(b_rows) + len(a_rows)}", THEME['text_main'], f"({len(b_rows)}β / {len(a_rows)}α)"),
+            _kpi("Book MtM P&L", mtm_str, mtm_col),
+        ]

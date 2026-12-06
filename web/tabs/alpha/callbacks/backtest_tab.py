@@ -36,6 +36,7 @@ from ..scoring import build_default_category_portfolio
 from web.tabs.ui.styles import GRID
 from web.tabs.ui.components import status as ui_status
 from web.tabs.ui.components import kpi_row
+from web.tabs.alpha.backtest.display import chart_card
 
 # Portfolio-source dropdown value -> spread_type passed to
 # build_default_category_portfolio. Keyed by dropdown value, not label, so a
@@ -513,6 +514,20 @@ def register_backtest_callbacks(app) -> None:
         if mode == 'portfolio':
             return hide, show
         return show, hide
+
+    @app.callback(
+        Output('bt-mode-summary', 'children'),
+        [Input('backtest-mode-tabs', 'value'),
+         Input('bt-spread-type', 'value'),
+         Input('bt-instrument', 'value'),
+         Input('bt-portfolio-source', 'value')],
+    )
+    def update_backtest_mode_summary(mode, spread_type, instrument, source):
+        if mode == 'portfolio':
+            labels = {'client': 'Client Portfolio', 'default_tenor_spread': 'Core: Curve & Cross-Asset',
+                      'default_swap_spread': 'Swap Spread book'}
+            return f"Portfolio · {labels.get(source, source or '—')}"
+        return f"{spread_type or '—'} · {instrument or 'select instrument'}"
 
     # -------------------------------------------------------------------------
     # BACKTEST: Persist Spread/Instrument/Portfolio-Source Selection
@@ -1671,7 +1686,7 @@ def register_backtest_callbacks(app) -> None:
                                       "(those using the shared instrument backtest), same weights, no capacity cap.",
                                       style={'fontSize': '10px', 'color': THEME['text_sub'], 'marginTop': '-8px',
                                              'marginBottom': '10px'})] if _std_tbl is not None else []),
-                chart,
+                chart_card('Portfolio Cumulative PnL', chart),
                 *([html.H6("Sub-book Attribution", style={'color': THEME['text_main'], 'marginTop': '20px',
                                                           'marginBottom': '8px'}),
                    _sb_table, _sb_chart] if _sb_table is not None else []),

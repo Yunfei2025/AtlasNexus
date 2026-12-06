@@ -309,3 +309,15 @@ def screen_sector_pca_pairs(top_n: int = 3) -> List[PairCandidate]:
     # primary sort key.
     candidates.sort(key=lambda c: -(abs(c.cheap.zscore) + abs(c.rich.zscore)))
     return candidates[:top_n]
+
+
+def top_extremes(n: int = 3) -> List[LegScreen]:
+    """The n Sector PCA residuals with the largest |Z| (info only). Z > 0 = yield above the PCA fit (cheap)."""
+    stat_info = load_spread_data(SPREAD_TYPE)
+    resid_ts = load_spread_timeseries(SPREAD_TYPE)
+    if stat_info is None or resid_ts is None or stat_info.empty or resid_ts.empty:
+        return []
+    legs = [_screen_leg(t, stat_info, resid_ts) for t in stat_info.index
+            if t in resid_ts.columns and t not in _EXCLUDED_TICKERS]
+    legs = [l for l in legs if not np.isnan(l.zscore)]
+    return sorted(legs, key=lambda l: -abs(l.zscore))[:n]

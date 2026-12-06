@@ -13,7 +13,7 @@ full control (id, n_clicks, disabled, style overrides, className, etc.)
 
 BEFORE:
     html.Button("Run EOD", id="an-btn-eod", n_clicks=0, style={
-        'background':'#1a3a6e','color':'#ffffff','border':'1px solid #2a5298',
+        'background':'var(--an-navy-500)','color':'#ffffff','border':'1px solid var(--an-border)',
         'borderRadius':'4px','padding':'6px 14px','cursor':'pointer','fontSize':'13px',
     })
 
@@ -89,7 +89,7 @@ _BASE_CARD: dict[str, Any] = {
     "background":   _NAVY_700,
     "margin":       "10px 12px",
     "borderRadius": "4px",
-    "border":       f"1px solid rgba(42,82,152,0.3)",
+    "border":       "1px solid var(--border-strong)",
 }
 
 _BASE_CARD_HDR: dict[str, Any] = {

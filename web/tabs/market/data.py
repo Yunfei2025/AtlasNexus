@@ -34,7 +34,7 @@ _OTR_STICKY_STATE_PATH = str(DIR_INPUT / "market_otr_sticky_state.json")
 
 # ── Theme ────────────────────────────────────────────────────────────────────
 from web.tabs.ui.styles import book_theme
-from web.tabs.ui.components import icon as ui_icon
+from web.tabs.ui.components import icon as ui_icon, kpi_row
 
 THEME = book_theme("market")
 
@@ -201,11 +201,63 @@ def _dt_style(
     )
 
 
+_NA_STYLE = {"color": THEME["text_sub"], "fontSize": "12px",
+             "display": "block", "padding": "12px"}
+
+
+def _kpi_strip(df_mm: pd.DataFrame, df_otr: pd.DataFrame, df_fut: pd.DataFrame) -> html.Div:
+    """Top snapshot strip built from the already-loaded frames."""
+    def _num(v, fmt):
+        try:
+            return fmt.format(float(v)) if pd.notna(v) and v != "—" else "—"
+        except (TypeError, ValueError):
+            return "—"
+
+    def _mm(inst):
+        if df_mm.empty or "Reference" not in df_mm.columns:
+            return None
+        r = df_mm[df_mm["Reference"] == inst]
+        return r.iloc[0] if len(r) else None
+
+    cells = []
+    for label, inst in (("FR007", "FR007.IR"), ("FR007 5Y", "FR007S5Y.IR")):
+        r = _mm(inst)
+        val = _num(r["Quote (%)"], "{:.4f}%") if r is not None else "—"
+        sub = None
+        if r is not None and r["Chg (bp)"] != "—":
+            sub = f'Chg {_num(r["Chg (bp)"], "{:+.2f}bp")}'
+        cells.append({"label": label, "value": val, "sub": sub})
+
+    otr = None
+    if not df_otr.empty and "Tenor" in df_otr.columns:
+        r = df_otr[df_otr["Tenor"] == "10Y"]
+        otr = r.iloc[0] if len(r) else None
+    cells.append({
+        "label": "10Y OTR CGB",
+        "value": str(otr["CGB"]) if otr is not None else "—",
+        "sub": f'CR 3m {_num(otr["CGB_CR"], "{:+.2f}bp")}' if otr is not None else None,
+    })
+
+    def _fut(prefix):
+        if df_fut.empty:
+            return None
+        r = df_fut[df_fut["Contract"].astype(str).str.match(rf"^{prefix}\d")]
+        return r.iloc[0] if len(r) else None
+    t, tl = _fut("T"), _fut("TL")
+    cells.append({
+        "label": "T / TL Front",
+        "value": f'{_num(t["Close"], "{:.3f}") if t is not None else "—"} / '
+                 f'{_num(tl["Close"], "{:.3f}") if tl is not None else "—"}',
+        "sub": f'{t["Contract"] if t is not None else "—"} / {tl["Contract"] if tl is not None else "—"}',
+    })
+    return kpi_row(cells)
+
+
 def _card(title: str, content: Any) -> html.Div:
     return html.Div(
         [
-            html.Div(title, className="an-card-hdr"),
-            html.Div(content, style={"padding": "12px 14px"}),
+            html.Div(title, className="an-card-hdr", style={"padding": "8px 12px"}),
+            html.Div(content),  # flush: tables sit directly under the header
         ],
         className="an-card",
     )
@@ -589,7 +641,7 @@ def _load_bond_table(tenors: list[str]) -> pd.DataFrame:
 def _render_bond_table(df: pd.DataFrame, table_id: str) -> Any:
     """Render a reference-style bond table with shared column labels and CR bars."""
     if df.empty:
-        return html.Span("Data unavailable", style={"color": THEME["text_sub"], "fontSize": "12px"})
+        return html.Span("Data unavailable", style=_NA_STYLE)
 
     _ref_labels = {"Tenor": "Tenor", "CGB": "CGB", "CGB_CR": "CR,3m",
                    "CDB": "CDB", "CDB_CR": "CR,3m"}
@@ -669,9 +721,11 @@ def build_market_data_layout() -> html.Div:
                                "lineHeight": "var(--lh-snug)"},
                     ),
                 ],
-                style={"display": "flex", "alignItems": "center", "gap": "16px",
-                       "marginBottom": "18px"},
+                style={"display": "flex", "alignItems": "center", "gap": "14px",
+                       "marginBottom": "12px"},
             ),
+
+            html.Div(id="mkt-data-kpi-strip"),
 
             # Left column (Money Market / Reference Bonds / Bond Futures) + Right column (On-the-run / IRS)
             html.Div(
@@ -686,7 +740,7 @@ def build_market_data_layout() -> html.Div:
                             _card("BOND FUTURES & CTD",
                                   html.Div(id="mkt-data-futures-table")),
                         ],
-                        style={"display": "flex", "flexDirection": "column", "gap": "20px"},
+                        style={"display": "flex", "flexDirection": "column", "gap": "12px"},
                     ),
                     # ── Right column: On-the-run bonds + IRS Forward Rates ──
                     html.Div(
@@ -739,25 +793,38 @@ def build_market_data_layout() -> html.Div:
                                                 "textAlign": "right",
                                             },
                                         ),
+                                        html.Button(
+                                            "Reset",
+                                            id="irs-fwd-reset-btn",
+                                            n_clicks=0,
+                                            style={
+                                                "marginLeft": "16px", "fontSize": "11px",
+                                                "padding": "2px 10px", "cursor": "pointer",
+                                                "backgroundColor": "transparent",
+                                                "color": THEME["accent_light"],
+                                                "border": f'1px solid {THEME["accent_light"]}',
+                                                "borderRadius": "3px",
+                                            },
+                                        ),
                                     ], style={"display": "flex", "alignItems": "center"}),
-                                ], className="an-card-actions"),
-                                html.Div(id="mkt-data-irs-table", style={"padding": "12px 14px"}),
+                                ], className="an-card-actions", style={"padding": "8px 12px"}),
+                                html.Div(id="mkt-data-irs-table"),
                             ], className="an-card"),
                         ],
-                        style={"display": "flex", "flexDirection": "column", "gap": "20px"},
+                        style={"display": "flex", "flexDirection": "column", "gap": "12px"},
                     ),
                 ],
                 style={
                     "display": "grid",
                     "gridTemplateColumns": "1fr 1fr",
-                    "gap": "20px",
+                    "gap": "12px",
                     "alignItems": "start",
                 },
             ),
         ],
         # Market book cards default to --an-blue; this subtab overrides to
         # --accent-cyan to match the Market > Data design (cyan = Market book).
-        style={"padding": "16px", "--book-accent": THEME["accent_light"]},
+        style={"padding": "10px 0 16px", "--book-accent": THEME["accent_light"]},
     )
 
 
@@ -773,6 +840,7 @@ def register_market_data_callbacks(app) -> None:
             Output("mkt-data-otr-table",     "children"),
             Output("mkt-data-irs-table",     "children"),
             Output("market-data-timestamp",  "children"),
+            Output("mkt-data-kpi-strip",     "children"),
         ],
         [
             Input("market-data-refresh-btn", "n_clicks"),
@@ -787,7 +855,7 @@ def register_market_data_callbacks(app) -> None:
         # ── Money Market ──────────────────────────────────────────────────
         df_mm = _load_money_market()
         if df_mm.empty:
-            tbl_mm = html.Span("Data unavailable", style={"color": THEME["text_sub"], "fontSize": "12px"})
+            tbl_mm = html.Span("Data unavailable", style=_NA_STYLE)
         else:
             cols_mm = [_col(c) for c in df_mm.columns]
             mm_styles: list[dict] = []
@@ -803,7 +871,7 @@ def register_market_data_callbacks(app) -> None:
         # ── Bond Futures ──────────────────────────────────────────────────
         df_fut = _load_bond_futures()
         if df_fut.empty:
-            tbl_fut = html.Span("Data unavailable", style={"color": THEME["text_sub"], "fontSize": "12px"})
+            tbl_fut = html.Span("Data unavailable", style=_NA_STYLE)
         else:
             cols_fut = [{"name": c, "id": c} for c in df_fut.columns]
             # Compute z-score bar range from actual values
@@ -827,7 +895,7 @@ def register_market_data_callbacks(app) -> None:
         df_irs = _load_irs_forward()
         if df_irs.empty:
             tbl_irs = html.Span("IRS-forward.pkl not yet generated — run today's IRS refresh.",
-                                style={"color": THEME["text_sub"], "fontSize": "12px"})
+                                style=_NA_STYLE)
         else:
             # Apply manual shift (basis points → same unit as forward rates, i.e. /100)
             r7d_bp = float(r7d_shift or 0)
@@ -874,4 +942,12 @@ def register_market_data_callbacks(app) -> None:
             tbl_irs = _dt_style("mkt-dt-irs", cols_irs, df_irs.to_dict("records"),
                                 extra_styles=irs_styles, cell_conditional=irs_cell_styles)
 
-        return tbl_mm, tbl_fut, tbl_ref, tbl_otr, tbl_irs, ts
+        return tbl_mm, tbl_fut, tbl_ref, tbl_otr, tbl_irs, ts, _kpi_strip(df_mm, df_otr, df_fut)
+
+    @app.callback(
+        [Output("irs-fwd-r7d-shift", "value"), Output("irs-fwd-s3m-shift", "value")],
+        Input("irs-fwd-reset-btn", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def _reset_irs_shifts(_n):
+        return 0, 0
