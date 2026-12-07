@@ -334,6 +334,11 @@ def register_mobile(server):
         if cfg.get('bark_key') else None
     alerts = DeskAlerts(push=push)
     runner.listeners.append(alerts)
+    try:
+        from web.tabs.risk import borrow_alerts
+        borrow_alerts.start(alerts)
+    except Exception:
+        logger.exception("borrow alerts not started")
     logger.info("Mobile app at /m (token in %s; Bark alerts %s)", CONFIG_PATH, 'on' if push else 'off')
 
     def guard():

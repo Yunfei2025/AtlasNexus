@@ -88,6 +88,15 @@ class DeskAlerts:
                 logger.exception("alert push failed")
         return True
 
+    def notify(self, key, level, title, body):
+        """Log and push an alert raised outside the live loop (e.g. the borrow deadline check); once per key per day."""
+        with self._lock:
+            self._load_day(self._clock().strftime('%Y-%m-%d'))
+            new = self._emit(key, level, title, body)
+            if new:
+                self._save()
+            return new
+
     # ── listener ─────────────────────────────────────────────────────────────────────────────────────────────
     def desk(self, rows, stamp):
         """desk_data for the runner's rows, recomputed when the fetch changed or every DESK_REFRESH_S."""
@@ -172,14 +181,14 @@ class DeskAlerts:
                                f"before {c} ({left} min).")
 
 
-def bark_push(key, server='https://api.day.app', app_url=None):
+def bark_push(key, server='https://api.day.app', app_url=None, group='FuturesDesk'):
     """A push function for the Bark iOS app (https://github.com/Finb/Bark): one GET per alert, sent on a thread
     so a slow network never holds the live loop. Action alerts are time-sensitive (they break through Focus)."""
     import urllib.parse
     import urllib.request
 
     def push(title, body, level):
-        q = {'group': 'FuturesDesk', 'level': 'timeSensitive' if level == 'action' else 'active'}
+        q = {'group': group, 'level': 'timeSensitive' if level == 'action' else 'active'}
         if level == 'action':
             q['sound'] = 'alarm'
         if app_url:

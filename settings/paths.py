@@ -4,6 +4,7 @@
 Path and directory configuration used across the project.
 """
 from pathlib import Path
+import os
 import sys
 
 # Base path is the project root (bin-new)
@@ -17,6 +18,9 @@ if str(PATH) not in sys.path:
 DIR_INPUT = PATH.joinpath(r'../input').resolve()
 DIR_OUTPUT = PATH.joinpath(r'../output').resolve()
 DIR_DATA = PATH.joinpath(r'../database').resolve()
+# Positions, borrows and confirmations: kept OUTSIDE ../input (which is pushed to git) so they never leave this
+# computer. Override with FI_INVENTORY_DIR.
+DIR_INVENTORY = Path(os.environ.get('FI_INVENTORY_DIR') or PATH.joinpath(r'../inventory')).resolve()
 DIR_MODELS = DIR_INPUT / 'models'  # trained model artefacts (.joblib)
 DIR_MODELS.mkdir(parents=True, exist_ok=True)
 DIR_ALPHA_PARAMS = DIR_INPUT / 'alpha_params'  # saved per-instrument backtest params/regime schedules

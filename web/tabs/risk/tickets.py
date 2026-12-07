@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Summary > Tickets subtab.
+"""Summary > Tickets: order and holdings logic (the page itself is tickets_page.py).
 
 One row per instrument of the executable (short-substitution) combined book:
 the user types the current holding (MM) and, optionally, an open price; the
@@ -31,15 +31,14 @@ import json
 import math
 import re
 
-import dash
 from dash import dash_table
 from dash.dash_table.Format import Format, Scheme, Sign
-from dash.dependencies import Input, Output, State
 import numpy as np
 import pandas as pd
 
 from settings.paths import DIR_INPUT
 from web.tabs.beta.data import THEME
+from . import holdings_ledger as ledger
 
 _STATE_FILE = DIR_INPUT / 'ticket_book.json'   # {code: {holding, open_px, ticket_px, override}}
 _HISTORY_FILE = DIR_INPUT / 'ticket_holdings_history.pkl'   # one snapshot per day, latest edit wins
@@ -53,54 +52,6 @@ _PKG_KEY = '__alpha_packages__'   # state entry: {package key: {'legs': {code: s
 def _fmt(precision: int, signed: bool = False) -> Format:
     f = Format(precision=precision, scheme=Scheme.fixed).group(True)
     return f.sign(Sign.positive) if signed else f
-
-
-_COLUMNS = [
-    {'name': 'Instrument', 'id': 'Instrument'},
-    # Executable instrument the user actually trades, e.g. a more liquid bond; defaults to Instrument.
-    {'name': 'Override', 'id': 'Override', 'type': 'text', 'editable': True},
-    {'name': 'Holding (MM)', 'id': 'Holding', 'type': 'numeric', 'editable': True, 'format': _fmt(1, True)},
-    {'name': 'Target (MM)', 'id': 'Target', 'type': 'numeric', 'format': _fmt(1, True)},
-    {'name': 'To Trade (MM)', 'id': 'Trade', 'type': 'numeric', 'format': _fmt(1, True)},
-    # Liquidity cap per day, typed by judgement; blank = no cap.
-    {'name': 'Max/day (MM)', 'id': 'MaxDay', 'type': 'numeric', 'editable': True, 'format': _fmt(1)},
-    {'name': 'Today (MM)', 'id': 'Today', 'type': 'numeric', 'format': _fmt(1, True)},
-    {'name': 'Left (MM)', 'id': 'Left', 'type': 'numeric', 'format': _fmt(1, True)},
-    {'name': 'Side', 'id': 'Side', 'type': 'text'},
-    {'name': 'Limit, worst (%)', 'id': 'TicketPx', 'type': 'numeric', 'editable': True, 'format': _fmt(4)},
-    {'name': 'Age (bd)', 'id': 'Age', 'type': 'numeric', 'format': _fmt(0)},
-    {'name': 'Filled (%)', 'id': 'Filled', 'type': 'numeric', 'format': _fmt(0)},
-    {'name': 'Open Px (%)', 'id': 'OpenPx', 'type': 'numeric', 'editable': True, 'format': _fmt(4)},
-    {'name': 'Close Px (%)', 'id': 'Close', 'type': 'numeric', 'format': _fmt(4)},
-    {'name': 'PnL (MM)', 'id': 'Pnl', 'type': 'numeric', 'format': _fmt(4, True)},
-]
-
-
-def build_tickets_table() -> dash_table.DataTable:
-    """The (initially empty) table; filled by update_tickets."""
-    return dash_table.DataTable(
-        id='tickets-table', data=[], columns=_COLUMNS,
-        style_cell={'textAlign': 'right', 'padding': '6px 10px', 'fontSize': '12px',
-                    'backgroundColor': THEME['table_row_odd'], 'color': THEME['text_main'], 'border': 'none'},
-        style_cell_conditional=[{'if': {'column_id': 'Instrument'}, 'textAlign': 'left', 'fontWeight': '600'},
-                                {'if': {'column_id': 'Override'}, 'textAlign': 'left'}],
-        style_header={'backgroundColor': THEME['table_header'], 'color': THEME['text_main'],
-                      'fontWeight': 'bold', 'border': 'none'},
-        style_data_conditional=[
-            {'if': {'row_index': 'odd'}, 'backgroundColor': THEME['bg_card']},
-            *[{'if': {'column_id': c}, 'backgroundColor': 'rgba(99,179,237,0.08)'}
-              for c in ('Override', 'Holding', 'MaxDay', 'OpenPx', 'TicketPx')],
-            *[c for col in ('Trade', 'Today') for c in (
-                {'if': {'filter_query': f'{{{col}}} > 0', 'column_id': col}, 'color': THEME['success'], 'fontWeight': 'bold'},
-                {'if': {'filter_query': f'{{{col}}} < 0', 'column_id': col}, 'color': THEME['danger'], 'fontWeight': 'bold'})],
-            {'if': {'filter_query': '{Pnl} > 0', 'column_id': 'Pnl'}, 'color': THEME['success']},
-            {'if': {'filter_query': '{Pnl} < 0', 'column_id': 'Pnl'}, 'color': THEME['danger']},
-            {'if': {'filter_query': f'{{Instrument}} = "{_TOTAL}"'}, 'backgroundColor': THEME['table_header'],
-             'fontWeight': 'bold', 'borderTop': f"1px solid {THEME['accent']}"},
-        ],
-        style_table={'overflowX': 'auto'},
-        page_size=100,
-    )
 
 
 def _load_state() -> dict:
@@ -267,54 +218,7 @@ def _build_all() -> tuple[list[dict], list[dict]]:
     return _derive(rows), pkg_rows
 
 
-def _public(pkg_rows: list[dict]) -> list[dict]:
-    """Package rows without the private (underscore) fields, for the table."""
-    return [{k: v for k, v in p.items() if not k.startswith('_')} | {'_key': p['_key']} for p in pkg_rows]
-
-
 # ── Alpha packages ──────────────────────────────────────────────────────────────────────────────────
-
-_PKG_COLUMNS = [
-    {'name': 'Package', 'id': 'Package'},
-    {'name': 'Side', 'id': 'Side', 'type': 'text'},
-    {'name': 'Legs (target MM)', 'id': 'LegsText', 'type': 'text'},
-    {'name': 'Target leg 1 (MM)', 'id': 'Target1', 'type': 'numeric', 'format': _fmt(1, True)},
-    {'name': 'Held leg 1 (MM)', 'id': 'Held1', 'type': 'numeric', 'editable': True, 'format': _fmt(1, True)},
-    {'name': 'To Trade leg 1 (MM)', 'id': 'Trade1', 'type': 'numeric', 'format': _fmt(1, True)},
-    {'name': 'Order', 'id': 'Order', 'type': 'text'},
-    {'name': 'Signal close (bp)', 'id': 'Last', 'type': 'numeric', 'format': _fmt(2)},
-    {'name': 'Do not cross (bp)', 'id': 'NoCross', 'type': 'numeric', 'format': _fmt(2)},
-    {'name': 'Room (bp)', 'id': 'Room', 'type': 'numeric', 'format': _fmt(2)},
-    # Fill log (J8): how far the spread had moved toward the mean since the signal close when you filled
-    # (positive = worse than the close), typed with the Held change; or mark an entry you skipped.
-    {'name': 'Moved at fill (bp)', 'id': 'Moved', 'type': 'numeric', 'editable': True, 'format': _fmt(2)},
-    {'name': 'Status', 'id': 'Status', 'presentation': 'dropdown', 'editable': True},
-]
-
-
-def build_packages_table() -> dash_table.DataTable:
-    return dash_table.DataTable(
-        id='tickets-packages-table', data=[], columns=_PKG_COLUMNS,
-        style_cell={'textAlign': 'right', 'padding': '6px 10px', 'fontSize': '12px',
-                    'backgroundColor': THEME['table_row_odd'], 'color': THEME['text_main'], 'border': 'none'},
-        style_cell_conditional=[{'if': {'column_id': c}, 'textAlign': 'left'}
-                                for c in ('Package', 'Side', 'LegsText', 'Order')]
-        + [{'if': {'column_id': 'Package'}, 'fontWeight': '600'}],
-        style_header={'backgroundColor': THEME['table_header'], 'color': THEME['text_main'],
-                      'fontWeight': 'bold', 'border': 'none'},
-        style_data_conditional=[
-            {'if': {'row_index': 'odd'}, 'backgroundColor': THEME['bg_card']},
-            {'if': {'column_id': 'Held1'}, 'backgroundColor': 'rgba(99,179,237,0.08)'},
-            {'if': {'filter_query': '{Trade1} > 0', 'column_id': 'Trade1'}, 'color': THEME['success'], 'fontWeight': 'bold'},
-            {'if': {'filter_query': '{Trade1} < 0', 'column_id': 'Trade1'}, 'color': THEME['danger'], 'fontWeight': 'bold'},
-            {'if': {'filter_query': '{Room} <= 0', 'column_id': 'Room'}, 'color': THEME['danger'], 'fontWeight': 'bold'},
-        ],
-        dropdown={'Status': {'options': [{'label': '', 'value': ''},
-                                         {'label': 'missed (skipped)', 'value': 'missed'}]}},
-        style_table={'overflowX': 'auto'},
-        page_size=100,
-    )
-
 
 def build_exec_report_table() -> dash_table.DataTable:
     cols = ['Month', 'Entries filled', 'Missed', 'Fill rate (%)', 'Avg moved at fill (bp)',
@@ -627,125 +531,3 @@ def _trade_lines(rows: list[dict]) -> list[str]:
         verb = _verb(code, trade)
         lines.append(f"{verb} {code} {abs(trade):g}MM @ {f'{px:.4f}' if px is not None else 'N/A'}")
     return lines
-
-
-def register_risk_tickets_callbacks(app):
-    """Register Summary > Tickets subtab callbacks."""
-
-    def _subtitle(rows, pkg_rows):
-        n = len(rows) - 1
-        n_pkg = sum(1 for p in pkg_rows if p.get('Order'))
-        missing = sorted(set(_package_pending(pkg_rows)) - {r.get('Instrument') for r in rows})
-        txt = (f"{n} instruments · {len(pkg_rows)} Alpha packages ({n_pkg} to trade) · "
-               "bond To Trade excludes Alpha package legs · yields in %, P&L = holding x duration x (open - close)")
-        if missing:
-            txt += f" · ⚠ package legs not in the bond table: {', '.join(missing)}"
-        return txt
-
-    @app.callback(
-        [Output('tickets-table', 'data'),
-         Output('tickets-packages-table', 'data'),
-         Output('tickets-subtitle', 'children'),
-         Output('tickets-exec-table', 'data'),
-         Output('tickets-exec-summary', 'children')],
-        [Input('an-summary-subtabs', 'value'),
-         Input('summary-refresh-btn', 'n_clicks')],
-        prevent_initial_call=False,
-    )
-    def update_tickets(tab_value, _n_refresh):
-        if tab_value != 'tickets':
-            raise dash.exceptions.PreventUpdate
-        rows, pkg_rows = _build_all()
-        state = _load_state()
-        if _seed_packages(state, pkg_rows):
-            _save_state(state)
-            rows, pkg_rows = _build_all()
-        return (rows, _public(pkg_rows), _subtitle(rows, pkg_rows)) + execution_report()
-
-    @app.callback(
-        [Output('tickets-table', 'data', allow_duplicate=True),
-         Output('tickets-packages-table', 'data', allow_duplicate=True),
-         Output('tickets-subtitle', 'children', allow_duplicate=True),
-         Output('tickets-exec-table', 'data', allow_duplicate=True),
-         Output('tickets-exec-summary', 'children', allow_duplicate=True)],
-        Input('tickets-packages-table', 'data_timestamp'),
-        State('tickets-packages-table', 'data'),
-        prevent_initial_call=True,
-    )
-    def save_package_fills(_ts, data):
-        """A changed 'Held leg 1' fills (or unwinds) that share of every leg and updates the bond holdings."""
-        if not data:
-            raise dash.exceptions.PreventUpdate
-        _rows, pkg_rows = _build_all()
-        by_key = {p['_key']: p for p in pkg_rows}
-        state = _load_state()
-        changed = False
-        for d in data:
-            p = by_key.get(d.get('_key'))
-            if p is None:
-                continue
-            if str(d.get('Status') or '') == 'missed' and p.get('Order') and not p.get('_exiting'):
-                _log_event(p, 'missed', p.get('Trade1') or 0.0, None)
-                changed = True
-            new = _num(d.get('Held1'))
-            if new is None or abs(new - (p.get('Held1') or 0.0)) < 1e-9:
-                continue
-            _log_event(p, 'exit' if p.get('_exiting') else 'entry', new - (p.get('Held1') or 0.0), _num(d.get('Moved')))
-            _apply_package_fill(state, p, new)
-            changed = True
-        if not changed:
-            raise dash.exceptions.PreventUpdate
-        _save_state(state)
-        rows, pkg_rows = _build_all()
-        _save_history(rows)
-        return (rows, _public(pkg_rows), _subtitle(rows, pkg_rows)) + execution_report()
-
-    @app.callback(
-        Output('tickets-table', 'data', allow_duplicate=True),
-        Input('tickets-table', 'data_timestamp'),
-        State('tickets-table', 'data'),
-        prevent_initial_call=True,
-    )
-    def save_edits(_ts, rows):
-        if not rows:
-            raise dash.exceptions.PreventUpdate
-        state = _load_state()
-        for r in rows:
-            code = r.get('Instrument')
-            if code in (None, _TOTAL):
-                continue
-            close, tpx = _num(r.get('Close')), _num(r.get('TicketPx'))
-            ov = str(r.get('Override') or '').strip()
-            entry = {'holding': _num(r.get('Holding')), 'open_px': _num(r.get('OpenPx')),
-                     'override': ov if ov and ov != code else None,   # only a real override is kept
-                     'max_day': _num(r.get('MaxDay')),
-                     # only a price the user changed is kept; otherwise it follows the latest close
-                     'ticket_px': tpx if tpx is not None and (close is None or abs(tpx - close) > 1e-9) else None}
-            if any(v is not None for v in entry.values()):
-                state[code] = entry
-            else:
-                state.pop(code, None)
-        _save_state(state)
-        _save_history(rows)
-        return _derive(rows)
-
-    @app.callback(
-        [Output('tickets-output', 'value'),
-         Output('tickets-gen-status', 'children')],
-        Input('tickets-generate-btn', 'n_clicks'),
-        State('tickets-table', 'data'),
-        prevent_initial_call=True,
-    )
-    def generate_tickets(n_clicks, rows):
-        if not n_clicks:
-            raise dash.exceptions.PreventUpdate
-        _r, pkg_rows = _build_all()
-        pkg_lines = _package_lines(pkg_rows)
-        lines = _trade_lines(rows or [])
-        if not lines and not pkg_lines:
-            return '', 'Nothing to trade: holdings already match targets.'
-        left = sum(1 for r in rows if (_num(r.get('Left')) or 0.0) and abs(_num(r.get('Left'))) >= _MIN_TRADE_MM)
-        out = (['# Alpha packages (T+1 at market, within the do-not-cross level)'] + pkg_lines + [''] if pkg_lines else [])
-        out += (['# Bonds (Beta and netting remainder)'] + lines if lines else [])
-        return '\n'.join(out), (f"{len(pkg_lines)} package(s), {len(lines)} bond ticket(s)"
-                                + (f" · {left} capped by Max/day, remainder carries over" if left else ""))

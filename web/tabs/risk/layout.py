@@ -7,7 +7,7 @@ from dash import dcc, html, dash_table
 import plotly.graph_objects as go
 
 from web.tabs.beta.data import THEME, ALLOCATION_RESULTS
-from .tickets import build_exec_report_table, build_packages_table, build_tickets_table
+from .tickets_page import build_tickets_page
 from settings.general import DEFAULT_TOTAL_CAPITAL_BN, DEFAULT_ALPHA_MARGIN_SHARE
 from web.tabs.ui.styles import POS, NEG
 from web.tabs.ui.components import loading as ui_loading
@@ -442,69 +442,7 @@ def build_risk_layout():
 
         ]),
 
-        # ── Tickets subtab ───────────────────────────────────────────────────
-        html.Div(id='summary-tab-tickets', children=[
-
-            html.Div([
-                html.Div([
-                    html.Div("Trade Tickets", style={
-                        'color': THEME['text_main'], 'fontWeight': '600', 'fontSize': '16px',
-                    }),
-                    html.Div(id='tickets-subtitle', style={
-                        'fontSize': '11px', 'color': THEME['text_sub'], 'marginTop': '3px',
-                    }),
-                ]),
-                html.Div([
-                    html.Button("Generate Tickets", id='tickets-generate-btn', n_clicks=0, style={
-                        'fontSize': '12px', 'fontWeight': 'bold', 'padding': '7px 16px',
-                        'backgroundColor': THEME['accent'], 'color': THEME['bg_card'],
-                        'border': f'1px solid {THEME["accent"]}', 'borderRadius': '4px', 'cursor': 'pointer',
-                    }),
-                    html.Span(id='tickets-gen-status', style={
-                        'fontSize': '11px', 'color': THEME['text_sub'], 'fontStyle': 'italic'}),
-                ], style={'display': 'flex', 'alignItems': 'center', 'gap': '10px'}),
-            ], style={'display': 'flex', 'alignItems': 'center', 'justifyContent': 'space-between',
-                      'flexWrap': 'wrap', 'gap': '10px', 'marginBottom': '14px'}),
-
-            # Alpha spread packages: one ticket per package, worked as a package on T+1 (Phase 2c)
-            html.Div("Alpha packages", style={'color': THEME['text_main'], 'fontWeight': '600',
-                                              'fontSize': '13px', 'marginBottom': '4px'}),
-            html.Div("Type the leg-1 MM done in Held: every leg moves by the same share and the bond holdings update. "
-                     "Entries go at market on T+1 only while the spread has room before the do-not-cross level; "
-                     "exits go at market.",
-                     style={'fontSize': '11px', 'color': THEME['text_sub'], 'marginBottom': '6px'}),
-            html.Div(build_packages_table(), className='risk-panel-flush-tbl', style={'marginBottom': '10px'}),
-            # Execution log (Phase 2c, J8): fills and skipped entries vs the backtest's T+1 close
-            html.Details([
-                html.Summary("Execution report (Alpha packages)", style={
-                    'color': THEME['text_main'], 'fontWeight': '600', 'fontSize': '13px', 'cursor': 'pointer'}),
-                html.Div("When you fill a package, type the leg-1 MM in Held and, in Moved at fill, how many bp the spread "
-                         "had moved toward the mean since the signal close (positive = worse). Mark a skipped entry "
-                         "as 'missed'. Shortfall = your move minus the backtest's own T+1 move.",
-                         style={'fontSize': '11px', 'color': THEME['text_sub'], 'margin': '4px 0 6px'}),
-                html.Div(id='tickets-exec-summary', style={'fontSize': '12px', 'color': THEME['text_main'],
-                                                           'marginBottom': '6px'}),
-                html.Div(build_exec_report_table(), className='risk-panel-flush-tbl'),
-            ], style={'marginBottom': '16px'}),
-
-            # Holdings / targets / P&L table (Holding, Open Px and Ticket Px are editable)
-            html.Div("Bonds", style={'color': THEME['text_main'], 'fontWeight': '600',
-                                     'fontSize': '13px', 'marginBottom': '6px'}),
-            html.Div(build_tickets_table(), className='risk-panel-flush-tbl'),
-
-            # Broker lines from target - holding
-            html.Div([
-                html.Div("Trade tickets", style={'color': THEME['text_main'], 'fontWeight': '600',
-                                                 'fontSize': '13px', 'marginBottom': '6px'}),
-                dcc.Textarea(id='tickets-output', value='', readOnly=True, spellCheck=False,
-                             placeholder='Click Generate Tickets to list the trades from holding to target.',
-                             style={'width': '100%', 'height': '160px', 'fontFamily': 'var(--font-mono)',
-                                    'fontSize': '12px', 'backgroundColor': THEME['bg_input'],
-                                    'color': THEME['text_main'],
-                                    'border': f'1px solid {THEME["table_header"]}', 'borderRadius': '4px',
-                                    'padding': '8px'}),
-            ], style={'marginTop': '14px'}),
-
-        ]),
+        # ── Tickets subtab: orders + the whole inventory (tickets_page.py) ──
+        build_tickets_page(),
 
     ], style={'backgroundColor': THEME['bg_main'], 'padding': '20px', 'borderRadius': '4px', 'margin': '10px'})
