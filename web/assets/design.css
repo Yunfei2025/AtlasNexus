@@ -431,7 +431,7 @@ button:disabled {
     #rfbt-run-btn, #run-history-button,
     #bf-run-button, #bf-wf-run, #bf-wf-approve,
     #fd-pf-add, #fd-live-start, #vol-run-analysis-btn,
-    #summary-combo-run, #tickets-generate-btn) {
+    #summary-combo-run, #tickets-read-btn) {
   background: var(--book-accent, var(--an-blue)) !important;
   background-image: none !important;
   border: 1px solid var(--book-accent, var(--an-blue)) !important;

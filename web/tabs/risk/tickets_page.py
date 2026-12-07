@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Summary > Tickets: one page for the orders and the whole inventory.
+"""Summary > Tickets: the orders and the whole inventory, on four switchable cards under the header and alerts.
 
 Each number has one source and is shown once:
 
@@ -10,7 +10,7 @@ Each number has one source and is shown once:
   Inventory  one row per instrument held, targeted or in the borrow book: held, target, gap, pledged, borrowed,
              free, maturity, and the order settings (trade as, max/day). Held can be corrected here.
   Borrows    the open borrow book, one row per borrow (edit it in inventory.xlsx)
-  Activity   (collapsed) recent holding changes by source, the ticket text, the Alpha execution report
+  Activity   recent holding changes by source, the ticket text, the Alpha execution report
 
 Inputs come from the app (Done, Held, Limit, Trade as, Max/day, Moved, Skip) and from the inventory files
 (inventory.xlsx, confirmations.txt via "Read files"); every holding change goes through the ledger with its source.
@@ -78,11 +78,9 @@ def _btn(label, btn_id, primary=False):
         'color': THEME['bg_card'] if primary else THEME['text_main'], 'border': f'1px solid {THEME["accent"]}'})
 
 
-def _section(title, hint=None):
-    kids = [html.Span(title, style={'color': THEME['text_main'], 'fontWeight': '600', 'fontSize': '13px'})]
-    if hint:
-        kids.append(html.Span(hint, style={'color': THEME['text_sub'], 'fontSize': '11px', 'marginLeft': '10px'}))
-    return html.Div(kids, style={'margin': '16px 0 6px'})
+def _section(title):
+    return html.Div(title, style={'color': THEME['text_main'], 'fontWeight': '600', 'fontSize': '13px',
+                                  'margin': '14px 0 6px'})
 
 
 def _table(table_id, columns, conditional=(), left=(), **kw):
@@ -101,6 +99,34 @@ def _table(table_id, columns, conditional=(), left=(), **kw):
 def _signed(col):
     return [{'if': {'filter_query': f'{{{col}}} > 0', 'column_id': col}, 'color': THEME['success'], 'fontWeight': 'bold'},
             {'if': {'filter_query': f'{{{col}}} < 0', 'column_id': col}, 'color': THEME['danger'], 'fontWeight': 'bold'}]
+
+
+CARDS = (('todo', 'To do'), ('inventory', 'Inventory'), ('borrows', 'Borrows'), ('activity', 'Activity'))
+
+
+def _card_style(active: bool) -> dict:
+    return {'flex': '1 1 150px', 'maxWidth': '240px', 'textAlign': 'left', 'cursor': 'pointer', 'padding': '9px 14px',
+            'borderRadius': '6px', 'color': THEME['text_main'],
+            'backgroundColor': THEME['table_header'] if active else THEME['bg_card'],
+            'border': f"1px solid {THEME['accent'] if active else THEME['table_header']}",
+            'borderBottom': f"3px solid {THEME['accent'] if active else 'transparent'}"}
+
+
+def _card(key: str, title: str) -> html.Button:
+    return html.Button([
+        html.Div(title, style={'fontWeight': '600', 'fontSize': '13px'}),
+        html.Div(id=f'tickets-card-{key}-sub', style={'fontSize': '11px', 'color': THEME['text_sub'], 'marginTop': '2px'}),
+    ], id=f'tickets-card-{key}', n_clicks=0, className='an-ticket-card',   # a class exempts it from the neutral
+       style=_card_style(key == 'todo'))                                  # button rule in design.css
+
+
+def _pane(key: str, children: list) -> html.Div:
+    # every pane stays mounted (only hidden), so the data callback can always fill all the tables
+    return html.Div(children, id=f'tickets-pane-{key}', style={'display': 'block' if key == 'todo' else 'none'})
+
+
+def _hint(text: str) -> html.Div:
+    return html.Div(text, style={'color': THEME['text_sub'], 'fontSize': '11px', 'margin': '0 0 6px'})
 
 
 def build_tickets_page() -> html.Div:
@@ -149,30 +175,33 @@ def build_tickets_page() -> html.Div:
         html.Div(id='tickets-read-status', style={'fontSize': '12px', 'marginTop': '8px'}),
         html.Div(id='tickets-alerts', style={'marginTop': '10px'}),
 
-        _section("To do", "type the MM done in Done; the holding moves by that much · packages: Moved (bp) and Skip "
-                          "feed the execution report"),
-        html.Div(todo, className='risk-panel-flush-tbl'),
-
-        _section("Inventory", "Held, Trade as and Max/day are editable · grey = held but not in the book (no ticket)"),
-        html.Div(inv, className='risk-panel-flush-tbl'),
-
-        _section("Borrows", "open borrows · edit them in inventory.xlsx, then Read files"),
-        html.Div(bor, className='risk-panel-flush-tbl'),
-
-        html.Details([
-            html.Summary("Activity · ticket text · execution report", style={
-                'color': THEME['text_main'], 'fontWeight': '600', 'fontSize': '13px', 'cursor': 'pointer'}),
-            html.Div("Holding changes, last 5 days", style={'fontSize': '12px', 'color': THEME['text_sub'], 'margin': '8px 0 4px'}),
+        html.Div([_card(k, t) for k, t in CARDS],
+                 style={'display': 'flex', 'gap': '10px', 'flexWrap': 'wrap', 'margin': '12px 0 10px'}),
+        _pane('todo', [
+            _hint("Type the MM done in Done; the holding moves by that much · packages: Moved (bp) and Skip "
+                  "feed the execution report"),
+            html.Div(todo, className='risk-panel-flush-tbl'),
+        ]),
+        _pane('inventory', [
+            _hint("Held, Trade as and Max/day are editable · grey = held but not in the book (no ticket)"),
+            html.Div(inv, className='risk-panel-flush-tbl'),
+        ]),
+        _pane('borrows', [
+            _hint("Open borrows · edit them in inventory.xlsx, then Read files"),
+            html.Div(bor, className='risk-panel-flush-tbl'),
+        ]),
+        _pane('activity', [
+            _hint("Holding changes, last 5 days"),
             html.Div(act, className='risk-panel-flush-tbl'),
-            html.Div("Ticket text", style={'fontSize': '12px', 'color': THEME['text_sub'], 'margin': '12px 0 4px'}),
+            _section("Ticket text"),
             dcc.Textarea(id='tickets-output', value='', readOnly=True, spellCheck=False, style={
                 'width': '100%', 'height': '140px', 'fontFamily': 'var(--font-mono)', 'fontSize': '12px',
                 'backgroundColor': THEME['bg_input'], 'color': THEME['text_main'],
                 'border': f'1px solid {THEME["table_header"]}', 'borderRadius': '4px', 'padding': '8px'}),
-            html.Div("Alpha package execution", style={'fontSize': '12px', 'color': THEME['text_sub'], 'margin': '12px 0 4px'}),
+            _section("Alpha package execution"),
             html.Div(id='tickets-exec-summary', style={'fontSize': '12px', 'color': THEME['text_main'], 'marginBottom': '6px'}),
             html.Div(T.build_exec_report_table(), className='risk-panel-flush-tbl'),
-        ], style={'marginTop': '18px'}),
+        ]),
     ])
 
 
@@ -356,7 +385,13 @@ def build_view(read_msgs=None) -> dict:
                 f"{rs['at'] or 'never'}" + (f" · {n_red} red" if n_red else '')
                 + f" · files in {files.WORKBOOK.parent}")
     exec_rows, exec_txt = T.execution_report()
-    return {'todo': todo, 'inv': inv, 'bor': bor, 'act': act, 'alerts': alerts, 'text': text,
+    todo_red = sum(1 for t in todo if t['Level'] == 'red')
+    due = sum(1 for b in ev['rows'] if b['Days'] <= borrow.AMBER_DAYS)
+    cards = {'todo': f"{len(todo)} orders" + (f" · {todo_red} red" if todo_red else ''),
+             'inventory': f"{len(inv)} instruments",
+             'borrows': f"{len(bor)} open" + (f" · {due} ending soon" if due else ''),
+             'activity': f"{len(act)} change(s) in 5 days"}
+    return {'cards': cards, 'todo': todo, 'inv': inv, 'bor': bor, 'act': act, 'alerts': alerts, 'text': text,
             'subtitle': subtitle, 'exec_rows': exec_rows, 'exec_txt': exec_txt, 'read_msgs': read_msgs or []}
 
 
@@ -472,7 +507,8 @@ def register_tickets_page_callbacks(app):
          Output('tickets-inventory-table', 'data'), Output('tickets-borrow-table', 'data'),
          Output('tickets-activity-table', 'data'), Output('tickets-copy', 'content'),
          Output('tickets-output', 'value'), Output('tickets-exec-table', 'data'),
-         Output('tickets-exec-summary', 'children')],
+         Output('tickets-exec-summary', 'children')]
+        + [Output(f'tickets-card-{k}-sub', 'children') for k, _ in CARDS],
         [Input('an-summary-subtabs', 'value'), Input('summary-refresh-btn', 'n_clicks'),
          Input('tickets-read-btn', 'n_clicks'), Input('tickets-template-btn', 'n_clicks'),
          Input('tickets-todo-table', 'data_timestamp'), Input('tickets-inventory-table', 'data_timestamp')],
@@ -503,4 +539,15 @@ def register_tickets_page_callbacks(app):
         status = [html.Div(t, style={'color': {'amber': _AMBER}.get(lv, THEME['text_sub'])}) for lv, t in msgs]
         alerts = _alert_divs(v['alerts'])
         return (v['subtitle'], status, alerts, v['todo'], v['inv'], v['bor'], v['act'], v['text'], v['text'],
-                v['exec_rows'], v['exec_txt'])
+                v['exec_rows'], v['exec_txt'], *[v['cards'][k] for k, _ in CARDS])
+
+    @app.callback(
+        [Output(f'tickets-pane-{k}', 'style') for k, _ in CARDS]
+        + [Output(f'tickets-card-{k}', 'style') for k, _ in CARDS],
+        [Input(f'tickets-card-{k}', 'n_clicks') for k, _ in CARDS],
+        prevent_initial_call=True,
+    )
+    def switch_card(*_clicks):
+        picked = str(dash.ctx.triggered_id).replace('tickets-card-', '')
+        return ([{'display': 'block' if k == picked else 'none'} for k, _ in CARDS]
+                + [_card_style(k == picked) for k, _ in CARDS])
