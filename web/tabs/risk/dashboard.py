@@ -6,6 +6,7 @@ DV01 Duration Ladder, Factor Risk Attribution, and Position Inventory.
 from __future__ import annotations
 
 import os as _os
+import logging
 import re
 
 import dash
@@ -477,6 +478,16 @@ def risk_figures(pos: dict, netpos_filter='mixed', netpos_view='net', dv01_filte
     else:
         kt_grid_view = kt_grid
 
+    # Actual DV01 from the inventory. It cannot be split into Beta / Alpha, so it is shown on the combined book only.
+    actual_grid = None
+    if (dv01_view or 'net').lower() != 'gross' and (_dv01_mode == 'mixed' or (dv01_view or '').lower() == 'substitute'):
+        try:
+            from .actual_dv01 import load_actual_grid
+            actual_grid, _ = load_actual_grid(_pos)
+        except Exception:
+            logging.getLogger(__name__).exception('actual DV01 not available')
+    actual_note = '' if actual_grid is not None else 'actual DV01 is shown for Mixed (Net or Substitute) only'
+
     if (dv01_view or 'net').lower() == 'substitute':
         # Executable book: each substituted short leaves the ladder where it was
         # booked and its substitute (pay FR007 / short CGB) enters at its own
@@ -491,14 +502,14 @@ def risk_figures(pos: dict, netpos_filter='mixed', netpos_view='net', dv01_filte
                 t = _pos['dur_to_tenor'](float(s['tenor']))
                 c = 'Swaps' if s['kind'] == 'IRS' else 'Bonds'
                 sub_grid[t][c] = round(sub_grid[t][c] + s['dv01'], 4)
-        dv01_fig = build_dv01_ladder_fig(sub_grid, _TENOR_ORDER)
+        dv01_fig = build_dv01_ladder_fig(sub_grid, _TENOR_ORDER, actual_grid)
     elif (dv01_view or 'net').lower() == 'gross':
         def _kt_side(side):
             books = ['beta'] if _dv01_mode == 'beta' else ['alpha'] if _dv01_mode == 'alpha' else ['beta', 'alpha']
             return {t: {c: sum(kt_split[b][side][t][c] for b in books) for c in _KT_COLS} for t in _TENOR_ORDER}
         dv01_fig = build_dv01_ladder_gross_fig(_kt_side('long'), _kt_side('short'), _TENOR_ORDER)
     else:
-        dv01_fig = build_dv01_ladder_fig(kt_grid_view, _TENOR_ORDER)
+        dv01_fig = build_dv01_ladder_fig(kt_grid_view, _TENOR_ORDER, actual_grid, actual_note)
     return {'netpos': netpos_fig, 'dv01': dv01_fig, 'subs': _short_subs}
 
 

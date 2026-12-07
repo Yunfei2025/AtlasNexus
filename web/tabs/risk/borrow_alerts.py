@@ -36,7 +36,8 @@ def check_once(alerts, now: pd.Timestamp | None = None) -> int:
     if now.weekday() >= 5 or mins < AM_MIN:
         return 0
     slot = 'pm' if mins >= PM_MIN else 'am'
-    result = borrow.evaluate(files.load_borrows(), ledger.holdings(), today=now.normalize())
+    result = borrow.evaluate(files.load_borrows(), ledger.holdings(mapping=files.code_to_instrument()),
+                             today=now.normalize())
     sent = 0
     for level, text, _kind in result['issues']:
         if level == 'info':

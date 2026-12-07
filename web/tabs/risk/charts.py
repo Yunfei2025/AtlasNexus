@@ -262,11 +262,13 @@ def build_dv01_ladder_gross_fig(kt_long: dict, kt_short: dict, tenor_order: list
     return fig
 
 
-def build_dv01_ladder_fig(kt_grid: dict, tenor_order: list[str]) -> go.Figure:
-    """Stacked vertical bar chart: DV01 (MM/bp) by tenor, split Bonds/Swaps/Futures."""
+def build_dv01_ladder_fig(kt_grid: dict, tenor_order: list[str], actual: dict | None = None,
+                          actual_note: str = '') -> go.Figure:
+    """Stacked vertical bar chart: DV01 (MM/bp) by tenor, split Bonds/Swaps/Futures. With ``actual`` (same shape,
+    from the inventory) each tenor has two stacks side by side: target solid, actual hatched."""
     tenors = [t for t in tenor_order if t in kt_grid]
     has_any_rate_position = any(
-        any(abs(v) > 1e-8 for v in kt_grid[t].values())
+        any(abs(v) > 1e-8 for g in (kt_grid, actual or {}) for v in g.get(t, {}).values())
         for t in tenors
     )
 
@@ -283,12 +285,19 @@ def build_dv01_ladder_fig(kt_grid: dict, tenor_order: list[str]) -> go.Figure:
     totals = [round(kt_grid[t]["Bonds"] + kt_grid[t]["Swaps"] + kt_grid[t]["Futures"]
                      + kt_grid[t]["Other"], 4) for t in tenors]
 
-    fig.add_trace(go.Bar(name="Bonds", x=tenors, y=bonds, marker_color=_DV01_BONDS, opacity=0.9,
-                         hovertemplate=_DV01_LADDER_HOVER))
-    fig.add_trace(go.Bar(name="Swaps", x=tenors, y=swaps, marker_color=_DV01_SWAPS, opacity=0.9,
-                         hovertemplate=_DV01_LADDER_HOVER))
-    fig.add_trace(go.Bar(name="Futures", x=tenors, y=futures, marker_color=_DV01_FUTURES, opacity=0.9,
-                         hovertemplate=_DV01_LADDER_HOVER))
+    side = {"offsetgroup": "target"} if actual is not None else {}
+    suffix = " target" if actual is not None else ""
+    for name, ys, color in (("Bonds", bonds, _DV01_BONDS), ("Swaps", swaps, _DV01_SWAPS),
+                            ("Futures", futures, _DV01_FUTURES)):
+        fig.add_trace(go.Bar(name=name + suffix, legendgroup=name, x=tenors, y=ys, marker_color=color, opacity=0.9,
+                             hovertemplate=_DV01_LADDER_HOVER, **side))
+    if actual is not None:
+        for name, color in (("Bonds", _DV01_BONDS), ("Swaps", _DV01_SWAPS), ("Futures", _DV01_FUTURES)):
+            fig.add_trace(go.Bar(name=name + " actual", legendgroup=name, offsetgroup="actual", x=tenors,
+                                 y=[actual.get(t, {}).get(name, 0.0) for t in tenors],
+                                 marker={"color": color, "opacity": 0.35, "line": {"color": color, "width": 1.5},
+                                         "pattern": {"shape": "/", "fgcolor": color, "size": 6}},
+                                 hovertemplate=_DV01_LADDER_HOVER))
 
     fig.update_layout(**_base_layout(
         height=290,
@@ -301,8 +310,28 @@ def build_dv01_ladder_fig(kt_grid: dict, tenor_order: list[str]) -> go.Figure:
     fig.update_yaxes(title_text="MM/bp")
 
     for t, total in zip(tenors, totals):
-        fig.add_annotation(x=t, y=total, text=f"{total:.2f}", showarrow=False,
-                            yshift=12, font={"size": 10, "color": TOKENS["muted"]})
+        if actual is None:
+            fig.add_annotation(x=t, y=total, text=f"{total:.2f}", showarrow=False,
+                               yshift=12, font={"size": 10, "color": TOKENS["muted"]})
+            continue
+        act = sum(actual.get(t, {}).values())
+        if abs(total) < 5e-3 and abs(act) < 5e-3:
+            continue
+        # label above the taller of the two stacks' positive parts: target / actual
+        top = max(sum(max(v, 0.0) for v in kt_grid[t].values()), sum(max(v, 0.0) for v in actual.get(t, {}).values()))
+        fig.add_annotation(x=t, y=top, text=f"{total:.2f}<br><i>act {act:.2f}</i>", showarrow=False,
+                           yshift=18, font={"size": 9, "color": TOKENS["muted"]})
+    if actual is not None:
+        total_t = sum(totals)
+        total_a = sum(sum(actual.get(t, {}).values()) for t in tenors)
+        fig.add_annotation(xref="paper", yref="paper", x=0, y=1.13, showarrow=False, xanchor="left",
+                           text=f"solid = target {total_t:+.2f} · hatched = actual {total_a:+.2f} · gap {total_t - total_a:+.2f}",
+                           font={"size": 10, "color": TOKENS["muted"]})
+        fig.update_layout(height=320, margin={"t": 40, "b": 46, "l": 44, "r": 16},
+                          legend={"y": -0.2, "font": {"size": 10}})
+    elif actual_note:
+        fig.add_annotation(xref="paper", yref="paper", x=0, y=1.13, showarrow=False, xanchor="left", text=actual_note,
+                           font={"size": 10, "color": TOKENS["muted"]})
     return fig
 
 

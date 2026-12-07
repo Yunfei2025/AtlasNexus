@@ -10,6 +10,8 @@ def tmp_files(tmp_path, monkeypatch):
     monkeypatch.setattr(F, 'DIR_INPUT', tmp_path)
     monkeypatch.setattr(F, 'BORROW_FILE', tmp_path / 'borrow.json')
     monkeypatch.setattr(F, 'READ_STAMP', tmp_path / 'last_read.json')
+    monkeypatch.setattr(F, 'CODE_MAP_FILE', tmp_path / 'code_map.json')
+    monkeypatch.setattr(F, 'FUTURES_FILE', tmp_path / 'futures.json')
     monkeypatch.setattr(F, 'WORKBOOK', tmp_path / 'default.xlsx')
     monkeypatch.setattr(F, 'CONFIRM_TXT', tmp_path / 'default.txt')
     return tmp_path
@@ -40,7 +42,7 @@ def test_template_roundtrip_and_no_overwrite(tmp_files):
 
 def _write_book(path, snap, trades, borrows, coll):
     with pd.ExcelWriter(path) as w:
-        pd.DataFrame(snap, columns=F.SHEETS['Snapshot']).to_excel(w, sheet_name='Snapshot', index=False)
+        pd.DataFrame([([r[0], None] + r[1:] + [None] * 4)[:5] for r in snap], columns=F.SHEETS['Bonds']).to_excel(w, sheet_name='Bonds', index=False)
         pd.DataFrame(trades, columns=F.SHEETS['Trades']).to_excel(w, sheet_name='Trades', index=False)
         pd.DataFrame(borrows, columns=F.SHEETS['Borrows']).to_excel(w, sheet_name='Borrows', index=False)
         pd.DataFrame(coll, columns=F.SHEETS['Collateral']).to_excel(w, sheet_name='Collateral', index=False)
@@ -126,3 +128,118 @@ def test_borrow_alerts_once_per_slot(tmp_files, monkeypatch):
     assert sum(l == 'warn' for l, _ in sent) == amber_before
     clock['t'] = T('2026-12-12 10:00')             # Saturday
     assert BA.check_once(al) == 0
+
+
+def test_codes_roll_up_and_reset_unallocated(tmp_files):
+    wb = tmp_files / 'inv.xlsx'
+    # app booked NCD1Y on the label: opening 100, then +20 typed at 10:00
+    L.ensure_seeded({'NCD1Y': {'holding': 100.0}})
+    L.append([{'source': 'ticket_fill', 'kind': 'delta', 'code': 'NCD1Y', 'qty': 20, 'as_of': T('2026-12-06 10:00')}])
+    _book(wb, Bonds=[['2026-12-06 16:00', 'NCD-1Y', '112604058.IB', 70, 1.6], [None, 'NCD1Y', '112604055.IB', 50, None],
+                     [None, 'LGB30Y', None, None, None], [None, 'CDB10Y', 'A.IB', 5, None]],
+          Trades=[[None, '2026-12-07', None, 'B', '112604055.IB', 10, None, None, None]])
+    r, state = F.import_files({'NCD1Y': {'holding': 120.0}, 'A.IB': {'holding': 0.0}}, wb, tmp_files / 'none.txt')
+    assert r.codes == 2 and not any('unknown code' in w for w in r.warnings)   # NCD codes accepted via instrument
+    m = F.code_to_instrument()
+    assert m == {'112604058.IB': 'NCD1Y', '112604055.IB': 'NCD1Y'}             # CDB10Y is not a roll-up label
+    phys = L.holdings(mapping=m)
+    assert phys['NCD1Y'] == 0.0 and phys['112604055.IB'] == 60.0 and phys['A.IB'] == 5.0
+    assert L.instrument_totals(phys, m)['NCD1Y'] == 130.0 == state['NCD1Y']['holding']   # 70 + 50 + 10
+    assert state['112604058.IB']['open_px'] == 1.6 and state['112604058.IB'].get('holding') is None
+    assert not any('NCD1Y: internal' in x for x in r.messages)
+    # deleting a row keeps the mapping; blanking its instrument removes it
+    _book(wb, Bonds=[[None, 'NCD1Y', '112604058.IB', None, None]])
+    F.import_files(state, wb, tmp_files / 'none.txt')
+    assert len(F.code_to_instrument()) == 2
+    _book(wb, Bonds=[[None, None, '112604055.IB', None, None]])
+    F.import_files(state, wb, tmp_files / 'none.txt')
+    assert F.code_to_instrument() == {'112604058.IB': 'NCD1Y'}
+
+
+def test_label_total_without_codes(tmp_files):
+    wb = tmp_files / 'inv.xlsx'
+    _book(wb, Bonds=[[20261207, 'LGB10Y', None, 980, 1.9]])
+    r, state = F.import_files({}, wb, tmp_files / 'none.txt')
+    assert not r.warnings and state['LGB10Y'] == {'holding': 980.0, 'open_px': 1.9}
+
+
+def test_template_codes_sheet_and_upgrade(tmp_files):
+    p = tmp_files / 'inv.xlsx'
+    assert F.make_template(p, labels=['LGB30Y', 'NCD1Y'], bonds=['A.IB'])
+    b = F._read_sheets(p)['Bonds']
+    assert list(b['instrument'].dropna()) == ['LGB30Y', 'NCD1Y'] and list(b['code'].dropna()) == ['A.IB']
+    old = tmp_files / 'old.xlsx'                       # a workbook without the Swaps sheet
+    with pd.ExcelWriter(old) as w:
+        pd.DataFrame([[20261205, None, 'A.IB', 1, None]], columns=F.SHEETS['Bonds']).to_excel(w, sheet_name='Bonds', index=False)
+    assert 'Swaps' in F.add_missing_sheets(old) and F.add_missing_sheets(old) == []
+    assert (tmp_files / 'old.xlsx.bak').exists() and len(F._read_sheets(old)['Bonds']) == 1
+
+
+def _swap_book(path, rows):
+    with pd.ExcelWriter(path) as w:
+        for name in F.SHEETS:
+            data = [[r[0], {'FR007': 'FR007S', 'SHIBOR3M': 'SHI3MS'}.get(r[1], r[1]) + r[2].upper() + '.IR', r[3]] for r in rows] if name == 'Swaps' else []
+            pd.DataFrame(data, columns=F.SHEETS[name]).to_excel(w, sheet_name=name, index=False)
+
+
+def test_swap_dv01_table_sets_the_index_and_fills_add_on_top(tmp_files):
+    k5, k1 = F.swap_dv01_k_per_mm('FR007S5Y.IR'), F.swap_dv01_k_per_mm('FR007S1Y.IR')
+    assert 0.4 < k5 < 0.5 and 0.09 < k1 < 0.1 and F.swap_dv01_k_per_mm('240203.IB') is None
+    # app: FR007 3M and SHIBOR 5Y typed in notional before
+    L.ensure_seeded({'FR007S3M.IR': {'holding': 500.0}, 'SHI3MS5Y.IR': {'holding': 100.0}})
+    wb = tmp_files / 'inv.xlsx'
+    _swap_book(wb, [['2026-12-06 18:00', 'FR007', '5Y', 46.0], ['2026-12-06 18:00', 'FR007', '1y', -10.0],
+                    ['2026-12-06 18:00', 'XYZ', '1Y', 1.0]])
+    r, state = F.import_files({'FR007S3M.IR': {'holding': 500.0}, 'SHI3MS5Y.IR': {'holding': 100.0}}, wb,
+                              tmp_files / 'none.txt')
+    h = L.holdings()
+    assert h['FR007S5Y.IR'] * k5 == pytest.approx(46.0, abs=1e-3) and h['FR007S1Y.IR'] * k1 == pytest.approx(-10.0, abs=1e-3)
+    assert h['FR007S3M.IR'] == 0.0                     # FR007 3M missing from the FR007 table -> 0
+    assert h['SHI3MS5Y.IR'] == 100.0                   # SHIBOR not in this table: untouched
+    assert r.swap_lines == 3 and any('XYZ' not in w and 'Swaps row 4' in w for w in r.warnings)
+    assert any('FR007S3M.IR: internal +0.0k' in m for m in r.messages)
+    # a 5Y swap received the next day (notional) adds on top; reading the same table again changes nothing
+    L.append([{'source': 'ticket_fill', 'kind': 'delta', 'code': 'FR007S5Y.IR', 'qty': 100.0,
+               'as_of': T('2026-12-07 10:00')}])
+    r2, _ = F.import_files(state, wb, tmp_files / 'none.txt')
+    assert r2.swap_lines == 0 and round(L.holdings()['FR007S5Y.IR'] * k5, 4) == round(46.0 + 100 * k5, 4)
+    # the next table already holds that trade: it replaces both
+    _swap_book(wb, [['2026-12-07 18:00', 'FR007', '5Y', 90.0]])
+    F.import_files(state, wb, tmp_files / 'none.txt')
+    h = L.holdings()
+    assert h['FR007S5Y.IR'] * k5 == pytest.approx(90.0, abs=1e-3) and h['FR007S1Y.IR'] == 0.0
+
+
+def _book(path, **sheets):
+    with pd.ExcelWriter(path) as w:
+        for name, cols in F.SHEETS.items():
+            pd.DataFrame(sheets.get(name, []), columns=cols).to_excel(w, sheet_name=name, index=False)
+
+
+def test_number_dates_filldown_open_ytm_and_correction(tmp_files):
+    wb = tmp_files / 'inv.xlsx'
+    k5 = F.swap_dv01_k_per_mm('FR007S5Y.IR')
+    _book(wb, Bonds=[[20261207, None, 'A.IB', 400, 1.85], [None, None, 'B.IB', -50, None], [None, None, 'C.IB', None, None]],
+          Swaps=[[20261207, 'FR007S5Y.IR', 100], [None, 'fr007s1y.ir', None]])
+    assert F._date(20261207) == T('2026-12-07')
+    r, state = F.import_files({c: {'holding': 0.0} for c in ('A.IB', 'B.IB', 'C.IB')}, wb, tmp_files / 'none.txt')
+    h = L.holdings()
+    assert r.new_snapshot_lines == 2 and h['A.IB'] == 400 and h['B.IB'] == -50 and not r.warnings
+    assert state['A.IB']['open_px'] == 1.85 and h['FR007S5Y.IR'] * k5 == pytest.approx(100.0, abs=1e-3)
+    # correcting a figure under the same date is read again; an unchanged one is not
+    _book(wb, Bonds=[[20261207, None, 'A.IB', 450, 1.85], [None, None, 'B.IB', -50, None]])
+    r2, state = F.import_files(state, wb, tmp_files / 'none.txt')
+    assert r2.new_snapshot_lines == 1 and L.holdings()['A.IB'] == 450 == state['A.IB']['holding']
+
+
+def test_borrows_without_ref_pool_the_collateral(tmp_files):
+    wb = tmp_files / 'inv.xlsx'
+    _book(wb, Borrows=[[None, 'A.IB', 500, 20261202, 20270131, 10, None, None, None, None],
+                       [None, 'B.IB', 200, 20261202, 20270131, 11, None, None, None, None],
+                       [None, 'C.IB', 100, 20261202, 20260131, 11, None, None, None, None]],
+          Collateral=[[None, 'D.IB', 700, None]])
+    r, _ = F.import_files({c: {'holding': 0.0} for c in ('A.IB', 'B.IB', 'C.IB', 'D.IB')}, wb, tmp_files / 'none.txt')
+    b = F.load_borrows()
+    assert [x['code'] for x in b] == ['A.IB', 'B.IB']
+    assert [x['collateral'][0]['face'] for x in b] == [500.0, 200.0]          # pro rata by borrowed face
+    assert any('wrong year' in w for w in r.warnings)

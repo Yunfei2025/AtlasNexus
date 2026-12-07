@@ -39,6 +39,7 @@ import pandas as pd
 from settings.paths import DIR_INPUT
 from web.tabs.beta.data import THEME
 from . import holdings_ledger as ledger
+from .holdings_ledger import canon
 
 _STATE_FILE = DIR_INPUT / 'ticket_book.json'   # {code: {holding, open_px, ticket_px, override}}
 _HISTORY_FILE = DIR_INPUT / 'ticket_holdings_history.pkl'   # one snapshot per day, latest edit wins
@@ -54,11 +55,47 @@ def _fmt(precision: int, signed: bool = False) -> Format:
     return f.sign(Sign.positive) if signed else f
 
 
+def _canon_state(state: dict) -> dict:
+    """Merge entries saved under the hyphenated labels (LGB-5Y) into the one spelling (LGB5Y)."""
+    out: dict = {}
+    for code, e in state.items():
+        if code.startswith('__') or not isinstance(e, dict):
+            out[code] = e
+            continue
+        key = canon(code)
+        if key not in out:
+            out[key] = dict(e)
+            continue
+        t = out[key]
+        a, b = _num(t.get('holding')), _num(e.get('holding'))
+        for k, v in e.items():
+            if t.get(k) is None:
+                t[k] = v
+        if a is not None or b is not None:
+            t['holding'] = round((a or 0.0) + (b or 0.0), 4)
+    for p in (out.get(_PKG_KEY) or {}).values():
+        legs: dict = {}
+        for c, v in (p.get('legs') or {}).items():
+            legs[canon(c)] = round(legs.get(canon(c), 0.0) + v, 4)
+        p['legs'] = legs
+    return out
+
+
 def _load_state() -> dict:
     try:
-        return json.loads(_STATE_FILE.read_text(encoding='utf-8'))
+        return _canon_state(json.loads(_STATE_FILE.read_text(encoding='utf-8')))
     except Exception:
         return {}
+
+
+def _load_history() -> pd.DataFrame:
+    try:
+        hist = pd.read_pickle(_HISTORY_FILE)
+    except Exception:
+        return pd.DataFrame()
+    if len(hist):
+        hist['instrument'] = hist['instrument'].map(canon)
+    return hist
 
 
 def _save_state(state: dict) -> None:
@@ -128,10 +165,7 @@ def _run_stats(code: str, hold: float, tgt: float, hist: pd.DataFrame) -> tuple:
 
 def _derive(rows: list[dict]) -> list[dict]:
     """Fill Trade / Today / Left / Side / Limit / Age / Filled / Pnl and append the TOTAL row."""
-    try:
-        hist = pd.read_pickle(_HISTORY_FILE)
-    except Exception:
-        hist = pd.DataFrame()
+    hist = _load_history()
     out, total = [], 0.0
     for r in rows:
         if r.get('Instrument') == _TOTAL:
@@ -177,6 +211,18 @@ def _tradable_codes(net_pos: dict, otr_cgb: dict) -> dict:
     return out
 
 
+def _is_swap(code) -> bool:
+    c = str(code).upper()
+    return c.startswith(('FR007S', 'SHI3MS')) and c.endswith('.IR')
+
+
+def _held_only_swaps(state: dict, exe: dict) -> list[str]:
+    """Swap tenors held but not in the book. They are part of the book with target 0 (user 2026-12-07): DV01 that
+    rolled into an untargeted tenor is hedged with a new swap, so it needs a row and a ticket."""
+    return [c for c, e in state.items()
+            if c not in exe and _is_swap(c) and abs(_num((e or {}).get('holding')) or 0.0) >= _MIN_TRADE_MM]
+
+
 def _build_rows() -> list[dict]:
     return _build_all()[0]
 
@@ -195,6 +241,7 @@ def _build_all() -> tuple[list[dict], list[dict]]:
     # Held instruments stay listed even once their target is 0, so they can be closed out.
     codes = [c for c, e in exe.items() if abs(e['net']) > 1e-6 or abs(e['strat']) > 1e-6
              or _num(state.get(c, {}).get('holding'))]
+    codes += _held_only_swaps(state, exe)
     marks = latest_marks({c: (abs(exe[c]['dv01']) / abs(exe[c]['net']) if c in exe and abs(exe[c]['net']) > 1e-6
                               else None) for c in codes})
     rows = []
@@ -498,14 +545,20 @@ def _apply_package_fill(state: dict, pkg_row: dict, new_held1: float) -> None:
         pk[pkg_row['_key']] = {'legs': held}
 
 
-def _package_lines(pkg_rows: list[dict]) -> list[str]:
+def _package_lines(pkg_rows: list[dict], sell_as=None) -> list[str]:
+    """``sell_as(label, qty)`` -> [(code, qty)] names the bond(s) for the sell legs (buys can stay a label)."""
     lines = []
     for p in pkg_rows:
         trade = {c: v for c, v in (p.get('_trade') or {}).items() if abs(v) >= _MIN_TRADE_MM}
         if not trade:
             continue
-        legs = ' / '.join(f"{_verb(c, v)} {c} {abs(v):g}MM" for c, v in trade.items())
-        head = f"PACKAGE {p['Package']} {'CLOSE' if p['_exiting'] else p['Side']}: {legs}"
+        parts = []
+        for c, v in trade.items():
+            named = sell_as(c, -v) if v < 0 and sell_as else [(c, abs(v))]
+            parts += [f"{_verb(code, v)} {code} {q:g}MM" for code, q in named]
+        legs = ' / '.join(parts)
+        held_back = '# NOT SENT (a sell leg needs a bond code): ' if '[name the bond]' in legs else ''
+        head = f"{held_back}PACKAGE {p['Package']} {'CLOSE' if p['_exiting'] else p['Side']}: {legs}"
         if p['_exiting']:
             lines.append(f"{head} | at market, all legs together")
             continue
@@ -516,18 +569,4 @@ def _package_lines(pkg_rows: list[dict]) -> list[str]:
             if p['Room'] <= 0:
                 tail += ' | NO ROOM: skip and log as missed'
         lines.append(head + tail)
-    return lines
-
-
-def _trade_lines(rows: list[dict]) -> list[str]:
-    lines = []
-    for r in rows:
-        code = r.get('Instrument')
-        trade = _num(r.get('Today'))     # today's slice: the delta capped by Max/day
-        if code == _TOTAL or trade is None or abs(trade) < _MIN_TRADE_MM:
-            continue
-        code = str(r.get('Override') or '').strip() or code   # trade the override when the user set one
-        px = _num(r.get('TicketPx'))
-        verb = _verb(code, trade)
-        lines.append(f"{verb} {code} {abs(trade):g}MM @ {f'{px:.4f}' if px is not None else 'N/A'}")
     return lines

@@ -45,14 +45,11 @@ def _coerce_float(value) -> float | None:
 def normalize_risk_ticker(value: str) -> str:
     """Normalize instrument labels used by Summary/Risk cross-book aggregation.
 
-    Current rule: `NCD-<tenor>` and `NCD<tenor>` represent the same ticker,
-    so we collapse to `NCD<tenor>` (e.g. NCD-1Y -> NCD1Y).
+    `LGB-<tenor>` and `LGB<tenor>` are the same ticker (likewise NCD, MTN, ICP), so both collapse to the
+    no-hyphen form (e.g. LGB-5Y -> LGB5Y). See holdings_ledger.canon.
     """
-    text = str(value or "").strip()
-    match = re.match(r"^NCD-(\d+[MY])$", text.upper())
-    if match:
-        return f"NCD{match.group(1)}"
-    return text
+    from .holdings_ledger import canon
+    return canon(value)
 
 
 def beta_direction(capital) -> str:

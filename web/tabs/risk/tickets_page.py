@@ -6,7 +6,9 @@ Each number has one source and is shown once:
   Alerts     what needs a look but is not an order: collateral cover, maturities, pledged-but-not-held, idle borrow,
              file problems, possible double counts
   To do      every order: bond trades (OPEN / CLOSE / FLIP), Alpha packages, BORROW before a short, RETURN / ROLL
-             of a borrow that is ending. Type the MM done in Done: the holding moves by that much.
+             of a borrow that is ending. Type the MM done in Done: the holding moves by that much. A buy may be a
+             curve label (bid LGB10Y); an offer of a label is split into the bonds held (offer 176326.IB), or shows
+             NAME BOND when no bond can be named.
   Inventory  one row per instrument held, targeted or in the borrow book: held, target, gap, pledged, borrowed,
              free, maturity, and the order settings (trade as, max/day). Held can be corrected here.
   Borrows    the open borrow book, one row per borrow (edit it in inventory.xlsx)
@@ -17,6 +19,7 @@ Inputs come from the app (Done, Held, Limit, Trade as, Max/day, Moved, Skip) and
 
 Instruments held but never in the book (e.g. inventory that is only collateral) get no ticket: an instrument is
 "managed" when the book targets it now, an Alpha package holds it, or the ticket history ever targeted it.
+Swaps are the exception: every held tenor is managed, against target 0 if the book has none.
 """
 
 from __future__ import annotations
@@ -36,6 +39,8 @@ _MIN = T._MIN_TRADE_MM
 _PENDING_MOVED = '__pending_moved__'   # state entry: {package key: Moved (bp) typed before its Done}
 _RED, _AMBER = '#e55353', '#d9a441'
 _EDIT_BG = 'rgba(99,179,237,0.10)'
+SWAP_BAND = 0.10     # a swap tenor is ticketed only when its DV01 gap is above 10% of its target DV01 ...
+SWAP_MIN_MM = 50.0   # ... and the trade is at least 50MM notional (day-to-day roll-down stays inside the band)
 _SRC = {'internal_snapshot': 'snapshot', 'confirmation': 'confirm', 'ticket_fill': 'done', 'package_fill': 'pkg done',
         'manual_adj': 'typed', 'migration': 'opening', 'seed': 'seed', 'maturity': 'matured'}
 
@@ -52,14 +57,20 @@ TODO_COLS = [
 ]
 INV_COLS = [
     {'name': 'Instrument', 'id': 'Instrument'},
+    # the real bond(s) behind a book label (LGB30Y, NCD1Y ...), from the Bonds sheet; one label can be many codes
+    {'name': 'Code', 'id': 'Code'},
     {'name': 'Held', 'id': 'Held', 'type': 'numeric', 'editable': True, 'format': T._fmt(1, True)},
     {'name': 'Target', 'id': 'Target', 'type': 'numeric', 'format': T._fmt(1, True)},
     {'name': 'Gap', 'id': 'Gap', 'type': 'numeric', 'format': T._fmt(1, True)},
+    {'name': 'DV01 (k/bp)', 'id': 'DV01', 'type': 'numeric', 'format': T._fmt(1, True)},
+    {'name': 'Gap DV01', 'id': 'GapDV01', 'type': 'numeric', 'format': T._fmt(1, True)},
     {'name': 'Pledged', 'id': 'Pledged', 'type': 'numeric', 'format': T._fmt(1)},
     {'name': 'Borrowed', 'id': 'Borrowed', 'type': 'numeric', 'format': T._fmt(1)},
     {'name': 'Free', 'id': 'Free', 'type': 'numeric', 'format': T._fmt(1, True)},
     {'name': 'Matures', 'id': 'Matures'},
+    {'name': 'Open (%)', 'id': 'Open', 'type': 'numeric', 'editable': True, 'format': T._fmt(4)},
     {'name': 'Close (%)', 'id': 'Close', 'type': 'numeric', 'format': T._fmt(4)},
+    {'name': 'P&L (MM)', 'id': 'Pnl', 'type': 'numeric', 'format': T._fmt(2, True)},
     {'name': 'Trade as', 'id': 'TradeAs', 'editable': True},
     {'name': 'Max/day', 'id': 'MaxDay', 'type': 'numeric', 'editable': True, 'format': T._fmt(1)},
     {'name': 'Last change', 'id': 'LastChange'},
@@ -142,9 +153,11 @@ def build_tickets_page() -> html.Div:
         {'if': {'column_id': 'Action'}, 'fontWeight': '600'},
     ], dropdown={'Skip': {'options': [{'label': '', 'value': ''}, {'label': 'missed', 'value': 'missed'}]}},
         style_data={'whiteSpace': 'normal', 'height': 'auto'})
-    inv = _table('tickets-inventory-table', INV_COLS, left=('Instrument', 'Matures', 'TradeAs', 'LastChange'), conditional=[
-        *_signed('Gap'),
-        *[{'if': {'column_id': c}, 'backgroundColor': _EDIT_BG} for c in ('Held', 'TradeAs', 'MaxDay')],
+    inv = _table('tickets-inventory-table', INV_COLS, left=('Instrument', 'Code', 'Matures', 'TradeAs', 'LastChange'),
+                 style_data={'whiteSpace': 'normal', 'height': 'auto'}, conditional=[
+        {'if': {'filter_query': '{Code} contains "no code"', 'column_id': 'Code'}, 'color': _AMBER},
+        *_signed('Gap'), *_signed('GapDV01'), *_signed('Pnl'),
+        *[{'if': {'column_id': c}, 'backgroundColor': _EDIT_BG} for c in ('Held', 'Open', 'TradeAs', 'MaxDay')],
         {'if': {'filter_query': '{Free} < 0', 'column_id': 'Free'}, 'color': _RED, 'fontWeight': 'bold'},
         {'if': {'filter_query': '{Managed} = "no"'}, 'color': THEME['text_sub']},
         {'if': {'column_id': 'Instrument'}, 'fontWeight': '600'},
@@ -183,7 +196,10 @@ def build_tickets_page() -> html.Div:
             html.Div(todo, className='risk-panel-flush-tbl'),
         ]),
         _pane('inventory', [
-            _hint("Held, Trade as and Max/day are editable · grey = held but not in the book (no ticket)"),
+            _hint("Held, Open, Trade as and Max/day are editable · Code = the real bonds behind a book label (instrument column of the "
+                  "Bonds sheet), with what is held in each · grey = held but not in the book (no ticket) · swaps: Held is the "
+                  "notional of today's standard contract, DV01 from the Swaps sheet; a swap is ticketed only outside "
+                  f"a {SWAP_BAND:.0%} / {SWAP_MIN_MM:g}MM band"),
             html.Div(inv, className='risk-panel-flush-tbl'),
         ]),
         _pane('borrows', [
@@ -205,14 +221,57 @@ def build_tickets_page() -> html.Div:
     ])
 
 
+# ── selling a curve label ────────────────────────────────────────────────────────────────────────────────
+# A buy can be quoted as the label (bid LGB10Y); an offer has to name the bond you hold.
+
+class SellBook:
+    """Hands out the bonds to sell for a label, from what is held and not pledged, largest first. One instance is
+    shared by all orders of a view, so two orders for the same label never sell the same face twice."""
+
+    def __init__(self, phys: dict, inst_codes: dict, pledged_by_code: dict, held: dict):
+        self.codes = inst_codes
+        self.held = held
+        self.free = {}
+        for inst, codes in inst_codes.items():
+            for c in codes:
+                self.free[c] = max(0.0, phys.get(c, 0.0) - pledged_by_code.get(c, 0.0))
+            if len(codes) == 1:        # one bond only: no doubt which one, even before a snapshot by code
+                c = codes[0]
+                self.free[c] = max(0.0, held.get(inst, 0.0) - pledged_by_code.get(c, 0.0))
+
+    def take(self, inst: str, qty: float) -> tuple[list, float]:
+        """([(code, qty)], quantity no bond could be named for)."""
+        out, left = [], qty
+        for c in sorted(self.codes.get(inst, []), key=lambda c: -self.free.get(c, 0.0)):
+            q = round(min(left, self.free.get(c, 0.0)), 4)
+            if q >= _MIN:
+                out.append((c, q))
+                self.free[c] -= q
+                left = round(left - q, 4)
+        return out, (left if left >= _MIN else 0.0)
+
+
+def _sell_book(state: dict, led=None) -> SellBook:
+    cmap = files.load_code_map()
+    to_inst = files.code_to_instrument(cmap)
+    pledged = {}
+    for b in files.load_borrows():
+        if b.get('status') == 'open':
+            for c in b['collateral']:
+                pledged[c['code']] = pledged.get(c['code'], 0.0) + c['face']
+    return SellBook(ledger.holdings(led, mapping=to_inst), files.instrument_codes(cmap), pledged,
+                    ledger.cache_holdings(state))
+
+
 # ── view model ───────────────────────────────────────────────────────────────────────────────────────────
 
 def _managed(rows, pkg_rows) -> set:
-    codes = {r['Instrument'] for r in rows if abs(T._num(r.get('Target')) or 0.0) >= _MIN}
+    # every swap tenor counts, with target 0 when the book has none (roll-down is hedged with new swaps)
+    codes = {r['Instrument'] for r in rows if abs(T._num(r.get('Target')) or 0.0) >= _MIN or T._is_swap(r['Instrument'])}
     for p in pkg_rows:
         codes |= set(p.get('_target') or {}) | set(p.get('_held') or {})
     try:
-        h = pd.read_pickle(T._HISTORY_FILE)
+        h = T._load_history()
         codes |= set(h.loc[pd.to_numeric(h['target_mm'], errors='coerce').abs() >= _MIN, 'instrument'])
     except Exception:
         pass
@@ -245,19 +304,32 @@ def build_view(read_msgs=None) -> dict:
         rows, pkg_rows = T._build_all()
     rows = [r for r in rows if r.get('Instrument') != T._TOTAL]
     led = ledger.load()
-    held = ledger.cache_holdings(state)
+    held = ledger.cache_holdings(state)                 # per book instrument (what the tickets compare)
+    cmap = files.load_code_map()
+    to_inst, inst_codes = files.code_to_instrument(cmap), files.instrument_codes(cmap)
+    phys = ledger.holdings(led, mapping=to_inst)        # per real code (+ amounts not yet allocated to a code)
     borrows = files.load_borrows()
     bonds = borrow.bond_table()
-    ev = borrow.evaluate(borrows, held, bonds)
+    ev = borrow.evaluate(borrows, phys, bonds)          # borrows and collateral are real codes
     managed = _managed(rows, pkg_rows)
     open_b = [b for b in borrows if b.get('status') == 'open']
-    pledged, borrowed = {}, {}
+    pledged, borrowed, borrowed_c = {}, {}, {}          # pledged / borrowed per instrument; borrowed_c per code
     for b in open_b:
-        borrowed[b['code']] = borrowed.get(b['code'], 0.0) + b['face']
+        i = to_inst.get(b['code'], b['code'])
+        borrowed[i] = borrowed.get(i, 0.0) + b['face']
+        borrowed_c[b['code']] = borrowed_c.get(b['code'], 0.0) + b['face']
         for c in b['collateral']:
-            pledged[c['code']] = pledged.get(c['code'], 0.0) + c['face']
+            i = to_inst.get(c['code'], c['code'])
+            pledged[i] = pledged.get(i, 0.0) + c['face']
     pending_moved = state.get(_PENDING_MOVED) or {}
     alerts = []   # (level, text)
+    sells = _sell_book(state, led)
+
+    def sell_as(inst, qty):        # for package sell legs
+        if files.is_code(inst):
+            return [(inst, qty)]
+        named, left = sells.take(inst, qty)
+        return named + ([(f'{inst} [name the bond]', left)] if left else [])
 
     # To do: Alpha packages
     todo = []
@@ -265,8 +337,17 @@ def build_view(read_msgs=None) -> dict:
         if not p.get('Order'):
             continue
         trade = {c: v for c, v in (p.get('_trade') or {}).items() if abs(v) >= _MIN}
-        note = ' / '.join(f"{c} {v:+g}" for c, v in trade.items())
-        level = ''
+        legs, level, named = [], '', {}
+        for c, v in trade.items():
+            if v < 0 and not files.is_code(c):
+                named[c] = sell_as(c, -v)
+                legs.append(' + '.join(f"{code} {-q:+g}" for code, q in named[c]))
+                if any('[name the bond]' in code for code, _ in named[c]):
+                    level = 'amber'
+            else:
+                legs.append(f"{c} {v:+g}")
+        p['_named'] = named
+        note = ' / '.join(legs)
         if p['_exiting']:
             note += ' · at market'
         elif p.get('Room') is not None:
@@ -279,21 +360,32 @@ def build_view(read_msgs=None) -> dict:
                      'Level': level})
 
     # To do: bonds
+    from .ticket_prices import _bond_marks
+    marks = _bond_marks()
     short_after = {}
     for r in rows:
         code, today = r['Instrument'], T._num(r.get('Today')) or 0.0
         hold = T._num(r.get('Holding')) or 0.0
         if code not in managed or abs(today) < _MIN:     # rows are only book instruments (and held ones in it)
             continue
+        k = files.swap_dv01_k_per_mm(code)
+        if k is not None:              # swaps: roll-down makes small daily gaps; ticket only outside the band
+            full = T._num(r.get('Trade')) or today
+            tgt_dv01 = abs((T._num(r.get('Target')) or 0.0) * k)
+            if abs(full) < SWAP_MIN_MM or abs(full * k) <= SWAP_BAND * tgt_dv01:
+                continue
         notes, level = [], ''
         ov = str(r.get('Override') or '').strip()
         if ov and ov != code:
             notes.append(f'trade as {ov}')
+        label_sell = today < 0 and not files.is_code(code) and not files.is_code(ov if ov != code else '')
         left = T._num(r.get('Left')) or 0.0
         if abs(left) >= _MIN:
             notes.append(f"capped at {T._num(r.get('MaxDay')):g}/day")
         if r.get('Age'):
             notes.append(f"working {r['Age']}bd, {r.get('Filled') or 0:.0f}% done")
+        if k is not None:
+            notes.append(f"DV01 gap {(T._num(r.get('Trade')) or today) * k:+.1f}k/bp")
         if today < 0 and not code.upper().endswith('.IR'):
             free = hold - pledged.get(code, 0.0)
             if pledged.get(code) and -today > max(free, 0.0) + 1e-9 and hold > 0:
@@ -301,17 +393,37 @@ def build_view(read_msgs=None) -> dict:
                 level = 'red'
             if hold + today < -_MIN:
                 short_after[code] = -(hold + today)
-        todo.append({'Kind': 'bond', 'Key': f'bond|{code}', 'Action': _bond_action(hold, T._num(r.get('Trade')) or today),
-                     'Instrument': code, 'Qty': today, 'Left': left if abs(left) >= _MIN else None,
-                     'Limit': T._num(r.get('TicketPx')), 'Done': None, 'Moved': None, 'Skip': '',
-                     'Note': ' · '.join(notes), 'Level': level})
+        action = _bond_action(hold, T._num(r.get('Trade')) or today)
+        limit = T._num(r.get('TicketPx'))
+        base = {'Kind': 'bond', 'Action': action, 'Instrument': code, 'Qty': today,
+                'Left': left if abs(left) >= _MIN else None, 'Limit': limit, 'LimitShown': limit, 'Done': None,
+                'Moved': None, 'Skip': '', 'Level': level, 'Trade': ov if ov and ov != code else code}
+        if not label_sell:
+            todo.append({**base, 'Key': f'bond|{code}', 'Note': ' · '.join(notes)})
+            continue
+        # selling a label: one order per bond
+        named, unnamed = sells.take(code, -today)
+        typed = T._num((state.get(code) or {}).get('ticket_px'))
+        for i, (bond, q) in enumerate(named):
+            own = marks.get(bond)
+            lim = typed if typed is not None else (round(own[0], 6) if own else limit)
+            extra = [f'{code} sell'] + ([] if own or typed is not None else ['limit is the curve level'])
+            todo.append({**base, 'Key': f'bond|{code}|{bond}', 'Instrument': bond, 'Trade': bond, 'Qty': -q,
+                         'Left': base['Left'] if i == 0 else None, 'Limit': lim, 'LimitShown': lim,
+                         'Note': ' · '.join(extra + notes)})
+        if unnamed:
+            why = ('no bond mapped in the Bonds sheet' if not inst_codes.get(code)
+                   else 'not enough free face by code - enter its bonds in the Bonds sheet')
+            todo.append({**base, 'Kind': 'nocode', 'Key': f'nocode|{code}', 'Action': 'NAME BOND', 'Qty': -unnamed,
+                         'Left': None, 'Limit': None, 'LimitShown': None, 'Level': 'amber',
+                         'Note': ' · '.join([f'cannot offer {code} without a bond: {why}'] + notes)})
 
     # To do: borrow before a short (now or after today's sells), return / roll an ending borrow
     for code in sorted({c for c, h in held.items() if h < -_MIN} | set(short_after)):
-        if code.upper().endswith('.IR'):
+        if code.upper().endswith('.IR') or not files.is_code(code):   # only a real bond can be borrowed
             continue
         need = max(short_after.get(code, 0.0), -held.get(code, 0.0))
-        gap = need - borrowed.get(code, 0.0)
+        gap = need - borrowed_c.get(code, 0.0)
         if gap >= _MIN:
             when = 'already short' if -held.get(code, 0.0) - borrowed.get(code, 0.0) >= _MIN else 'before the sell'
             todo.insert(0, {'Kind': 'borrow', 'Key': f'borrow|{code}', 'Action': 'BORROW', 'Instrument': code,
@@ -341,19 +453,66 @@ def build_view(read_msgs=None) -> dict:
     last = _last_changes(led)
     by_code = {r['Instrument']: r for r in rows}
     inv = []
-    for code in sorted(set(by_code) | set(pledged) | set(borrowed) | {c for c, v in held.items() if abs(v) >= _MIN},
-                       key=str.upper):
+
+    def code_cell(inst):
+        if files.is_code(inst):
+            return inst
+        codes = inst_codes.get(inst)
+        if not codes:
+            return 'no code yet - add it in the Bonds sheet'
+        parts = [f"{c} {phys[c]:g}" if abs(phys.get(c, 0.0)) >= _MIN else c for c in codes]
+        if abs(phys.get(inst, 0.0)) >= _MIN:
+            parts.append(f"not yet by code {phys[inst]:g}")
+        return ' · '.join(parts)
+
+    def maturity(inst):
+        ms = [bonds['maturity'].get(c) for c in ([inst] if files.is_code(inst) else inst_codes.get(inst, []))
+              if c in bonds.index]
+        ms = [m for m in ms if m is not None and not pd.isna(m)]
+        return f'{min(ms):%Y-%m-%d}' if ms else ''
+
+    def open_and_pnl(inst, h, k, close):
+        """(open yield %, P&L MM = notional x duration x (open - close)). A label with bonds carrying their own
+        open yield is summed bond by bond, at each bond's close where known."""
+        parts = [(c, phys.get(c, 0.0), T._num((state.get(c) or {}).get('open_px'))) for c in inst_codes.get(inst, [])]
+        parts = [(c, q, o) for c, q, o in parts if o is not None and abs(q) >= _MIN]
+        if parts:
+            total, pnl = sum(q for _, q, _ in parts), 0.0
+            for c, q, o in parts:
+                y, dur = marks[c] if c in marks else (close, k * 10 if k else None)
+                if y is not None and dur is not None:
+                    pnl += q * dur * (o - y) / 100.0
+            return (round(sum(q * o for _, q, o in parts) / total, 4) if abs(total) >= _MIN else None), round(pnl, 4)
+        o = T._num((state.get(inst) or {}).get('open_px'))
+        dur = marks[inst][1] if inst in marks else (k * 10 if k else None)
+        if o is None or close is None or dur is None or abs(h) < _MIN:
+            return o, None
+        return o, round(h * dur * (o - close) / 100.0, 4)
+
+    insts = (set(by_code) | set(pledged) | set(borrowed) | set(inst_codes)
+             | {to_inst.get(c, c) for c, v in held.items() if abs(v) >= _MIN})
+    for code in sorted(insts, key=str.upper):
         r = by_code.get(code, {})
         h = held.get(code, 0.0)
+        if code not in by_code and abs(h) < _MIN and not pledged.get(code) and not borrowed.get(code):
+            continue                                    # a mapped label with nothing held and no target
         is_m = code in managed and code in by_code       # held but outside the book: no target, no ticket
         tgt = T._num(r.get('Target')) if is_m else None
-        mat = bonds['maturity'].get(code) if code in bonds.index else None
-        inv.append({'Instrument': code, 'Held': round(h, 4), 'Target': tgt,
+        k = files.swap_dv01_k_per_mm(code)
+        if k is None and T._num(r.get('_dur')):
+            k = T._num(r.get('_dur')) * 0.1
+        close = T._num(r.get('Close'))
+        if close is None and code in marks:
+            close = marks[code][0]
+        open_y, pnl = open_and_pnl(code, h, k, close)
+        inv.append({'Open': open_y, 'OpenShown': open_y, 'Pnl': pnl, 'Instrument': code, 'Code': code_cell(code), 'Held': round(h, 4), 'Target': tgt,
                     'Gap': round(tgt - h, 4) if tgt is not None and abs(tgt - h) >= _MIN else None,
+                    'DV01': round(h * k, 2) if k else None,
+                    'GapDV01': round((tgt - h) * k, 2) if k and tgt is not None and abs(tgt - h) >= _MIN else None,
                     'Pledged': pledged.get(code), 'Borrowed': borrowed.get(code),
                     'Free': round(h - pledged.get(code, 0.0), 4) if pledged.get(code) else None,
-                    'Matures': f'{mat:%Y-%m-%d}' if mat is not None and not pd.isna(mat) else '',
-                    'Close': T._num(r.get('Close')),
+                    'Matures': maturity(code),
+                    'Close': close,
                     'TradeAs': (r.get('Override') if r.get('Override') not in (None, code) else ''),
                     'MaxDay': T._num(r.get('MaxDay')), 'LastChange': last.get(code, ''),
                     'Managed': 'yes' if is_m else 'no'})
@@ -372,9 +531,22 @@ def build_view(read_msgs=None) -> dict:
                         'Instrument': e.code, 'Change': e.qty if e.kind == 'delta' else None,
                         'Note': (f'set to {e.qty:g}' + (f' · {e.note}' if e.note else '')) if e.kind == 'set' else e.note})
 
-    # Ticket text: packages, managed bonds, borrow actions
-    lines = T._package_lines(pkg_rows)
-    bond_lines = T._trade_lines([r for r in rows if r['Instrument'] in managed])
+    # Ticket text: packages, bond orders (a label sell names its bonds), borrow actions
+    text_sells = _sell_book(state, led)        # same allocation order as above, for the package lines
+
+    def text_sell_as(inst, qty):
+        if files.is_code(inst):
+            return [(inst, qty)]
+        named, left_ = text_sells.take(inst, qty)
+        return named + ([(f'{inst} [name the bond]', left_)] if left_ else [])
+    lines = T._package_lines(pkg_rows, text_sell_as)
+    bond_lines = []
+    for t in todo:
+        if t['Kind'] == 'bond':
+            px = f"{t['Limit']:.4f}" if t['Limit'] is not None else 'N/A'
+            bond_lines.append(f"{T._verb(t['Trade'], t['Qty'])} {t['Trade']} {abs(t['Qty']):g}MM @ {px}")
+        elif t['Kind'] == 'nocode':
+            bond_lines.append(f"# NOT SENT: offer {t['Instrument']} {abs(t['Qty']):g}MM needs a bond code")
     bor_lines = [f"{t['Action'].lower()} {t['Instrument']} {t['Qty']:g}MM | {t['Note']}" for t in todo if t['Kind'] == 'borrow']
     text = '\n'.join((['# Alpha packages (T+1 at market, within the do-not-cross level)'] + lines + [''] if lines else [])
                      + (['# Bonds'] + bond_lines + [''] if bond_lines else [])
@@ -387,8 +559,9 @@ def build_view(read_msgs=None) -> dict:
     exec_rows, exec_txt = T.execution_report()
     todo_red = sum(1 for t in todo if t['Level'] == 'red')
     due = sum(1 for b in ev['rows'] if b['Days'] <= borrow.AMBER_DAYS)
+    total_pnl = sum(r['Pnl'] for r in inv if r['Pnl'] is not None)
     cards = {'todo': f"{len(todo)} orders" + (f" · {todo_red} red" if todo_red else ''),
-             'inventory': f"{len(inv)} instruments",
+             'inventory': f"{len(inv)} instruments" + (f" · P&L {total_pnl:+,.1f}MM" if any(r['Pnl'] is not None for r in inv) else ''),
              'borrows': f"{len(bor)} open" + (f" · {due} ending soon" if due else ''),
              'activity': f"{len(act)} change(s) in 5 days"}
     return {'cards': cards, 'todo': todo, 'inv': inv, 'bor': bor, 'act': act, 'alerts': alerts, 'text': text,
@@ -396,6 +569,24 @@ def build_view(read_msgs=None) -> dict:
 
 
 # ── edits ────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _record_fills(before: dict, after: dict, sells: SellBook, source: str) -> None:
+    """record_diff, except that a fall in a label's holding is booked on the bonds it was offered as."""
+    events = []
+    for inst in sorted(set(before) | set(after)):
+        delta = round(after.get(inst, 0.0) - before.get(inst, 0.0), 4)
+        if abs(delta) < 1e-9:
+            continue
+        left = delta
+        if delta < 0 and not files.is_code(inst):
+            named, _ = sells.take(inst, -delta)
+            for bond, q in named:
+                events.append({'source': source, 'kind': 'delta', 'code': bond, 'qty': -q, 'note': inst})
+                left = round(left + q, 4)
+        if abs(left) >= 1e-9:
+            events.append({'source': source, 'kind': 'delta', 'code': inst, 'qty': left})
+    ledger.append(events)
+
 
 def apply_todo_edits(data: list[dict]) -> bool:
     """Done on a bond moves its holding by that MM (in the order's direction); Done on a package fills that share
@@ -426,24 +617,33 @@ def apply_todo_edits(data: list[dict]) -> bool:
             T._log_event(p, 'exit' if p['_exiting'] else 'entry', step, pend.pop(key, moved))
             T._apply_package_fill(state, p, (p.get('Held1') or 0.0) + step)
             changed = True
-    ledger.record_diff(before, ledger.cache_holdings(state), 'package_fill')
+    # package legs sold from a label are booked on the bonds they were offered as
+    _record_fills(before, ledger.cache_holdings(state), _sell_book({k: {'holding': v} for k, v in before.items()}),
+                  'package_fill')
     before = ledger.cache_holdings(state)
+    by_bond = []
     for d in data:
-        kind, _, code = str(d.get('Key') or '').partition('|')
+        kind, _, key = str(d.get('Key') or '').partition('|')
+        code, _, bond = key.partition('|')
         r = by_code.get(code) if kind == 'bond' else None
         if r is None:
             continue
         entry = state.setdefault(code, {})
         done = T._num(d.get('Done'))
         if done:
-            step = math.copysign(abs(done), T._num(r.get('Today')) or T._num(r.get('Trade')) or 1.0)
+            step = math.copysign(abs(done), T._num(d.get('Qty')) or T._num(r.get('Trade')) or 1.0)
             entry['holding'] = round((T._num(entry.get('holding')) or 0.0) + step, 4)
+            if bond:                                   # a named sell: the bond's quantity falls
+                by_bond.append({'source': 'ticket_fill', 'kind': 'delta', 'code': bond, 'qty': step,
+                                'note': f'Done in To do ({code})'})
+                before[code] = round(before.get(code, 0.0) + step, 4)
             changed = True
-        lim, cur = T._num(d.get('Limit')), T._num(r.get('TicketPx'))
-        if (lim is None) != (cur is None) or (lim is not None and abs(lim - cur) > 1e-9):
+        lim, shown = T._num(d.get('Limit')), T._num(d.get('LimitShown'))
+        if (lim is None) != (shown is None) or (lim is not None and abs(lim - shown) > 1e-9):
             close = T._num(r.get('Close'))
             entry['ticket_px'] = lim if lim is not None and (close is None or abs(lim - close) > 1e-9) else None
             changed = True
+    ledger.append(by_bond)
     ledger.record_diff(before, ledger.cache_holdings(state), 'ticket_fill', note='Done in To do')
     if not changed:
         return False
@@ -469,7 +669,8 @@ def apply_inventory_edits(data: list[dict]) -> bool:
         entry = dict(state.get(code) or {})
 
         def key(e):
-            return (T._num(e.get('holding')) or 0.0, e.get('override') or None, T._num(e.get('max_day')))
+            return (T._num(e.get('holding')) or 0.0, e.get('override') or None, T._num(e.get('max_day')),
+                    T._num(e.get('open_px')))
         old = key(entry)
         held = T._num(d.get('Held'))
         if held is not None and abs(held - old[0]) > 1e-9:
@@ -477,7 +678,13 @@ def apply_inventory_edits(data: list[dict]) -> bool:
         ov = str(d.get('TradeAs') or '').strip()
         entry['override'] = ov if ov and ov != code else None
         entry['max_day'] = T._num(d.get('MaxDay'))
-        if key(entry) != old:
+        typed_open = T._num(d.get('Open')) != T._num(d.get('OpenShown'))
+        if typed_open:
+            entry['open_px'] = T._num(d.get('Open'))
+            for bond in files.instrument_codes().get(code, []):     # a typed label open replaces its bonds' opens
+                if bond in state:
+                    state[bond] = {**state[bond], 'open_px': None}
+        if key(entry) != old or typed_open:
             changed = True
         else:
             continue
@@ -525,12 +732,23 @@ def register_tickets_page_callbacks(app):
             T._save_state(state)
             T._save_history(T._build_all()[0])
             msgs = [('', f"Read: {res.new_trades} new trade(s), {res.skipped_trades} already booked, "
-                         f"{res.new_snapshot_lines} snapshot line(s), {res.borrows} borrow(s).")]
-            msgs += [('', m) for m in res.holdings_changed[:30] + res.messages[:30]]
+                         f"{res.new_snapshot_lines} bond line(s), {res.swap_lines} swap DV01 line(s), {res.borrows} borrow(s), "
+                         f"{res.codes} bond(s) mapped to labels, {res.futures} futures line(s).")]
             msgs += [('amber', w) for w in res.warnings[:40]]
         elif trig == 'tickets-template-btn':
-            made = files.make_template()
-            msgs = [('', f"Created {files.WORKBOOK}" if made else f"{files.WORKBOOK} already exists, left untouched.")]
+            labels = sorted({r['Instrument'] for r in T._build_all()[0]
+                             if r['Instrument'] != T._TOTAL and not files.is_code(r['Instrument'])}
+                            | {c for c in T._load_state() if not c.startswith('__') and not files.is_code(c)})
+            st = T._load_state()
+            names = ({r['Instrument'] for r in T._build_all()[0] if r['Instrument'] != T._TOTAL}
+                     | {c for c, v in ledger.cache_holdings(st).items() if abs(v) >= _MIN})
+            if files.make_template(labels=labels, bonds=sorted(c for c in names if files.is_code(c) and not c.endswith('.IR')),
+                                   swaps=sorted(c for c in names if T._is_swap(c))):
+                msgs = [('', f"Created {files.WORKBOOK} (Bonds sheet lists {len(labels)} curve label(s) to give codes).")]
+            else:
+                added = files.add_missing_sheets(labels=labels)
+                msgs = [('', f"Added sheet(s) {', '.join(added)} to {files.WORKBOOK.name} (backup: inventory.xlsx.bak)."
+                         if added else f"{files.WORKBOOK} already exists and has every sheet; left untouched.")]
         elif trig == 'tickets-todo-table':
             apply_todo_edits(todo_data or [])
         elif trig == 'tickets-inventory-table':

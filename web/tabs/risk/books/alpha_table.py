@@ -983,7 +983,7 @@ def register_alpha_book_table_callbacks(app):
                     except (TypeError, ValueError):
                         _at_target = False
                     if _at_target:   # 0 bp to go: already at the exit level, not a missing target
-                        return html.Td('at target', title='Spread already inside the exit band (0 bp to go)',
+                        return html.Td(val, title='Spread already inside the exit band (0 bp to go)',
                                        style={**base_style, 'color': POS, 'fontStyle': 'italic'})
                     return html.Td(val, style={**base_style, 'color': POS})
                 if col == 'Stop (bp)':

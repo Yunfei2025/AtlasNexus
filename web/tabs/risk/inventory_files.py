@@ -3,11 +3,12 @@
 
 You edit two files outside the app and press "Read inventory files" in Summary > Risk:
 
-  ../inventory/inventory.xlsx  sheets  Snapshot   internal inventory read off the other computer
-                                       Trades     confirmed trades (same fields as the text file)
+  ../input/inventory.xlsx      sheets  Bonds      bond notional and open yield from the internal system
+                                       Swaps      swap DV01 per contract (k CNY/bp)
+                                                                            Trades     confirmed trades (same fields as the text file)
                                        Borrows    one row per bond borrow (replaces the stored borrow book)
                                        Collateral one row per collateral bond, linked to a borrow by ref
-  ../inventory/confirmations.txt one trade per line, e.g.  2026-12-06 S 2400001.IB 50 @ 1.8300 BrokerX
+  ../input/confirmations.txt   one trade per line, e.g.  2026-12-06 S 2400001.IB 50 @ 1.8300 BrokerX
                                the app's own ticket lines also work:  bid 2600006.IB 200MM @ 1.8300
 
 Reading is repeatable: every trade and snapshot line carries a key, and a line already in the ledger is skipped, so
@@ -28,25 +29,43 @@ import pandas as pd
 from settings.paths import DIR_INPUT, DIR_INVENTORY
 from . import holdings_ledger as ledger
 
-# all four files live in ../inventory, outside the git-synced ../input (DIR_INPUT is only read for bond codes)
-WORKBOOK = DIR_INVENTORY / 'inventory.xlsx'
-CONFIRM_TXT = DIR_INVENTORY / 'confirmations.txt'
+# The two files you edit are in ../input (the user's choice 2026-12-07; ../input is git-synced). What the app derives
+# from them (ledger, borrow book, code map) stays in ../inventory on this computer.
+WORKBOOK = DIR_INPUT / 'inventory.xlsx'
+CONFIRM_TXT = DIR_INPUT / 'confirmations.txt'
 BORROW_FILE = DIR_INVENTORY / 'borrow_book.json'
 READ_STAMP = DIR_INVENTORY / 'last_read.json'
+CODE_MAP_FILE = DIR_INVENTORY / 'code_map.json'
+FUTURES_FILE = DIR_INVENTORY / 'futures_dv01.json'
 
 SHEETS = {
-    'Snapshot': ['as_of', 'code', 'qty_mm'],
+    'Bonds': ['as_of', 'instrument', 'code', 'notional_mm', 'open_ytm'],
+    'Swaps': ['as_of', 'code', 'dv01_k'],
     'Trades': ['trade_id', 'date', 'time', 'side', 'code', 'qty_mm', 'price', 'counterparty', 'note'],
     'Borrows': ['ref', 'borrowed_code', 'face_mm', 'start', 'end', 'fee_bp', 'counterparty', 'margin_pct',
                 'status', 'note'],
     'Collateral': ['ref', 'collateral_code', 'face_mm', 'haircut_pct'],
 }
+_SWAP_CODE = re.compile(r'^(FR007S|SHI3MS)(\d+[MY])\.IR$', re.IGNORECASE)
+
+
+def swap_dv01_k_per_mm(code: str):
+    """DV01 in k CNY/bp of 1MM notional of today's standard contract (receive fixed = positive), or None for a
+    non-swap. Duration from the tenor alone (web.tabs.alpha.data.duration._tenor_to_duration), so it is stable from
+    one day to the next: a DV01 from the internal table converts to the same notional and back."""
+    m = _SWAP_CODE.match(str(code or ''))
+    if not m:
+        return None
+    from web.tabs.alpha.data.duration import _tenor_to_duration
+    dur = float(_tenor_to_duration(m[2]))
+    return dur * 0.1 if dur > 0 else None
 _BUY = {'b', 'buy', 'bid', 'receive', 'rec', 'long', '买', '买入'}
 _SELL = {'s', 'sell', 'offer', 'pay', 'short', '卖', '卖出'}
 _DATE = re.compile(r'^(\d{4})[-/.]?(\d{1,2})[-/.]?(\d{1,2})$')
 _TIME = re.compile(r'^\d{1,2}:\d{2}(:\d{2})?$')
 _CODE = re.compile(r'^[0-9A-Za-z_\-]+\.[A-Za-z]{2,3}$')
 _MIDDAY = pd.Timedelta(hours=12)
+_FUT_CODE = re.compile(r'^(TS|TF|TL|T)\d{4}(\.CFE)?$', re.IGNORECASE)   # bond futures, rows of the Swaps sheet
 
 
 @dataclass
@@ -58,6 +77,9 @@ class ImportResult:
     new_snapshot_lines: int = 0
     borrows: int = 0
     holdings_changed: list[str] = field(default_factory=list)
+    codes: int = 0
+    swap_lines: int = 0
+    futures: int = 0
 
 
 def _clean(v):
@@ -83,6 +105,8 @@ def _date(v) -> pd.Timestamp | None:
     v = _clean(v)
     if v is None:
         return None
+    if isinstance(v, (int, float)) and 19000101 <= v <= 21001231:     # 20261207 typed as a number
+        v = str(int(v))
     if isinstance(v, str):
         m = _DATE.match(v)
         if m:
@@ -168,8 +192,10 @@ def parse_confirmations(text: str, known: set[str], today: pd.Timestamp | None =
 
 # ── workbook ─────────────────────────────────────────────────────────────────────────────────
 
-def make_template(path: Path = WORKBOOK) -> bool:
-    """Write an empty workbook with the four sheets and a README; never overwrites an existing file."""
+def make_template(path: Path = WORKBOOK, labels: list[str] | None = None, bonds: list[str] | None = None,
+                  swaps: list[str] | None = None) -> bool:
+    """Write an empty workbook with the sheets and a README; never overwrites an existing file. ``labels`` (book
+    instruments that are not real codes, e.g. LGB30Y) pre-fill the Bonds sheet's instrument column so only the codes are left to type."""
     if path.exists():
         return False
     from openpyxl import Workbook
@@ -180,16 +206,23 @@ def make_template(path: Path = WORKBOOK) -> bool:
     ws = wb.active
     ws.title = 'README'
     for r in (
-        'Edit the sheets, save, then press "Read inventory files" in the app (Summary > Risk).',
-        'The first time, put your whole internal inventory in Snapshot: it replaces whatever was typed in the app before. '
-        'Snapshot: internal inventory. as_of with no time = opening of that day (excludes that day\'s trades); '
-        'add a time if the snapshot already contains the day\'s trades. qty_mm: long +, short -.',
+        'Edit the sheets, save, then press "Read files" in the app (Portfolio Summary > Tickets).',
+        'Bonds: your bond inventory from the internal system. instrument = the curve label a bond belongs to (LGB10Y, '
+        'NCD1Y, MTN3Y), several rows may share one: NCD1Y / 112604058.IB and NCD1Y / 112604055.IB. Leave it blank for '
+        'CGB / CDB bonds. A label with no code books the total on the label. notional_mm: long +, short -. open_ytm (%) is used for '
+        'the P&L. Type as_of once: it applies to the rows below. A date with no time = opening of that day (excludes '
+        'that day\'s trades); add a time if it already contains them. Rows with no notional are ignored; a bond not '
+        'listed keeps its current figure.',
+        'Swaps: DV01 per contract from the internal system, e.g. FR007S5Y.IR 100. dv01_k in k CNY/bp, receive fixed '
+        'positive. It is the whole table for that index (FR007 / SHIBOR 3M): a tenor left blank or missing counts as 0. '
+        'Bond futures go here too (e.g. T2703.CFE, long positive); they only feed the Risk tab DV01 ladder.',
         'Trades: confirmed trades. side = B/S (or bid/offer/receive/pay). qty_mm > 0, the side gives the sign. '
         'date only = during that day. trade_id optional (broker reference); without it the line is keyed by its content.',
-        'Borrows: one row per borrow, ref is your own label (B1, B2...). status = open / returned / rolled. '
+        'Borrows: one row per borrow, ref optional (B1, B2...). status = open / returned / rolled (blank = open). '
         'Keep returned rows if you like: only open ones are checked. margin_pct = collateral value required as % of '
         'the borrowed bond value (100 if none).',
-        'Collateral: one row per pledged bond, ref = the borrow it backs. haircut_pct = discount the broker applies.',
+        'Collateral: one row per pledged bond, ref = the borrow it backs (blank = pooled behind the borrows with no '
+        'ref). haircut_pct = discount the broker applies.',
         'Re-reading is safe: a trade or snapshot line already read is skipped. The Borrows and Collateral sheets are '
         'read as a whole each time (what is in the file is the borrow book).',
         'Also: confirmations.txt in the same folder, one trade per line: 2026-12-06 S 2400001.IB 50 @ 1.8300 BrokerX',
@@ -209,9 +242,38 @@ def make_template(path: Path = WORKBOOK) -> bool:
     sv = DataValidation(type='list', formula1='"B,S"', allow_blank=True)
     wb['Trades'].add_data_validation(sv)
     sv.add('D2:D2000')
+    for lab in sorted(set(labels or [])):
+        wb['Bonds'].append([None, lab, None, None, None])
+    for c in bonds or []:
+        wb['Bonds'].append([None, None, c, None, None])
+    for c in swaps or []:
+        wb['Swaps'].append([None, c, None])
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     return True
+
+
+def add_missing_sheets(path: Path = WORKBOOK, labels: list[str] | None = None) -> list[str]:
+    """Add sheets introduced after the workbook was made without touching the others. The file is
+    copied to inventory.xlsx.bak first. Returns the sheet names added."""
+    import shutil
+    from openpyxl import load_workbook
+    from openpyxl.styles import Font
+    wb = load_workbook(path)
+    missing = [n for n in SHEETS if n not in wb.sheetnames]
+    if not missing:
+        return []
+    shutil.copy2(path, path.with_suffix('.xlsx.bak'))
+    for name in missing:
+        sh = wb.create_sheet(name)
+        sh.append(SHEETS[name])
+        for c in sh[1]:
+            c.font = Font(bold=True)
+        if name == 'Bonds':
+            for lab in sorted(set(labels or [])):
+                sh.append([None, lab, None, None, None])
+    wb.save(path)
+    return missing
 
 
 def _read_sheets(path: Path) -> dict[str, pd.DataFrame]:
@@ -227,7 +289,65 @@ def _read_sheets(path: Path) -> dict[str, pd.DataFrame]:
 def _missing_cols(df: pd.DataFrame, sheet: str) -> list[str]:
     need = SHEETS[sheet]
     return [c for c in need if c not in df.columns and c not in ('trade_id', 'time', 'price', 'counterparty', 'note',
-                                                                 'margin_pct', 'haircut_pct', 'fee_bp')]
+                                                                 'margin_pct', 'haircut_pct', 'fee_bp', 'open_ytm', 'instrument')]
+
+
+# ── book instrument -> real codes ────────────────────────────────────────────────────────────
+
+def is_code(name: str) -> bool:
+    """A real security code (2600006.IB, FR007S1Y.IR) as opposed to a book label (LGB30Y, NCD1Y)."""
+    return bool(_CODE.match(str(name or '')))
+
+
+def load_code_map() -> list[dict]:
+    """[{instrument, code}]: which curve label each real bond belongs to, from the Bonds sheet."""
+    import json
+    try:
+        return [{**e, 'instrument': ledger.canon(e['instrument'])}
+                for e in json.loads(CODE_MAP_FILE.read_text(encoding='utf-8'))]
+    except Exception:
+        return []
+
+
+def is_label(name) -> bool:
+    """A curve label the book trades by name (LGB5Y, NCD1Y, MTN3Y). CGB / CDB are traded by bond code."""
+    return bool(ledger._CREDIT.match(str(name or '').strip()))
+
+
+def code_to_instrument(entries: list[dict] | None = None) -> dict[str, str]:
+    """{real code: book instrument}, the roll-up used for holdings."""
+    return {e['code']: e['instrument'] for e in (load_code_map() if entries is None else entries)}
+
+
+def instrument_codes(entries: list[dict] | None = None) -> dict[str, list[str]]:
+    """{book instrument: [real codes]}, one to many (NCD1Y -> 112604058.IB, 112604055.IB)."""
+    out: dict[str, list[str]] = {}
+    for e in (load_code_map() if entries is None else entries):
+        out.setdefault(e['instrument'], []).append(e['code'])
+    return out
+
+
+def _codes_from_sheet(df: pd.DataFrame, problems: list[str], stored: list[dict] | None = None) -> list[dict]:
+    """The code -> instrument mapping after reading the Bonds sheet. A row with both columns maps that bond to the
+    label; a row with a code and a blank instrument removes its mapping. Bonds no longer in the sheet keep theirs, so
+    deleting a sold-out row never orphans a position. Only curve labels roll up: a CGB / CDB bond is already tracked
+    under its own code, so a tag such as CDB10Y on it is ignored."""
+    out = {e['code']: e['instrument'] for e in (stored or [])}
+    seen: dict[str, str] = {}
+    for i, r in df.iterrows():
+        inst, code = _clean(r.get('instrument')), _clean(r.get('code'))
+        if code is None or not is_code(str(code)):
+            continue
+        code = str(code)
+        inst = ledger.canon(inst) if inst is not None else None
+        if inst is None or inst == code or not is_label(inst):
+            out.pop(code, None)
+            continue
+        if seen.get(code, inst) != inst:
+            problems.append(f'inventory.xlsx Bonds row {i + 2}: {code} is already mapped to {seen[code]}, kept that')
+            continue
+        seen[code] = out[code] = inst
+    return [{'instrument': inst, 'code': code} for code, inst in out.items()]
 
 
 def _trades_from_sheet(df: pd.DataFrame, known: set[str], problems: list[str]) -> list[dict]:
@@ -250,43 +370,101 @@ def _trades_from_sheet(df: pd.DataFrame, known: set[str], problems: list[str]) -
     return out
 
 
-def _snapshot_from_sheet(df: pd.DataFrame, known: set[str], problems: list[str]) -> dict[pd.Timestamp, dict[str, float]]:
+def _snapshot_from_sheet(df: pd.DataFrame, known: set[str], problems: list[str]) -> tuple[dict, dict]:
+    """Bonds sheet -> ({as_of: {code: notional MM}}, {code: open ytm of its latest row}). as_of is typed once and
+    applies to the rows below it; a row with no notional yet (a pre-filled code) is skipped."""
     snaps: dict[pd.Timestamp, dict[str, float]] = {}
+    opens: dict[str, tuple] = {}
+    last = None
     for i, r in df.iterrows():
-        if all(_clean(r.get(c)) is None for c in SHEETS['Snapshot']):
+        last = _date(r.get('as_of')) or last
+        code, qty = _clean(r.get('code')), _num(r.get('notional_mm'))
+        if code is None and is_label(r.get('instrument')):      # label total, bonds not listed
+            code = str(r.get('instrument')).strip()
+        if code is None or qty is None:
             continue
-        line = f'inventory.xlsx Snapshot row {i + 2}'
-        as_of, code, qty = _date(r.get('as_of')), _clean(r.get('code')), _num(r.get('qty_mm'))
-        if as_of is None or code is None or qty is None:
-            problems.append(f'{line}: needs as_of, code and qty_mm, skipped')
+        line = f'inventory.xlsx Bonds row {i + 2}'
+        if last is None:
+            problems.append(f'{line}: no as_of date on this row or above, skipped')
             continue
-        code = _check_code(str(code), known, line, problems)
+        code = _check_code(ledger.canon(code), known, line, problems)
         if code is None:
             continue
-        if code in snaps.setdefault(as_of, {}):
-            problems.append(f'{line}: {code} appears twice for {as_of}, kept the first')
+        if code in snaps.setdefault(last, {}):
+            problems.append(f'{line}: {code} appears twice for {last:%Y-%m-%d}, kept the first')
             continue
-        snaps[as_of][code] = qty
+        snaps[last][code] = qty
+        ytm = _num(r.get('open_ytm'))
+        if ytm is not None and (code not in opens or last >= opens[code][0]):
+            opens[code] = (last, ytm)
+    return snaps, {c: y for c, (_, y) in opens.items()}
+
+
+def _futures_from_sheet(df: pd.DataFrame) -> dict | None:
+    """{contract: DV01 k/bp} of the latest as_of among the futures rows of the Swaps sheet; None without any."""
+    snaps: dict = {}
+    last = None
+    for _, r in df.iterrows():
+        last = _date(r.get('as_of')) or last
+        code, dv01 = str(_clean(r.get('code')) or '').replace(' ', '').upper(), _num(r.get('dv01_k'))
+        if last is not None and dv01 is not None and _FUT_CODE.match(code):
+            snaps.setdefault(last, {})[code] = dv01
+    return snaps[max(snaps)] if snaps else None
+
+
+def load_futures_dv01() -> dict:
+    import json
+    try:
+        return json.loads(FUTURES_FILE.read_text(encoding='utf-8'))
+    except Exception:
+        return {}
+
+
+def _swapdv01_from_sheet(df: pd.DataFrame, problems: list[str]) -> dict:
+    """Swaps sheet -> {as_of: {'codes': {contract code: DV01 k}, 'prefixes': {code prefix}}}. as_of is typed once and
+    applies to the rows below it; a row with no dv01_k yet is skipped."""
+    snaps: dict = {}
+    last = None
+    for i, r in df.iterrows():
+        last = _date(r.get('as_of')) or last
+        code, dv01 = _clean(r.get('code')), _num(r.get('dv01_k'))
+        if code is None or dv01 is None or _FUT_CODE.match(str(code).replace(' ', '')):
+            continue
+        line = f'inventory.xlsx Swaps row {i + 2}'
+        m = _SWAP_CODE.match(str(code).replace(' ', ''))
+        if last is None or not m or swap_dv01_k_per_mm(m[0]) is None:
+            problems.append(f'{line}: needs an as_of date (here or above) and a swap code such as FR007S5Y.IR, skipped')
+            continue
+        code = f'{m[1].upper()}{m[2].upper()}.IR'
+        snap = snaps.setdefault(last, {'codes': {}, 'prefixes': set()})
+        if code in snap['codes']:
+            problems.append(f'{line}: {code} appears twice for {last:%Y-%m-%d}, kept the first')
+            continue
+        snap['codes'][code] = dv01
+        snap['prefixes'].add(m[1].upper())
     return snaps
 
 
 def _borrows_from_sheets(sheets: dict[str, pd.DataFrame], known: set[str], problems: list[str]) -> list[dict]:
-    borrows, refs = [], set()
+    """Borrows + Collateral. ref is optional: collateral rows without one are a pool behind the open borrows without
+    one, shared between them in proportion to their face."""
+    borrows, refs, auto = [], set(), []
     for i, r in sheets['Borrows'].iterrows():
         if all(_clean(r.get(c)) is None for c in SHEETS['Borrows']):
             continue
         line = f'inventory.xlsx Borrows row {i + 2}'
         ref, code, face = _clean(r.get('ref')), _clean(r.get('borrowed_code')), _num(r.get('face_mm'))
         start, end = _date(r.get('start')), _date(r.get('end'))
-        if ref is None or code is None or face is None or face <= 0 or start is None or end is None:
-            problems.append(f'{line}: needs ref, borrowed_code, face_mm > 0, start and end, skipped')
+        if code is None or face is None or face <= 0 or start is None or end is None:
+            problems.append(f'{line}: needs borrowed_code, face_mm > 0, start and end, skipped')
             continue
-        ref = str(ref)
+        unnamed = ref is None
+        ref = str(ref) if ref is not None else f'row{i + 2}'
         if ref in refs:
             problems.append(f'{line}: ref {ref} used twice, skipped')
             continue
         if end < start:
-            problems.append(f'{line}: end is before start, skipped')
+            problems.append(f'{line}: end {end:%Y-%m-%d} is before start {start:%Y-%m-%d} (wrong year?), skipped')
             continue
         code = _check_code(str(code), known, line, problems)
         if code is None:
@@ -300,23 +478,35 @@ def _borrows_from_sheets(sheets: dict[str, pd.DataFrame], known: set[str], probl
                         'fee_bp': _num(r.get('fee_bp')), 'cpty': _clean(r.get('counterparty')) or '',
                         'margin_pct': _num(r.get('margin_pct')) or 100.0, 'status': status,
                         'note': _clean(r.get('note')) or '', 'collateral': []})
+        if unnamed and status == 'open':
+            auto.append(borrows[-1])
     by_ref = {b['ref']: b for b in borrows}
     for i, r in sheets['Collateral'].iterrows():
         if all(_clean(r.get(c)) is None for c in SHEETS['Collateral']):
             continue
         line = f'inventory.xlsx Collateral row {i + 2}'
         ref, code, face = _clean(r.get('ref')), _clean(r.get('collateral_code')), _num(r.get('face_mm'))
-        if ref is None or code is None or face is None or face <= 0:
-            problems.append(f'{line}: needs ref, collateral_code and face_mm > 0, skipped')
+        if code is None or face is None or face <= 0:
+            problems.append(f'{line}: needs collateral_code and face_mm > 0, skipped')
             continue
-        if str(ref) not in by_ref:
+        if ref is not None and str(ref) not in by_ref:
             problems.append(f'{line}: ref {ref} has no row in Borrows, skipped')
+            continue
+        if ref is None and not auto:
+            problems.append(f'{line}: no open borrow without a ref was read for it to back (see the Borrows '
+                            f'warnings, or give it a ref), skipped')
             continue
         code = _check_code(str(code), known, line, problems)
         if code is None:
             continue
         hc = _num(r.get('haircut_pct'))
-        by_ref[str(ref)]['collateral'].append({'code': code, 'face': face, 'haircut_pct': 0.0 if hc is None else hc})
+        hc = 0.0 if hc is None else hc
+        if ref is not None:
+            by_ref[str(ref)]['collateral'].append({'code': code, 'face': face, 'haircut_pct': hc})
+            continue
+        total = sum(b['face'] for b in auto)
+        for b in auto:
+            b['collateral'].append({'code': code, 'face': round(face * b['face'] / total, 4), 'haircut_pct': hc})
     return borrows
 
 
@@ -330,6 +520,16 @@ def load_borrows() -> list[dict]:
 
 # ── the import ───────────────────────────────────────────────────────────────────────────────
 
+def _booked(df: pd.DataFrame) -> dict:
+    """{snapshot ref: the figure last booked under it}."""
+    return {r.ref: float(r.qty) for r in df.sort_values('logged', kind='stable').itertuples() if r.ref.startswith('S|')}
+
+
+def _is_new(booked: dict, as_of, code: str, qty: float) -> bool:
+    ref = f'S|{as_of:%Y-%m-%d %H:%M}|{code}'
+    return ref not in booked or abs(booked[ref] - qty) > 1e-3
+
+
 def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM_TXT,
                  today: pd.Timestamp | None = None) -> tuple[ImportResult, dict]:
     """Read both files into the ledger and the borrow book. Returns (result, new ticket_book state); the caller
@@ -342,6 +542,8 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
     problems: list[str] = []
     trades: list[dict] = []
     snaps: dict = {}
+    swap_snaps: dict = {}
+    opens: dict = {}
     borrows = None
 
     if workbook.exists():
@@ -354,11 +556,24 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
             miss = _missing_cols(sheets[name], name)
             if miss:
                 res.warnings.append(f'{workbook.name} sheet {name} is missing column(s): {", ".join(miss)}')
+        codes = _codes_from_sheet(sheets['Bonds'], problems, load_code_map())
+        CODE_MAP_FILE.parent.mkdir(parents=True, exist_ok=True)
+        CODE_MAP_FILE.write_text(json.dumps(codes, indent=1, ensure_ascii=False), encoding='utf-8')
+        res.codes = len(codes)
+        known |= {e['code'] for e in codes}      # NCD / LGB codes are not in the bond tables
+        known |= {ledger.canon(v) for v in sheets['Bonds'].get('instrument', []) if is_label(v)}
         trades += _trades_from_sheet(sheets['Trades'], known, problems)
-        snaps = _snapshot_from_sheet(sheets['Snapshot'], known, problems)
+        snaps, opens = _snapshot_from_sheet(sheets['Bonds'], known, problems)
+        swap_snaps = _swapdv01_from_sheet(sheets['Swaps'], problems)
+        futures = _futures_from_sheet(sheets['Swaps'])
+        FUTURES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        FUTURES_FILE.write_text(json.dumps(futures or {}), encoding='utf-8')
+        res.futures = len(futures or {})
         borrows = _borrows_from_sheets(sheets, known, problems)
     else:
-        res.messages.append(f'{workbook.name} not found (use "Create Excel template").')
+        res.warnings.append(f'{workbook.name} not found (use "Create Excel template").')
+        known |= set(code_to_instrument())
+    mapping = code_to_instrument()
     if confirm.exists():
         t, p = parse_confirmations(confirm.read_text(encoding='utf-8-sig'), known, today)
         problems += p
@@ -372,20 +587,47 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
     res.warnings += problems
 
     # snapshots first, then trades (the ledger replays by time, so the order of writing does not matter)
-    before = ledger.holdings(df)
+    before = ledger.instrument_totals(ledger.holdings(df, mapping=mapping), mapping)
     have = ledger.known_refs(df)
+    booked = _booked(df)
     for as_of in sorted(snaps):
         snap = snaps[as_of]
-        todo = {c: q for c, q in snap.items() if f'S|{as_of:%Y-%m-%d %H:%M}|{c}' not in have}
+        todo = {c: q for c, q in snap.items() if _is_new(booked, as_of, c, q)}
         if not todo:
             continue
-        expected = ledger.holdings(df, upto=as_of)
-        for c, q in sorted(todo.items()):
-            if abs(q - expected.get(c, 0.0)) >= 0.05:
-                res.messages.append(f'Snapshot {as_of:%Y-%m-%d %H:%M} {c}: internal {q:g} vs app {expected.get(c, 0.0):g} '
-                                    f'({q - expected.get(c, 0.0):+g}) - internal figure taken.')
+        # compare per book instrument: the codes of NCD1Y add up before they are compared with the app's NCD1Y
+        expected = ledger.instrument_totals(ledger.holdings(df, upto=as_of, mapping=mapping), mapping)
+        internal: dict[str, float] = {}
+        for c, q in todo.items():
+            internal[mapping.get(c, c)] = internal.get(mapping.get(c, c), 0.0) + q
+        for inst, q in sorted(internal.items()):
+            if abs(q - expected.get(inst, 0.0)) >= 0.05:
+                res.messages.append(f'Snapshot {as_of:%Y-%m-%d %H:%M} {inst}: internal {q:g} vs app {expected.get(inst, 0.0):g} '
+                                    f'({q - expected.get(inst, 0.0):+g}) - internal figure taken.')
         ledger.apply_snapshot(todo, as_of, note='inventory.xlsx')
         res.new_snapshot_lines += len(todo)
+    # swap DV01 tables: stored as the notional of today's standard contract with that DV01
+    for as_of in sorted(swap_snaps):
+        sw = swap_snaps[as_of]
+        now = ledger.load()
+        booked = _booked(now)
+        expected = ledger.holdings(now, upto=as_of, mapping=mapping)
+        full = dict(sw['codes'])
+        for c, v in expected.items():          # the table is the whole distribution of that index
+            if c not in full and abs(v) > 1e-9 and any(c.upper().startswith(p) for p in sw['prefixes']):
+                full[c] = 0.0
+        todo = {c: d for c, d in full.items() if _is_new(booked, as_of, c, d / swap_dv01_k_per_mm(c))}
+        if not todo:
+            continue
+        for c, d in sorted(todo.items()):
+            k = swap_dv01_k_per_mm(c)
+            app = expected.get(c, 0.0) * k
+            if abs(d - app) >= 0.05:
+                res.messages.append(f'SwapDV01 {as_of:%Y-%m-%d %H:%M} {c}: internal {d:+.1f}k vs app {app:+.1f}k '
+                                    f'({d - app:+.1f}k/bp) - internal figure taken.')
+        ledger.apply_snapshot({c: round(d / swap_dv01_k_per_mm(c), 4) for c, d in todo.items()}, as_of,
+                              note='SwapDV01 (notional of the standard contract)')
+        res.swap_lines += len(todo)
     counts: dict[str, int] = {}
     new_ev = []
     for t in sorted(trades, key=lambda x: x['when']):
@@ -412,8 +654,11 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
                                 f'Held/typed holdings and the confirmations add {e["qty"]:+g}. If they are the same '
                                 f'trade it is now counted twice - take a snapshot or correct the Holding.')
 
-    after = ledger.holdings()
+    after = ledger.instrument_totals(ledger.holdings(mapping=mapping), mapping)
     state = dict(state)
+    for c in mapping:                      # a mapped code's quantity lives in its instrument's holding
+        if c in state and state[c].get('holding') is not None:
+            state[c] = {**state[c], 'holding': None}
     for c, v in after.items():
         if abs(v - before.get(c, 0.0)) > 1e-9 or c not in state:
             entry = dict(state.get(c) or {})
@@ -421,6 +666,8 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
             state[c] = entry
             if abs(v - before.get(c, 0.0)) > 1e-9:
                 res.holdings_changed.append(f'{c} {before.get(c, 0.0):g} -> {v:g}')
+    for c, ytm in opens.items():             # open yield from the Bonds sheet, for the P&L
+        state[c] = {**(state.get(c) or {}), 'open_px': ytm}
     if borrows is not None:
         BORROW_FILE.parent.mkdir(parents=True, exist_ok=True)
         BORROW_FILE.write_text(json.dumps(borrows, indent=1, ensure_ascii=False), encoding='utf-8')

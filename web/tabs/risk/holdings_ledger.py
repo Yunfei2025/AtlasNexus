@@ -19,6 +19,8 @@ and ``reconcile`` compares the ledger with an internal snapshot.
 
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 
 from settings.paths import DIR_INVENTORY
@@ -28,6 +30,15 @@ COLS = ['logged', 'as_of', 'source', 'kind', 'code', 'qty', 'note', 'ref']
 SOURCES = ('internal_snapshot', 'confirmation', 'ticket_fill', 'package_fill', 'manual_adj', 'seed', 'migration', 'maturity')
 _EPS = 1e-9
 OPENING = pd.Timestamp('2000-01-01')
+_CREDIT = re.compile(r'^(LGB|NCD|MTN|ICP)-?(\d+[MY])$', re.IGNORECASE)
+
+
+def canon(name) -> str:
+    """One spelling per credit curve label: LGB-5Y / lgb5y -> LGB5Y (likewise NCD, MTN, ICP). CGB-nY / CDB-nY are
+    left alone (they resolve to on-the-run bonds) and so are real codes."""
+    text = str(name or '').strip()
+    m = _CREDIT.match(text)
+    return f'{m[1].upper()}{m[2].upper()}' if m else text
 
 
 def _now() -> pd.Timestamp:
@@ -42,6 +53,7 @@ def load() -> pd.DataFrame:
     if 'ref' not in df:
         df['ref'] = ''
     df[['note', 'ref']] = df[['note', 'ref']].fillna('')
+    df['code'] = df['code'].map(canon)          # older rows may carry the hyphenated labels
     df['as_of'] = pd.to_datetime(df['as_of'], format='ISO8601')
     df['logged'] = pd.to_datetime(df['logged'], format='ISO8601')
     return df
@@ -60,15 +72,34 @@ def append(events: list[dict]) -> None:
     pd.DataFrame(rows, columns=COLS).to_csv(LEDGER_FILE, mode='a', index=False, header=not LEDGER_FILE.exists())
 
 
-def holdings(df: pd.DataFrame | None = None, upto: pd.Timestamp | None = None) -> dict[str, float]:
-    """Replay the ledger into {code: holding MM}; ``upto`` ignores events dated after it."""
+def holdings(df: pd.DataFrame | None = None, upto: pd.Timestamp | None = None,
+             mapping: dict[str, str] | None = None) -> dict[str, float]:
+    """Replay the ledger into {key: holding MM}; ``upto`` ignores events dated after it.
+
+    Keys are real bond codes and book instruments. ``mapping`` ({real code: book instrument}, e.g. 112604058.IB ->
+    NCD-1Y) matters for one rule: what is booked on the instrument itself (Done / typed in the app) is not allocated
+    to a code, so an internal snapshot of any of its codes - which already contains those trades - resets that
+    unallocated amount to 0. Use instrument_totals() for the per-instrument position."""
     df = load() if df is None else df
     if upto is not None:
         df = df[df['as_of'] <= upto]
+    mapping = mapping or {}
     out: dict[str, float] = {}
     for r in df.sort_values(['as_of', 'logged'], kind='stable').itertuples():
         out[r.code] = float(r.qty) if r.kind == 'set' else out.get(r.code, 0.0) + float(r.qty)
+        if r.kind == 'set' and r.source == 'internal_snapshot' and r.code in mapping:
+            out[mapping[r.code]] = 0.0
     return {c: round(v, 4) for c, v in out.items()}
+
+
+def instrument_totals(by_key: dict[str, float], mapping: dict[str, str] | None = None) -> dict[str, float]:
+    """Roll real codes up to their book instrument: instrument = its unallocated amount + its codes."""
+    mapping = mapping or {}
+    out: dict[str, float] = {}
+    for k, v in by_key.items():
+        inst = mapping.get(k, k)
+        out[inst] = round(out.get(inst, 0.0) + v, 4)
+    return out
 
 
 def cache_holdings(state: dict) -> dict[str, float]:

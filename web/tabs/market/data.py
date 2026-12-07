@@ -10,7 +10,7 @@ Data sources
 * Bond futures Zscore            : TBond-spdsrt.pkl (key BondCurve, col Zscore)
 * Reference bonds     (F33:H42)  : TBond-cvref.pkl + CBond-cvref.pkl
 * On-the-run bonds   (1Y/2Y/5Y/10Y/20Y/30Y)
-                                 : latest bondpool + bond px turnover ratio
+                                 : InstrumentInfo volume, averaged over recent days (see _select_on_the_run_bonds)
 * IRS forward rates              : IRS-forward.pkl  (Term/Date/R7D_Forward/S3M_Forward)
                                    written by curves/refreshers/irs.py compute_stats()
 """
@@ -418,7 +418,7 @@ def _load_reference_bonds() -> pd.DataFrame:
 
 
 def _load_on_the_run_bonds() -> pd.DataFrame:
-    """Highest-turnover on-the-run bonds for the requested tenor subset."""
+    """On-the-run bonds (most traded by average volume, see _select_on_the_run_bonds) for the tenor subset."""
     tenors = ["1Y", "2Y", "5Y", "10Y", "20Y", "30Y"]
     cgb_ids = _select_on_the_run_bonds("TBond", tenors)
     cdb_ids = _select_on_the_run_bonds("CBond", tenors)
@@ -489,92 +489,126 @@ def _save_otr_sticky_state(state: dict) -> None:
         pass
 
 
-def _select_on_the_run_bonds(btype: str, tenors: list[str]) -> dict[str, Any]:
-    """Pick the on-the-run bond inside each tenor band, sticky once switched.
+_OTR_VOLUME_HISTORY_PATH = str(DIR_INPUT / "market_otr_volume_history.json")
+_OTR_PINS_PATH = str(DIR_INPUT / "market_otr_pins.json")
+OTR_AVG_DAYS = 5          # average daily volume over the last N snapshots ...
+OTR_MAX_AGE_DAYS = 14     # ... taken within this many calendar days
+OTR_SWITCH_MARGIN = 1.5   # leave the held bond only when the leader trades this many times its volume
 
-    Turnover ratio is noisy day to day — two already-issued bonds in the
-    same tenor band can trade places in single-day turnover repeatedly
-    (e.g. CGB 5Y flipping between 240006.IB and 260008.IB), which made the
-    OTR pick flip back and forth under a plain argmax. Once the book has
-    switched to a NEWER-issued bond (later 起息日期) as OTR, it stays there
-    — a day where the older bond's turnover happens to edge back ahead no
-    longer reverts the pick. Switching forward to an even newer bond is
-    still allowed and expected (that's a real roll, not noise).
+
+def _read_json(path: str) -> dict:
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            out = json.load(f)
+        return out if isinstance(out, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_json(path: str, data: dict) -> None:
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1, sort_keys=True)
+        os.replace(path + ".tmp", path)
+    except Exception:
+        pass
+
+
+def _record_volume_snapshot(btype: str, volume: pd.Series, asof: str) -> dict[str, dict[str, float]]:
+    """Store today's per-bond volume (only the bonds in an OTR band) and return {date: {code: volume}}.
+    The InstrumentInfo file holds one day's volume; keeping a short history lets the pick use an average."""
+    hist = _read_json(_OTR_VOLUME_HISTORY_PATH)
+    days = hist.setdefault(btype, {})
+    snap = {c: round(float(v), 0) for c, v in volume.items() if pd.notna(v)}
+    if snap and days.get(asof) != snap:
+        days[asof] = snap
+        for d in sorted(days)[:-60]:      # keep ~3 months
+            days.pop(d, None)
+        _write_json(_OTR_VOLUME_HISTORY_PATH, hist)
+    return days
+
+
+def _avg_volume(days: dict[str, dict[str, float]], codes, today: pd.Timestamp) -> pd.Series:
+    """Mean daily volume per code over the last OTR_AVG_DAYS snapshots within OTR_MAX_AGE_DAYS. A bond counts only
+    on the days it appears (a new issue is not penalised for days before it existed)."""
+    recent = [d for d in sorted(days) if (today - pd.Timestamp(d)).days <= OTR_MAX_AGE_DAYS][-OTR_AVG_DAYS:]
+    rows = [days[d] for d in recent]
+    out = {}
+    for c in codes:
+        vals = [r[c] for r in rows if c in r]
+        out[c] = float(np.mean(vals)) if vals else 0.0
+    return pd.Series(out, dtype=float)
+
+
+def load_otr_pins() -> dict:
+    """Manual on-the-run picks: {"TBond": {"10Y": "260016.IB"}, "CBond": {...}} in ../input/market_otr_pins.json.
+    A pin wins while the bond is still inside its tenor band; delete the entry to go back to the rule."""
+    return _read_json(_OTR_PINS_PATH)
+
+
+def _select_on_the_run_bonds(btype: str, tenors: list[str]) -> dict[str, Any]:
+    """Pick the on-the-run bond in each tenor band: the most traded, by average daily volume.
+
+    Rule (user 2026-12-07; it replaced a single-day turnover argmax that could only roll forward):
+      1. Score each bond in the band by its average daily volume over the last OTR_AVG_DAYS snapshots.
+         Raw volume, not volume / outstanding, which flattered small new issues (CGB 30Y 260021.IB, 500亿).
+      2. The contenders are the bonds trading at least 1/OTR_SWITCH_MARGIN of the leader's volume. Among them
+         the newest issue is the on-the-run one (near-ties go to the new bond: 2600006 over 2600004).
+      3. Sticky: the bond already held stays while it is still a contender, so day-to-day noise between two
+         similar bonds does not flip the pick. It is replaced once the leader trades OTR_SWITCH_MARGIN times
+         its volume, whether the leader is newer or older.
+      4. A manual pin (market_otr_pins.json) overrides the rule while the bond is in the band.
     """
     bond_info = _safe_read_pickle(DIR_INPUT / f"{btype}-InstrumentInfo.pkl")
-    if bond_info is None:
-        return {}
-
     if not isinstance(bond_info, pd.DataFrame) or bond_info.empty:
         return {}
-
-    bond_info = bond_info.copy()
     required_cols = ["起息日期", "到期日期", "证券全称", "成交量", "债券余额:亿"]
     if not all(col in bond_info.columns for col in required_cols):
         return {}
 
     today = pd.Timestamp.today().normalize()
-
-    # Calculate turnover ratio: volume / balance (normalized by 1e4 for unit consistency)
     volume = pd.to_numeric(bond_info["成交量"], errors="coerce")
     balance = pd.to_numeric(bond_info["债券余额:亿"], errors="coerce")
-    turnover = volume / balance / 1e4
-    turnover = turnover.replace([np.inf, -np.inf], 0).fillna(0)
-
     maturity = pd.to_datetime(bond_info["到期日期"], errors="coerce")
     start_date = pd.to_datetime(bond_info["起息日期"], errors="coerce")
     terms = (maturity - today).dt.days / 365.0
-
     if btype == "TBond":
         name_mask = bond_info["证券全称"].astype(str).str.contains("国债", na=False)
     else:
         name_mask = bond_info["证券全称"].astype(str).str.contains("国家开发银行", na=False)
+    alive = (terms.notna() & start_date.notna() & (start_date < today) & (maturity > today)
+             & name_mask & (balance > 0))
+
+    bands = {t: alive & (terms > _ON_THE_RUN_TENOR_BANDS[t][0]) & (terms <= _ON_THE_RUN_TENOR_BANDS[t][1])
+             for t in tenors}
+    in_any = pd.concat(bands.values(), axis=1).any(axis=1) if bands else alive & False
+    try:
+        asof = pd.Timestamp(os.path.getmtime(DIR_INPUT / f"{btype}-InstrumentInfo.pkl"), unit="s").strftime("%Y-%m-%d")
+    except OSError:
+        asof = today.strftime("%Y-%m-%d")
+    days = _record_volume_snapshot(btype, volume[in_any].fillna(0.0), asof)
 
     sticky_state = _load_otr_sticky_state()
     btype_state = sticky_state.setdefault(btype, {})
+    pins = (load_otr_pins().get(btype) or {})
     state_changed = False
-
     selected: dict[str, Any] = {}
     for tenor in tenors:
-        lo, hi = _ON_THE_RUN_TENOR_BANDS[tenor]
-        bucket_mask = (
-            terms.notna()
-            & start_date.notna()
-            & (start_date < today)
-            & (maturity > today)
-            & (terms > lo)
-            & (terms <= hi)
-            & name_mask
-            & (balance > 0)
-            & (volume > 0)
-        )
-
-        bucket_turnover = turnover[bucket_mask]
-        if bucket_turnover.empty or (bucket_turnover <= 0).all():
-            selected[tenor] = "—"
+        codes = list(bond_info.index[bands[tenor]])
+        avg = _avg_volume(days, codes, today)
+        pin = pins.get(tenor)
+        if pin in codes:
+            chosen_id = pin
+        elif avg.empty or avg.max() <= 0:
+            prev_id = btype_state.get(tenor)
+            selected[tenor] = prev_id if prev_id in codes else "—"   # nothing traded: keep the held bond
             continue
-
-        # Highest-turnover candidate for today, and its issue date.
-        candidate_id = bucket_turnover.idxmax()
-        candidate_start = start_date.get(candidate_id)
-
-        prev_id = btype_state.get(tenor)
-        prev_start = start_date.get(prev_id) if prev_id in bucket_mask.index and bucket_mask.get(prev_id, False) else None
-
-        if prev_id is None or prev_start is None or pd.isna(prev_start):
-            # No sticky pick yet, or the previously-held bond has rolled off
-            # this tenor band (matured / no longer in the eligible set) —
-            # adopt today's highest-turnover candidate.
-            chosen_id = candidate_id
-        elif candidate_start is not None and pd.notna(candidate_start) and candidate_start > prev_start:
-            # A genuinely newer bond has overtaken the held one — this is a
-            # real roll, not turnover noise between two already-seen bonds.
-            chosen_id = candidate_id
         else:
-            # Candidate is the same bond, or an older/equal-vintage bond
-            # that's merely winning today's turnover — stay put.
-            chosen_id = prev_id
-
+            contenders = avg[avg >= avg.max() / OTR_SWITCH_MARGIN].index
+            newest = max(contenders, key=lambda c: (start_date.get(c), avg[c]))
+            prev_id = btype_state.get(tenor)
+            chosen_id = prev_id if prev_id in contenders else newest
         if btype_state.get(tenor) != chosen_id:
             btype_state[tenor] = chosen_id
             state_changed = True
@@ -582,7 +616,6 @@ def _select_on_the_run_bonds(btype: str, tenors: list[str]) -> dict[str, Any]:
 
     if state_changed:
         _save_otr_sticky_state(sticky_state)
-
     return selected
 
 
