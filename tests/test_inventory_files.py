@@ -12,6 +12,7 @@ def tmp_files(tmp_path, monkeypatch):
     monkeypatch.setattr(F, 'READ_STAMP', tmp_path / 'last_read.json')
     monkeypatch.setattr(F, 'CODE_MAP_FILE', tmp_path / 'code_map.json')
     monkeypatch.setattr(F, 'FUTURES_FILE', tmp_path / 'futures.json')
+    monkeypatch.setattr(F, 'TRADE_DIR', tmp_path / 'trade')
     monkeypatch.setattr(F, 'WORKBOOK', tmp_path / 'default.xlsx')
     monkeypatch.setattr(F, 'CONFIRM_TXT', tmp_path / 'default.txt')
     return tmp_path
@@ -243,3 +244,91 @@ def test_borrows_without_ref_pool_the_collateral(tmp_files):
     assert [x['code'] for x in b] == ['A.IB', 'B.IB']
     assert [x['collateral'][0]['face'] for x in b] == [500.0, 200.0]          # pro rata by borrowed face
     assert any('wrong year' in w for w in r.warnings)
+
+
+def _internal_book(path, bonds, swaps, borrows):
+    """The internal system's layout (user's workbook, 2026-12-08)."""
+    with pd.ExcelWriter(path) as w:
+        pd.DataFrame(bonds, columns=['as_of', 'code', 'open_ytm', 'instrument', 'Bond', 'notional']).to_excel(w, sheet_name='Bonds', index=False)
+        pd.DataFrame(swaps, columns=['as_of', 'code', 'dv01_1e4']).to_excel(w, sheet_name='Swaps', index=False)
+        pd.DataFrame(borrows, columns=['ref', 'borrowed_code', 'face_mm', 'start', 'end', 'fee_bp', 'counterparty',
+                                       'collateral', 'face_mm_co', 'note']).to_excel(w, sheet_name='Borrows', index=False)
+
+
+def _export(path, rows):
+    cols = ['经纪商', '经纪单号', '成交日', '债券信息', '方向', '成交价', '成交量(万)', '对手方机构', '状态']
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with pd.ExcelWriter(path) as w:
+        pd.DataFrame([['说明']], columns=['成交台账']).to_excel(w, sheet_name='模版说明', index=False)
+        pd.DataFrame(rows, columns=cols).to_excel(w, sheet_name='Sheet1', index=False)
+
+
+def test_internal_layout_and_broker_export(tmp_files):
+    wb = tmp_files / 'inv.xlsx'
+    _internal_book(wb,
+                   bonds=[[20261207, None, None, 'NCD1Y', '26交通银行CD194(112606194)', 100_000_000],
+                          [None, None, None, 'LGB30Y', '26江苏债33(2605897)', 20_000_000],
+                          [None, None, None, 'CDB10Y', '26国开10(260210)', 310_000_000],
+                          [None, None, None, 'CGB5Y', '26附息国债08(260008)', -1_470_000_000]],
+                   swaps=[[None, 'CNR007_IRS 1D', 0], [None, 'CNR007_IRS 7D', -2.0], [None, 'CNR007_IRS 1M', -14.0],
+                          [None, 'CNR007_IRS 5Y', -28.83], [None, 'SHIB3M_IRS 1Y', 9.23], [None, 'Sum', -6.43]],
+                   borrows=[[None, 260008, 220, 20261202, 20261230, 10, None, 260206, 240, None]])
+    _export(tmp_files / 'trade' / 'trade_1208.xlsx', [
+        ['中诚', '41', '2026-12-08 10:41:00', '26交通银行CD194', '买入', 1.3775, 60000, '平安银行', None],
+        ['国利', '93520', '2026-12-08 16:22:33', '26江苏债33', '卖出', 2.12, 2000, '招商银行', None],
+        ['平安', '1', '2026-12-08 15:10:58', '260210.IB', '买入', 1.666, 4000, '浙商银行', None],
+        ['平安', '2', '2026-12-08 14:43:16', '260008.IB', '卖出', 1.267, 2000, '江海证券', None],
+        ['中诚', '60', '2026-12-08 11:34:02', '26农业银行CD180', '买入', 1.385, 10000, '中金公司', None],
+        ['中诚', '52', '2026-12-08 11:05:57', '26兴业银行CD225', '买入', 1.3675, 20000, '国联民生证券', None],
+        ['中诚', '99', '2026-12-08 11:00:00', '26某某债01', '买入', 2.0, 1000, 'X', None],
+        ['中诚', '98', '2026-12-08 11:00:00', '260210.IB', '买入', 1.666, 9000, 'X', '已撤销']])
+    known = {'260210.IB', '260008.IB', '260206.IB'}
+    F_known = F._known_codes
+    try:
+        F._known_codes = lambda extra=(): set(extra) | known
+        r, state = F.import_files({}, wb, tmp_files / 'none.txt')
+    finally:
+        F._known_codes = F_known
+    m = F.code_to_instrument()
+    assert m['112603180.IB'] == m['112610225.IB'] == 'NCD1Y'          # new NCDs from the bank number, assumed 1Y
+    h = L.holdings(mapping=m)
+    assert h['112606194.IB'] == 100 + 600 and h['2605897.IB'] == 0      # 万 -> MM; names resolved via the Bonds sheet
+    assert h['260210.IB'] == 310 + 40 and h['260008.IB'] == -1470 - 20  # cancelled trade skipped
+    assert h['112603180.IB'] == 100 and h['112610225.IB'] == 200
+    assert h['26某某债01'] == 10 and any('26某某债01' in w for w in r.warnings)
+    k1m, k5 = F.swap_dv01_k_per_mm('FR007S1M.IR'), F.swap_dv01_k_per_mm('FR007S5Y.IR')
+    assert h['FR007S1M.IR'] * k1m == pytest.approx(160.0, abs=1e-2)    # (7D -2.0 + 1M -14.0) x -10
+    assert h['FR007S5Y.IR'] * k5 == pytest.approx(288.3, abs=1e-2)
+    assert 'SHI3MS1Y.IR' in h and not any('Sum' in w or '1D' in w for w in r.warnings)
+    b = F.load_borrows()
+    assert b[0]['code'] == '260008.IB' and b[0]['collateral'] == [{'code': '260206.IB', 'face': 240.0, 'haircut_pct': 0.0}]
+    # reading again books nothing new
+    F._known_codes = lambda extra=(): set(extra) | known
+    try:
+        r2, _ = F.import_files(state, wb, tmp_files / 'none.txt')
+    finally:
+        F._known_codes = F_known
+    assert r2.new_trades == 0 and r2.new_snapshot_lines == 0 and r2.swap_lines == 0
+
+
+def test_snapshot_date_alone_is_close_of_that_day(tmp_files):
+    wb = tmp_files / 'inv.xlsx'
+    _book(wb, Bonds=[[20261207, None, 'A.IB', 400, None]],
+          Trades=[[None, 20261207, '10:00', 'B', 'A.IB', 50, None, None, None],    # inside the 12-07 close
+                  [None, 20261208, '10:00', 'B', 'A.IB', 30, None, None, None]])   # after it
+    F.import_files({'A.IB': {'holding': 0.0}}, wb, tmp_files / 'none.txt')
+    assert L.holdings()['A.IB'] == 430
+
+
+def test_bonds_sheet_is_the_whole_book(tmp_files):
+    wb = tmp_files / 'inv.xlsx'
+    L.ensure_seeded({'A.IB': {'holding': 100.0}, 'OLD.IB': {'holding': -500.0}, 'LGB3Y': {'holding': 50.0},
+                     'FR007S5Y.IR': {'holding': 30.0}})
+    _book(wb, Bonds=[[20261207, None, 'A.IB', 400, None]])
+    r, state = F.import_files({}, wb, tmp_files / 'none.txt')
+    h = L.holdings()
+    assert h['A.IB'] == 400 and h['OLD.IB'] == 0 and h['LGB3Y'] == 0     # not listed -> 0
+    assert h['FR007S5Y.IR'] == 30                                       # swaps follow the Swaps sheet only
+    assert state['OLD.IB']['holding'] == 0 and r.new_snapshot_lines == 3
+    r2, _ = F.import_files(state, wb, tmp_files / 'none.txt')
+    assert r2.new_snapshot_lines == 0

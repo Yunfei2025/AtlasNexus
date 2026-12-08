@@ -10,11 +10,17 @@ You edit two files outside the app and press "Read inventory files" in Summary >
                                        Collateral one row per collateral bond, linked to a borrow by ref
   ../input/confirmations.txt   one trade per line, e.g.  2026-12-06 S 2400001.IB 50 @ 1.8300 BrokerX
                                the app's own ticket lines also work:  bid 2600006.IB 200MM @ 1.8300
+  ../input/trade/*.xlsx        the broker trade export (成交台账) as it is: 经纪商 + 经纪单号 key each trade
+
+The workbook may also use the internal system's own layout, translated on read (_normalize): Bonds with ``Bond`` =
+"26国开10(260210)" instead of ``code`` and ``notional`` in CNY instead of ``notional_mm``; Swaps with ``dv01_1e4``
+(10k CNY/bp, sign opposite to the app's, so x -10) and codes like "CNR007_IRS 1Y" / "SHIB3M_IRS 1Y"; Borrows with the collateral on the borrow row
+(``collateral``, ``face_mm_co``). Bare bond codes (260210) get ``.IB``.
 
 Reading is repeatable: every trade and snapshot line carries a key, and a line already in the ledger is skipped, so
-you can keep appending to the same files and press the button again. Rules for dates: a Snapshot date without a
-time is the OPENING of that day (it does not contain that day's trades); a trade date without a time falls during
-that day, after the opening snapshot. Put a time on a snapshot taken after the day's trades.
+you can keep appending to the same files and press the button again. Rules for dates (trade-date basis): a snapshot
+date without a time is the END of that trading day (it contains that day's trades), so the next day's trades add to
+it; a trade date without a time falls during that day. Put a time on a snapshot taken during the day.
 """
 
 from __future__ import annotations
@@ -30,13 +36,14 @@ from settings.paths import DIR_INPUT, DIR_INVENTORY
 from . import holdings_ledger as ledger
 
 # The two files you edit are in ../input (the user's choice 2026-12-07; ../input is git-synced). What the app derives
-# from them (ledger, borrow book, code map) stays in ../inventory on this computer.
+# from them (ledger, borrow book, code map) is in ../input/inventory.
 WORKBOOK = DIR_INPUT / 'inventory.xlsx'
 CONFIRM_TXT = DIR_INPUT / 'confirmations.txt'
 BORROW_FILE = DIR_INVENTORY / 'borrow_book.json'
 READ_STAMP = DIR_INVENTORY / 'last_read.json'
 CODE_MAP_FILE = DIR_INVENTORY / 'code_map.json'
 FUTURES_FILE = DIR_INVENTORY / 'futures_dv01.json'
+TRADE_DIR = DIR_INPUT / 'trade'
 
 SHEETS = {
     'Bonds': ['as_of', 'instrument', 'code', 'notional_mm', 'open_ytm'],
@@ -65,6 +72,7 @@ _DATE = re.compile(r'^(\d{4})[-/.]?(\d{1,2})[-/.]?(\d{1,2})$')
 _TIME = re.compile(r'^\d{1,2}:\d{2}(:\d{2})?$')
 _CODE = re.compile(r'^[0-9A-Za-z_\-]+\.[A-Za-z]{2,3}$')
 _MIDDAY = pd.Timedelta(hours=12)
+_DAY_END = pd.Timedelta(hours=23, minutes=59)   # a snapshot dated without a time = close of that day
 _FUT_CODE = re.compile(r'^(TS|TF|TL|T)\d{4}(\.CFE)?$', re.IGNORECASE)   # bond futures, rows of the Swaps sheet
 
 
@@ -116,6 +124,14 @@ def _date(v) -> pd.Timestamp | None:
     except (ValueError, TypeError):
         return None
     return None if pd.isna(t) else t
+
+
+def _snap_time(v) -> pd.Timestamp | None:
+    """A snapshot's as_of: a date alone is the close of that trading day, so it already holds that day's trades."""
+    t = _date(v)
+    if t is None:
+        return None
+    return t + _DAY_END if t == t.normalize() else t
 
 
 def _known_codes(extra=()) -> set[str]:
@@ -210,9 +226,9 @@ def make_template(path: Path = WORKBOOK, labels: list[str] | None = None, bonds:
         'Bonds: your bond inventory from the internal system. instrument = the curve label a bond belongs to (LGB10Y, '
         'NCD1Y, MTN3Y), several rows may share one: NCD1Y / 112604058.IB and NCD1Y / 112604055.IB. Leave it blank for '
         'CGB / CDB bonds. A label with no code books the total on the label. notional_mm: long +, short -. open_ytm (%) is used for '
-        'the P&L. Type as_of once: it applies to the rows below. A date with no time = opening of that day (excludes '
-        'that day\'s trades); add a time if it already contains them. Rows with no notional are ignored; a bond not '
-        'listed keeps its current figure.',
+        'the P&L. Type as_of once: it applies to the rows below. A date with no time = close of that trading day '
+        '(contains that day\'s trades; the next day\'s trades add to it); add a time for a snapshot taken during the day. It is the whole bond book: a bond or label '
+        'not listed (or with no notional) is 0 from that date.',
         'Swaps: DV01 per contract from the internal system, e.g. FR007S5Y.IR 100. dv01_k in k CNY/bp, receive fixed '
         'positive. It is the whole table for that index (FR007 / SHIBOR 3M): a tenor left blank or missing counts as 0. '
         'Bond futures go here too (e.g. T2703.CFE, long positive); they only feed the Risk tab DV01 ladder.',
@@ -283,13 +299,128 @@ def _read_sheets(path: Path) -> dict[str, pd.DataFrame]:
         df = xl.parse(name, dtype=object) if name in xl.sheet_names else pd.DataFrame(columns=cols)
         df.columns = [str(c).strip() for c in df.columns]
         out[name] = df
-    return out
+    return _normalize(out)
+
+
+_NAMED = re.compile(r'^(.*?)\s*[(（]\s*([0-9A-Za-z]+(?:\.[A-Za-z]{2,3})?)\s*[)）]\s*$')   # 26国开10(260210)
+_BARE = re.compile(r'^\d{6,9}$')                                            # 260210, 112602142
+_SWAP_ALIAS = {'CNR007_IRS': 'FR007S', 'FR007_IRS': 'FR007S', 'SHIB3M_IRS': 'SHI3MS', 'SHIBOR3M_IRS': 'SHI3MS'}
+_SWAP_NAME = re.compile(r'^([A-Z0-9_]+?)\s*(\d+)([DWMY])$', re.IGNORECASE)
+
+
+def _ib(code):
+    """A bare interbank code (260210, or the number 260210.0 Excel gives) -> 260210.IB; anything else unchanged."""
+    v = _clean(code)
+    if v is None:
+        return None
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    v = str(v).strip()
+    return f'{v}.IB' if _BARE.match(v) else v
+
+
+def _swap_code(name) -> tuple[str | None, str]:
+    """'CNR007_IRS 1Y' -> ('FR007S1Y.IR', ''). 7D folds into 1M; 0D/1D have no instrument -> (None, 'drop').
+    Other text (Sum, a FR007S5Y.IR code) is returned unchanged for the usual checks."""
+    text = str(_clean(name) or '')
+    m = _SWAP_NAME.match(text)
+    if not m or m[1].upper() not in _SWAP_ALIAS:
+        return text, ''
+    n, unit = int(m[2]), m[3].upper()
+    pre = _SWAP_ALIAS[m[1].upper()]
+    if unit in ('D', 'W'):
+        if n <= 1 and unit == 'D':
+            return None, 'drop'
+        return f'{pre}1M.IR', 'fold'
+    return f'{pre}{n}{unit}.IR', ''
+
+
+def _normalize(sheets: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """Translate the internal system's layout into the app's columns (see the module docstring). The app's own
+    layout passes through unchanged. Bonds gains a ``name`` column (the bond's short name) used to resolve the
+    names in the broker trade export."""
+    b = sheets['Bonds'].copy()
+    if 'code' not in b:
+        b['code'] = None
+    names = [None] * len(b)
+    if 'Bond' in b:
+        codes = []
+        for k, (code, full) in enumerate(zip(b['code'], b['Bond'])):
+            m = _NAMED.match(str(_clean(full) or ''))
+            if m:
+                names[k] = m[1].strip()
+            codes.append(_ib(code) if _clean(code) is not None else (_ib(m[2]) if m else None))
+        b['code'] = codes
+    else:
+        b['code'] = [_ib(c) for c in b['code']]
+    b['name'] = names
+    if 'notional_mm' not in b and 'notional' in b:
+        b['notional_mm'] = [None if _num(v) is None else _num(v) / 1e6 for v in b['notional']]
+    sheets['Bonds'] = b
+
+    sw = sheets['Swaps'].copy()
+    if 'code' in sw and len(sw):
+        if 'dv01_k' not in sw and 'dv01_1e4' in sw:
+            # 10k -> k CNY/bp, and the internal table's sign is the opposite of the app's (receive fixed = positive)
+            sw['dv01_k'] = [None if _num(v) is None else _num(v) * -10 for v in sw['dv01_1e4']]
+        if 'as_of' not in sw:
+            sw['as_of'] = None
+        if all(_clean(v) is None for v in sw['as_of']):          # no date on the swap table: the Bonds snapshot's
+            dates = [d for d in (_date(v) for v in b.get('as_of', [])) if d is not None]
+            if dates:
+                sw.loc[sw.index[0], 'as_of'] = max(dates)
+        rows, folded, index = [], set(), {}
+        last = None
+        for _, r in sw.iterrows():
+            last = _clean(r.get('as_of')) or last
+            code, how = _swap_code(r.get('code'))
+            if how == 'drop' or str(code).strip().lower() in ('sum', 'total', '合计', '总计'):
+                continue
+            row = r.to_dict()
+            row['as_of'], row['code'] = last, code
+            key = (str(last), code)
+            if key in index and (how == 'fold' or key in folded):     # 7D and 1M of the same date add up
+                prev = rows[index[key]]
+                prev['dv01_k'] = (_num(prev['dv01_k']) or 0.0) + (_num(row['dv01_k']) or 0.0)
+                folded.add(key)
+                continue
+            if how == 'fold':
+                folded.add(key)
+            index.setdefault(key, len(rows))
+            rows.append(row)
+        sw = pd.DataFrame(rows, columns=list(sw.columns))
+    sheets['Swaps'] = sw
+
+    bo = sheets['Borrows'].copy()
+    if 'borrowed_code' in bo:
+        bo['borrowed_code'] = [_ib(c) for c in bo['borrowed_code']]
+    if 'collateral' in bo and len(bo):                  # collateral on the borrow row
+        coll = []
+        refs = list(bo['ref']) if 'ref' in bo else [None] * len(bo)
+        for k, (i, r) in enumerate(bo.iterrows()):
+            if _clean(r.get('collateral')) is None:
+                continue
+            if _clean(refs[k]) is None:
+                refs[k] = f'row{i + 2}'
+            coll.append({'ref': refs[k], 'collateral_code': _ib(r.get('collateral')),
+                         'face_mm': r.get('face_mm_co'), 'haircut_pct': r.get('haircut_pct')})
+        bo['ref'] = refs
+        co = sheets['Collateral']
+        sheets['Collateral'] = pd.concat([co, pd.DataFrame(coll, columns=SHEETS['Collateral'])], ignore_index=True) \
+            if len(co) else pd.DataFrame(coll, columns=SHEETS['Collateral'])
+    sheets['Borrows'] = bo
+    co = sheets['Collateral'].copy()
+    if 'collateral_code' in co:
+        co['collateral_code'] = [_ib(c) for c in co['collateral_code']]
+    sheets['Collateral'] = co
+    return sheets
 
 
 def _missing_cols(df: pd.DataFrame, sheet: str) -> list[str]:
     need = SHEETS[sheet]
     return [c for c in need if c not in df.columns and c not in ('trade_id', 'time', 'price', 'counterparty', 'note',
-                                                                 'margin_pct', 'haircut_pct', 'fee_bp', 'open_ytm', 'instrument')]
+                                                                 'margin_pct', 'haircut_pct', 'fee_bp', 'open_ytm', 'instrument',
+                                                                 'status')]
 
 
 # ── book instrument -> real codes ────────────────────────────────────────────────────────────
@@ -377,7 +508,7 @@ def _snapshot_from_sheet(df: pd.DataFrame, known: set[str], problems: list[str])
     opens: dict[str, tuple] = {}
     last = None
     for i, r in df.iterrows():
-        last = _date(r.get('as_of')) or last
+        last = _snap_time(r.get('as_of')) or last
         code, qty = _clean(r.get('code')), _num(r.get('notional_mm'))
         if code is None and is_label(r.get('instrument')):      # label total, bonds not listed
             code = str(r.get('instrument')).strip()
@@ -426,7 +557,7 @@ def _swapdv01_from_sheet(df: pd.DataFrame, problems: list[str]) -> dict:
     snaps: dict = {}
     last = None
     for i, r in df.iterrows():
-        last = _date(r.get('as_of')) or last
+        last = _snap_time(r.get('as_of')) or last
         code, dv01 = _clean(r.get('code')), _num(r.get('dv01_k'))
         if code is None or dv01 is None or _FUT_CODE.match(str(code).replace(' ', '')):
             continue
@@ -518,6 +649,90 @@ def load_borrows() -> list[dict]:
         return []
 
 
+# ── broker trade export (成交台账) ──────────────────────────────────────────────────────────────
+
+# NCD codes are 11 + year + bank number + serial: 26交通银行CD182 -> 112606182. Banks seen in the inventory are learned
+# from its names; these are the ones known before (兴业 10 and 浦发 09 from the user, 2026-12-08).
+_NCD_BANKS = {'工商银行': '02', '农业银行': '03', '中国银行': '04', '建设银行': '05', '交通银行': '06',
+              '中信银行': '08', '浦发银行': '09', '兴业银行': '10', '华夏银行': '18', '广发银行': '20'}
+_NCD_NAME = re.compile(r'^(\d{2})(.+?)CD(\d{3})$')
+NEW_NCD_LABEL = 'NCD1Y'          # a new NCD from a trade is assumed 1Y until the Bonds sheet says otherwise
+_TRADE_COLS = {'broker': '经纪商', 'id': '经纪单号', 'when': '成交日', 'bond': '债券信息', 'side': '方向',
+               'price': '成交价', 'qty': '成交量(万)', 'cpty': '对手方机构', 'status': '状态'}
+_CANCELLED = ('撤', '取消', '作废', '删除')
+
+
+def _learn_ncd_banks(names: dict[str, str]) -> dict[str, str]:
+    banks = dict(_NCD_BANKS)
+    for name, code in names.items():
+        m = _NCD_NAME.match(name)
+        c = code.split('.')[0]
+        if m and len(c) == 9 and c[2:4] == m[1]:
+            banks[m[2]] = c[4:6]
+    return banks
+
+
+def resolve_name(text, names: dict[str, str], banks: dict[str, str]) -> tuple[str, str]:
+    """A bond as the broker export writes it -> (code, how): how is 'code', 'inventory' (a name in the Bonds
+    sheet), 'ncd' (built from the bank number) or 'name' (unknown: booked under the name itself)."""
+    t = str(_clean(text) or '').strip()
+    if _CODE.match(t):
+        return t, 'code'
+    if _BARE.match(t):
+        return f'{t}.IB', 'code'
+    if t in names:
+        return names[t], 'inventory'
+    m = _NCD_NAME.match(t)
+    if m and m[2] in banks:
+        return f'11{m[1]}{banks[m[2]]}{m[3]}.IB', 'ncd'
+    return t, 'name'
+
+
+def trade_files(folder: Path = TRADE_DIR) -> list[Path]:
+    return sorted(p for p in folder.glob('*.xlsx') if not p.name.startswith('~$')) if folder.exists() else []
+
+
+def _trades_from_exports(files_: list[Path], names: dict[str, str], banks: dict[str, str],
+                         problems: list[str]) -> tuple[list[dict], set[str]]:
+    """Every trade in the broker exports -> (trades, new NCD codes built from their names)."""
+    out, new_ncd = [], set()
+    for f in files_:
+        try:
+            xl = pd.ExcelFile(f)
+            df = next((d for d in (xl.parse(s, dtype=object) for s in xl.sheet_names)
+                       if _TRADE_COLS['bond'] in [str(c).strip() for c in d.columns]), None)
+        except Exception as e:
+            problems.append(f'{f.name}: could not read ({e})')
+            continue
+        if df is None:
+            problems.append(f'{f.name}: no sheet with a {_TRADE_COLS["bond"]} column, skipped')
+            continue
+        df.columns = [str(c).strip() for c in df.columns]
+        col = {k: v if v in df else None for k, v in _TRADE_COLS.items()}
+        for i, r in df.iterrows():
+            g = lambda k: _clean(r.get(col[k])) if col[k] else None
+            if g('bond') is None:
+                continue
+            line = f'{f.name} row {i + 2}'
+            if any(w in str(g('status') or '') for w in _CANCELLED):
+                continue
+            side = str(g('side') or '').strip().lower()
+            when, qty = _date(g('when')), _num(g('qty'))
+            if side not in (_BUY | _SELL) or when is None or qty is None or qty <= 0:
+                problems.append(f'{line}: needs 成交日, 方向 (买入/卖出) and a positive 成交量(万), skipped')
+                continue
+            code, how = resolve_name(g('bond'), names, banks)
+            if how == 'ncd':
+                new_ncd.add(code)
+            elif how == 'name':
+                problems.append(f'{line}: no code for "{code}", booked under the name - add its code to the Bonds sheet')
+            if when == when.normalize():
+                when = when + _MIDDAY
+            tid = f'{g("broker") or ""}-{g("id")}' if g('id') is not None else None
+            out.append(_trade(when, side, code, qty / 100.0, _num(g('price')), g('cpty'), '', tid, f.name))
+    return out, new_ncd
+
+
 # ── the import ───────────────────────────────────────────────────────────────────────────────
 
 def _booked(df: pd.DataFrame) -> dict:
@@ -531,10 +746,11 @@ def _is_new(booked: dict, as_of, code: str, qty: float) -> bool:
 
 
 def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM_TXT,
-                 today: pd.Timestamp | None = None) -> tuple[ImportResult, dict]:
+                 today: pd.Timestamp | None = None, trade_dir: Path | None = None) -> tuple[ImportResult, dict]:
     """Read both files into the ledger and the borrow book. Returns (result, new ticket_book state); the caller
     saves the state. Nothing is written when a file is unreadable."""
     import json
+    trade_dir = TRADE_DIR if trade_dir is None else trade_dir
     res = ImportResult()
     ledger.ensure_seeded(state)
     df = ledger.load()
@@ -557,12 +773,19 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
             if miss:
                 res.warnings.append(f'{workbook.name} sheet {name} is missing column(s): {", ".join(miss)}')
         codes = _codes_from_sheet(sheets['Bonds'], problems, load_code_map())
+        names = {str(n): str(c) for n, c in zip(sheets['Bonds']['name'], sheets['Bonds']['code'])
+                 if _clean(n) is not None and _clean(c) is not None}
+        exports, new_ncd = _trades_from_exports(trade_files(trade_dir), names, _learn_ncd_banks(names), problems)
+        mapped = {e['code'] for e in codes}
+        codes += [{'instrument': NEW_NCD_LABEL, 'code': c} for c in sorted(new_ncd - mapped)]
         CODE_MAP_FILE.parent.mkdir(parents=True, exist_ok=True)
         CODE_MAP_FILE.write_text(json.dumps(codes, indent=1, ensure_ascii=False), encoding='utf-8')
         res.codes = len(codes)
         known |= {e['code'] for e in codes}      # NCD / LGB codes are not in the bond tables
+        known |= {t['code'] for t in exports}    # an unknown name is booked as it is (the user adds the code later)
         known |= {ledger.canon(v) for v in sheets['Bonds'].get('instrument', []) if is_label(v)}
         trades += _trades_from_sheet(sheets['Trades'], known, problems)
+        trades += exports
         snaps, opens = _snapshot_from_sheet(sheets['Bonds'], known, problems)
         swap_snaps = _swapdv01_from_sheet(sheets['Swaps'], problems)
         futures = _futures_from_sheet(sheets['Swaps'])
@@ -591,12 +814,19 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
     have = ledger.known_refs(df)
     booked = _booked(df)
     for as_of in sorted(snaps):
-        snap = snaps[as_of]
+        # the Bonds sheet is the whole bond book (the user's rule, 2026-12-08): a bond or curve label the app holds
+        # at that time but the sheet does not list is 0
+        now = ledger.load()
+        booked = _booked(now)
+        snap = dict(snaps[as_of])
+        for c, v in ledger.holdings(now, upto=as_of, mapping=mapping).items():
+            if c not in snap and abs(v) > 1e-9 and not c.upper().endswith('.IR'):
+                snap[c] = 0.0
         todo = {c: q for c, q in snap.items() if _is_new(booked, as_of, c, q)}
         if not todo:
             continue
         # compare per book instrument: the codes of NCD1Y add up before they are compared with the app's NCD1Y
-        expected = ledger.instrument_totals(ledger.holdings(df, upto=as_of, mapping=mapping), mapping)
+        expected = ledger.instrument_totals(ledger.holdings(now, upto=as_of, mapping=mapping), mapping)
         internal: dict[str, float] = {}
         for c, q in todo.items():
             internal[mapping.get(c, c)] = internal.get(mapping.get(c, c), 0.0) + q
@@ -686,6 +916,7 @@ def _stamp(workbook: Path, confirm: Path, res: ImportResult) -> None:
     READ_STAMP.write_text(json.dumps({
         'at': f'{pd.Timestamp.now():%Y-%m-%d %H:%M}', 'workbook': str(workbook), 'confirm': str(confirm),
         'workbook_mtime': _mtime(workbook), 'confirm_mtime': _mtime(confirm),
+        'trade_mtime': max((_mtime(p) for p in trade_files()), default=None),
         'new_trades': res.new_trades, 'new_snapshot_lines': res.new_snapshot_lines, 'borrows': res.borrows}), encoding='utf-8')
 
 
@@ -701,4 +932,7 @@ def read_status() -> dict:
         m = _mtime(p)
         if m is not None and (st.get(key) is None or m > st[key] + 1):
             stale.append(p.name)
+    newest = max((_mtime(p) for p in trade_files()), default=None)
+    if newest is not None and (st.get('trade_mtime') is None or newest > st['trade_mtime'] + 1):
+        stale.append(f'{TRADE_DIR.name}/')
     return {'at': st.get('at'), 'stale': stale}

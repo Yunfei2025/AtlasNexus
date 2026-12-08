@@ -73,13 +73,13 @@ def valid_number(v):
 
 
 def live_choices():
-    """[(product, label)] that can be monitored live: traded intraday approvals, then daily ones not halted."""
-    opts = [(p, f"{p} · {a['candidate']}") for p, a in approvals.load_approved().items() if approvals.is_traded(a)]
-    seen = {p for p, _ in opts}
-    opts += [(p, f"{p} · {a['candidate']} (daily{', paper' if a.get('status') == 'paper' else ''})")
-             for p, a in approvals.load_approved_daily().items()
-             if a.get('status', 'approved') != 'halted' and p not in seen]
-    return opts
+    """[(product, label)] that can be monitored live: traded intraday approvals, then daily ones not halted. One
+    entry per product (one fetch serves both), naming its intraday and its daily strategy."""
+    intraday = {p: a['candidate'] for p, a in approvals.load_approved().items() if approvals.is_traded(a)}
+    daily = {p: f"{a['candidate']} (daily{', paper' if a.get('status') == 'paper' else ''})"
+             for p, a in approvals.load_approved_daily().items() if a.get('status', 'approved') != 'halted'}
+    return [(p, f"{p} · " + ' + '.join(s for s in (intraday.get(p), daily.get(p)) if s))
+            for p in {**intraday, **daily}]
 
 
 def default_products(max_n):
