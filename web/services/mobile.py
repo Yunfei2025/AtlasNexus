@@ -12,7 +12,9 @@
 Every /m/api call needs the token (header X-Token). The token, and the optional Bark key for phone alerts, are
 kept on this computer only in ~/.atlasnexus/mobile.json (created with a fresh token on first start), never in
 input/ (pushed to git) or the repo:
-  {"token": "...", "bark_key": "", "bark_server": "https://api.day.app", "app_url": "https://<tunnel>/m"}
+  {"token": "...", "bark_key": "", "bark_server": "https://api.day.app", "app_url": ""}
+app_url is the link a push opens; empty means this computer's tunnel (PUBLIC_URLS: anmac on a Mac, anwin on
+Windows). Token, Bark key and the phone's saved login are per computer.
 
 Read-only besides those five actions: research, approvals, parameters and EOD stay on the desktop."""
 
@@ -25,6 +27,7 @@ import math
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 from pathlib import Path
@@ -36,6 +39,8 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MOBILE_DIR = PROJECT_ROOT / 'web' / 'mobile'   # outside web/assets: Dash would load its JS into every page
 CONFIG_PATH = Path(os.environ.get('FI_MOBILE_CONFIG', Path.home() / '.atlasnexus' / 'mobile.json'))
+PUBLIC_URLS = {'darwin': 'https://anmac.mayunfei.org/m',   # the tunnel START_mac.command runs
+               'win32': 'https://anwin.mayunfei.org/m'}    # the tunnel START_win.bat runs
 STOPPED_CACHE_S = 60      # stopped: re-read the saved session at most this often
 HEALTH_CACHE_S = 1800     # strategy health (forward statuses) changes slowly
 
@@ -59,6 +64,11 @@ def load_config():
         except OSError:
             pass
     return cfg
+
+
+def public_url(cfg):
+    """This computer's iPhone link: app_url from the config, else the tunnel for this operating system."""
+    return cfg.get('app_url') or PUBLIC_URLS.get(sys.platform)
 
 
 def _authorised(req, cfg):
@@ -330,7 +340,7 @@ def register_mobile(server):
         return
     server._atlasnexus_mobile = True
     cfg = load_config()
-    push = bark_push(cfg['bark_key'], cfg.get('bark_server') or 'https://api.day.app', cfg.get('app_url') or None) \
+    push = bark_push(cfg['bark_key'], cfg.get('bark_server') or 'https://api.day.app', public_url(cfg)) \
         if cfg.get('bark_key') else None
     alerts = DeskAlerts(push=push)
     runner.listeners.append(alerts)
@@ -339,7 +349,8 @@ def register_mobile(server):
         borrow_alerts.start(alerts)
     except Exception:
         logger.exception("borrow alerts not started")
-    logger.info("Mobile app at /m (token in %s; Bark alerts %s)", CONFIG_PATH, 'on' if push else 'off')
+    logger.info("Mobile app at %s (token in %s; Bark alerts %s)", public_url(cfg) or '/m', CONFIG_PATH,
+                'on' if push else 'off')
 
     def guard():
         if not _authorised(request, load_config()):

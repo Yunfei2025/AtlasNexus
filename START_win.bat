@@ -46,6 +46,7 @@ echo [3/3] Starting Cloudflare tunnel (anwin ^> anwin.mayunfei.org)...
 echo.
 echo   Local:   http://127.0.0.1:8080
 echo   Public:  https://anwin.mayunfei.org
+echo   iPhone:  https://anwin.mayunfei.org/m
 echo.
 echo Share https://anwin.mayunfei.org with your friends.
 echo Close this window to stop the tunnel (server window closes separately).

@@ -183,9 +183,14 @@ class DeskAlerts:
 
 def bark_push(key, server='https://api.day.app', app_url=None, group='FuturesDesk'):
     """A push function for the Bark iOS app (https://github.com/Finb/Bark): one GET per alert, sent on a thread
-    so a slow network never holds the live loop. Action alerts are time-sensitive (they break through Focus)."""
+    so a slow network never holds the live loop. Action alerts are time-sensitive (they break through Focus).
+    Sent directly first, then through the environment / system proxy: a HTTP(S)_PROXY left pointing at a closed
+    port would otherwise refuse every push although the Bark server is reachable."""
+    import urllib.error
     import urllib.parse
     import urllib.request
+
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def push(title, body, level):
         q = {'group': group, 'level': 'timeSensitive' if level == 'action' else 'active'}
@@ -198,7 +203,12 @@ def bark_push(key, server='https://api.day.app', app_url=None, group='FuturesDes
 
         def send():
             try:
-                urllib.request.urlopen(url, timeout=8).read()
+                try:
+                    direct.open(url, timeout=8).read()
+                except urllib.error.HTTPError:
+                    raise   # the server answered (e.g. a wrong key): a proxy would not change that
+                except urllib.error.URLError:   # not reachable directly
+                    urllib.request.urlopen(url, timeout=8).read()
             except Exception as e:
                 logger.warning("Bark push failed: %s", e)
         threading.Thread(target=send, name='bark-push', daemon=True).start()
