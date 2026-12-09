@@ -7,11 +7,34 @@ onto the AtlasNexus Dash app instance.
 
 from __future__ import annotations
 
+import re
+
 from dash import dcc, html
 from dash.dependencies import Input, Output
 
 from .common import _fi_card_header
 from web.tabs.ui.components import icon as ui_icon
+
+
+_OTR_TOKEN = re.compile(r'^(CGB|CDB)(\d+)Y$', re.IGNORECASE)
+
+
+def _resolve_otr_leg(leg):
+    """Map an OTR token (CGB10Y, CDB5Y, CGB30Y ...) to the current on-the-run bond code.
+
+    Uses the shared selector (web.tabs.market.data._select_on_the_run_bonds) so Pairs agrees with
+    Market, Alpha, Beta and Risk. Anything that is not a token (a bond code, FR007S5Y.IR) is
+    returned unchanged, so a pinned code still works.
+    """
+    leg = (leg or '').strip()
+    m = _OTR_TOKEN.match(leg)
+    if not m:
+        return leg
+    from web.tabs.market.data import _select_on_the_run_bonds
+    tenor = f'{int(m.group(2))}Y'
+    btype = 'TBond' if m.group(1).upper() == 'CGB' else 'CBond'
+    bond = (_select_on_the_run_bonds(btype, [tenor]) or {}).get(tenor)
+    return bond if isinstance(bond, str) and bond and bond != '—' else leg
 
 
 def build_pairs_layout():
@@ -81,10 +104,10 @@ def build_pairs_layout():
                             'borderRadius': '4px', 'fontSize': '10px', 'cursor': 'pointer', 'listStyle': 'none',
                         }),
                         html.Div([
-                            _pair_config_cell("Pair 1", 'pairs-leg1-1', '260010.IB', 'pairs-leg2-1', '260008.IB', "CGB-5s10s"),
-                            _pair_config_cell("Pair 2", 'pairs-leg1-2', '2600002.IB', 'pairs-leg2-2', '260010.IB', "CGB-10s20s"),
-                            _pair_config_cell("Pair 3", 'pairs-leg1-3', '260205.IB', 'pairs-leg2-3', '260010.IB', "CDBCGB-10y"),
-                            _pair_config_cell("Pair 4", 'pairs-leg1-4', '260008.IB', 'pairs-leg2-4', 'FR007S5Y.IR', "CGBRepo7d-5y"),
+                            _pair_config_cell("Pair 1", 'pairs-leg1-1', 'CGB10Y', 'pairs-leg2-1', 'CGB5Y', "CGB-5s10s"),
+                            _pair_config_cell("Pair 2", 'pairs-leg1-2', 'CGB20Y', 'pairs-leg2-2', 'CGB10Y', "CGB-10s20s"),
+                            _pair_config_cell("Pair 3", 'pairs-leg1-3', 'CDB10Y', 'pairs-leg2-3', 'CGB10Y', "CDBCGB-10y"),
+                            _pair_config_cell("Pair 4", 'pairs-leg1-4', 'CGB5Y', 'pairs-leg2-4', 'FR007S5Y.IR', "CGBRepo7d-5y"),
                         ], style={"display": "grid", "gridTemplateColumns": "minmax(0, 1fr)", "gap": "10px",
                                   "padding": "10px", "marginTop": "6px",
                                   "maxHeight": "360px", "overflowY": "auto",
@@ -327,7 +350,7 @@ def register_pairs_callbacks(app) -> None:
 
                     for name, leg1, leg2 in pairs_config:
                         if leg1 and leg2 and leg1.strip() and leg2.strip():
-                            manager.add_pair(name, leg1.strip(), leg2.strip(), window=int(window_days))
+                            manager.add_pair(name, _resolve_otr_leg(leg1), _resolve_otr_leg(leg2), window=int(window_days))
 
                     if len(manager) == 0:
                         raise ValueError("No valid pairs configured. Please provide at least one pair.")

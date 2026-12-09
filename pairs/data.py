@@ -73,6 +73,20 @@ def get_realtime_mid_ytm(instrument: str, inst_type: str) -> Optional[float]:
     """
     try:
         if inst_type == 'IRS':
+            # Raw Wind quote first (IRS-spdsrt.pkl is only as fresh as the last full refresh).
+            try:
+                wrt = pd.read_pickle(str(DIR_INPUT / 'windrt.pkl')).get('IRS')
+                if isinstance(wrt, pd.DataFrame) and instrument in wrt.index:
+                    r = wrt.loc[instrument]
+                    w_bid = pd.to_numeric(r.get('买价收益率'), errors='coerce')
+                    w_ofr = pd.to_numeric(r.get('卖价收益率'), errors='coerce')
+                    if pd.notna(w_bid) and pd.notna(w_ofr):
+                        return float((w_bid + w_ofr) / 2)
+                    w_last = pd.to_numeric(r.get('成交收益率'), errors='coerce')
+                    if pd.notna(w_last):
+                        return float(w_last)
+            except Exception:
+                pass
             data = pd.read_pickle(str(DIR_INPUT / 'IRS-spdsrt.pkl'))
             if not isinstance(data, dict):
                 return None
@@ -90,6 +104,18 @@ def get_realtime_mid_ytm(instrument: str, inst_type: str) -> Optional[float]:
             return None
 
         if inst_type in ('TBond', 'CBond'):
+            # Raw Wind bid/ofr YTM first: {btype}-rtquo.pkl only prices bonds inside the curve
+            # universe (1-10Y), so 20Y/30Y on-the-runs (2600005/2600006) are never in it, and the
+            # file is only as fresh as the last curve refresh. windrt.pkl covers every bond.
+            try:
+                wrt = pd.read_pickle(str(DIR_INPUT / 'windrt.pkl')).get(inst_type)
+                if isinstance(wrt, pd.DataFrame) and instrument in wrt.index:
+                    w_bid = pd.to_numeric(wrt.loc[instrument].get('买价收益率'), errors='coerce')
+                    w_ofr = pd.to_numeric(wrt.loc[instrument].get('卖价收益率'), errors='coerce')
+                    if pd.notna(w_bid) and pd.notna(w_ofr):
+                        return float((w_bid + w_ofr) / 2)
+            except Exception:
+                pass
             pxrt = pd.read_pickle(str(DIR_INPUT / f'{inst_type}-rtquo.pkl'))
             if not isinstance(pxrt, dict):
                 return None
