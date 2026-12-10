@@ -726,11 +726,14 @@ def register_tickets_page_callbacks(app):
         trig = dash.ctx.triggered_id
         if trig in ('an-summary-subtabs', 'summary-refresh-btn', None) and tab != 'tickets':
             raise dash.exceptions.PreventUpdate
+        # Reconcile external inventory/trade files before every panel rebuild.
+        # This makes the panel track the latest snapshot plus all subsequent
+        # confirmations, without relying on a user to press Read files.
+        res, state = files.import_files(T._load_state())
+        T._save_state(state)
+        T._save_history(T._build_all()[0])
         msgs: list = []
         if trig == 'tickets-read-btn':
-            res, state = files.import_files(T._load_state())
-            T._save_state(state)
-            T._save_history(T._build_all()[0])
             msgs = [('', f"Read: {res.new_trades} new trade(s), {res.skipped_trades} already booked, "
                          f"{res.new_snapshot_lines} bond line(s), {res.swap_lines} swap DV01 line(s), {res.borrows} borrow(s), "
                          f"{res.codes} bond(s) mapped to labels, {res.futures} futures line(s).")]

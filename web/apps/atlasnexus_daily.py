@@ -87,7 +87,7 @@ from web.tabs.market import (
 from web.tabs.ui.components import icon as ui_icon, status as ui_status
 
 
-# Refresh interval constants (milliseconds) — tune these in one place
+# Refresh interval constants (milliseconds) �?tune these in one place
 GRAPH_INTERVAL        = int(os.environ.get("GRAPH_INTERVAL", 15 * 60_000))  # data graphs: 15 min
 _INTERVAL_HEADER_MS   = 5_000   # header clock + job pill strip
 _INTERVAL_RUN_CTR_MS  = 5_000   # run center log tail / job status
@@ -189,7 +189,7 @@ register_trend_callbacks(app)
 register_market_data_callbacks(app)
 register_pricer_callbacks(app)
 
-# iPhone home-screen app at /m: live desk with ▶ Start / ■ Stop, positions and alerts (web/services/mobile.py).
+# iPhone home-screen app at /m: live desk with �?Start / �?Stop, positions and alerts (web/services/mobile.py).
 try:
     from web.services.mobile import register_mobile
     register_mobile(app.server)
@@ -255,14 +255,14 @@ def build_tabs_panel():
         start_default = '2026-02-15'
 
     # As-of date default for EOD button:
-    #   before 6pm → previous CN working day (same as end_default)
-    #   from 6pm onward → today
+    #   before 6pm �?previous CN working day (same as end_default)
+    #   from 6pm onward �?today
     try:
         import datetime as _dt
         import chinese_calendar as _cc
         _now = _dt.datetime.now()
         if _now.hour >= 18:
-            # today — walk back to nearest working day if today is a holiday/weekend
+            # today �?walk back to nearest working day if today is a holiday/weekend
             _asof = _now.date()
             while not _cc.is_workday(_asof):
                 _asof -= _dt.timedelta(days=1)
@@ -390,7 +390,7 @@ def build_tabs_panel():
                                 [ui_icon("play"), "Futures Stats Update"],
                                 id="an-btn-futures-stats-update",
                                 n_clicks=0,
-                                title="Compute Bond-Futures/TermBasis/FuturesSwap spreads → futures-spds.pkl",
+                                title="Compute Bond-Futures/TermBasis/FuturesSwap spreads �?futures-spds.pkl",
                                 style={**_btn_style, 'background': '#0e3a3f', 'borderColor': '#36a6b8',
                                        'fontWeight': '600', 'width': '100%'},
                             ),
@@ -624,7 +624,7 @@ def build_tabs_panel():
         [
             # Shared stores for persisting content across tab switches
             dcc.Store(id='alpha-selected-candidates', data=[]),
-            # NOTE: per-tab content stores removed — state is preserved via
+            # NOTE: per-tab content stores removed �?state is preserved via
             # the keep-alive show/hide DOM pattern; session stores were unused.
             dcc.Store(id='an-autoruns1-status', storage_type='memory'),
             dcc.Store(id='an-autoruns2-status', storage_type='memory'),
@@ -684,7 +684,7 @@ app.layout = create_layout()
 # ---------------------------------------------------------------------------
 def _make_tab_switcher(input_id: str, div_ids: list[str], keys: list[str]):
     """Register a show/hide callback that maps *input_id* tab value to div visibility."""
-    base = {"boxSizing": "border-box"}   # removed paddingLeft — .an-tab-pane handles all padding
+    base = {"boxSizing": "border-box"}   # removed paddingLeft �?.an-tab-pane handles all padding
 
     @app.callback(
         [Output(did, "style") for did in div_ids],
@@ -724,9 +724,9 @@ def _tick(n):
     meta = find_latest_run(mode="eod")
 
     # AS OF reflects the calibration date baked into TBond-cvpx.pkl (the
-    # actual curve data date), not the EOD run's nominal as-of date — these
+    # actual curve data date), not the EOD run's nominal as-of date �?these
     # can diverge if a calibration step ran on stale/cached data.
-    asof_value = get_data_generation_date("TBond") or (meta.asof if meta and meta.asof else "—")
+    asof_value = get_data_generation_date("TBond") or (meta.asof if meta and meta.asof else "--")
     status_raw = (meta.status if meta and meta.status else "unknown")
     status_ok = status_raw.lower() == "completed"
     status_text = f"EOD {status_raw.lower()}"
@@ -780,12 +780,12 @@ def _china_now():
 def _trading_session(now):
     """CN futures session label; ``now`` is Asia/Shanghai time (see _china_now).
 
-    DAY 09:00–11:30 and 13:00–15:15, LUNCH between, NIGHT 21:00–02:30
-    (a Friday night runs into Saturday early morning), PRE-OPEN 08:55–09:00,
+    DAY 09:00�?1:30 and 13:00�?5:15, LUNCH between, NIGHT 21:00�?2:30
+    (a Friday night runs into Saturday early morning), PRE-OPEN 08:55�?9:00,
     otherwise CLOSED. Exchange holidays are not known here.
     """
     import datetime
-    t, wd = now.time(), now.weekday()   # Mon=0 … Sun=6
+    t, wd = now.time(), now.weekday()   # Mon=0 �?Sun=6
     T = datetime.time
     if wd < 5:
         if T(8, 55) <= t < T(9, 0):
@@ -854,7 +854,7 @@ def _header_status(n, job_id):
         wind_cls, wind_dot, wind_txt = "idle", "dot", "Wind unknown"
 
     pills.append(html.Span(
-        [html.Span(className=f"dot"), wind_txt],
+        [html.Span(className="dot"), wind_txt],
         className=f"an-status-pill {wind_cls}",
     ))
 
@@ -1068,7 +1068,7 @@ def _dv_child_keys(node) -> list:
 def _dv_render_tree(node) -> "html.Div":
     keys = _dv_child_keys(node)
     if not keys:
-        return html.Div("(leaf node — see preview below)", style={'color': '#6b7280', 'fontSize': '12px'})
+        return html.Div("(leaf node �?see preview below)", style={'color': '#6b7280', 'fontSize': '12px'})
     items = [
         html.Button(
             str(k),
@@ -1236,7 +1236,7 @@ def _gen_factor_series(n_clicks):
                        'borderRadius': '4px', 'backgroundColor': 'rgba(58, 193, 164, 0.1)', 'fontSize': '11px',
                        'lineHeight': '1.5'}
             ),
-            "Factor cache refreshed — ready for the next model train.",
+            "Factor cache refreshed �?ready for the next model train.",
         )
     except Exception as exc:
         return (
@@ -1250,7 +1250,7 @@ def _gen_factor_series(n_clicks):
 
 
 # ---------------------------------------------------------------------------
-# Tab show/hide callbacks — generated by _make_tab_switcher
+# Tab show/hide callbacks �?generated by _make_tab_switcher
 # ---------------------------------------------------------------------------
 # Support both callback payload shapes for an-tabs during client/server drift:
 # legacy 5-output (without futures-div) and current 6-output (with futures-div).
@@ -1267,9 +1267,10 @@ def _gen_factor_series(n_clicks):
 )
 def _switch_an_tabs_legacy(active):
     base = {"boxSizing": "border-box"}
+    keys = ("market", "beta", "alpha", "risk", "run-center")
     return tuple(
-        {**base, "display": "block"} if active == key else {**base, "display": "none"}
-        for key in ("market", "beta", "alpha", "risk", "run-center")
+        {**base, "display": "block"} if active == k else {**base, "display": "none"}
+        for k in keys
     )
 
 
@@ -1288,8 +1289,8 @@ def _switch_an_tabs_legacy(active):
 def _switch_an_tabs_current(active):
     base = {"boxSizing": "border-box"}
     return tuple(
-        {**base, "display": "block"} if active == key else {**base, "display": "none"}
-        for key in ("market", "beta", "alpha", "futures", "risk", "run-center")
+        {**base, "display": "block"} if active == k else {**base, "display": "none"}
+        for k in ("market", "beta", "alpha", "futures", "risk", "run-center")
     )
 
 
@@ -1320,8 +1321,8 @@ _make_tab_switcher(
 def _beta_bt_mode_summary(mode, asset_class, factor, alloc_mode):
     if mode == "portfolio":
         label = {"risk_parity": "Pure Risk Parity", "factor_scaling": "Factor Model Scaling"}
-        return f"Portfolio · {label.get(alloc_mode, alloc_mode or '—')}"
-    return f"{asset_class or '—'} · {factor or 'select factor'}"
+        return f"Portfolio · {label.get(alloc_mode, alloc_mode or '--')}"
+    return f"{asset_class or '--'} · {factor or 'select factor'}"
 
 
 _make_tab_switcher(
@@ -1359,8 +1360,8 @@ def _legacy_switch_fd_subtabs(active):
     base = {"boxSizing": "border-box"}
     keys = ("today", "research", "monitor")
     return tuple(
-        {**base, "display": "block"} if active == key else {**base, "display": "none"}
-        for key in keys
+        {**base, "display": "block"} if active == k else {**base, "display": "none"}
+        for k in keys
     )
 
 
@@ -1380,8 +1381,8 @@ def _legacy_switch_alpha_subtabs(active):
     base = {"boxSizing": "border-box"}
     keys = ("candidates", "portfolio", "backtest", "spreads", "pairs", "volatility")
     return tuple(
-        {**base, "display": "block"} if active == key else {**base, "display": "none"}
-        for key in keys
+        {**base, "display": "block"} if active == k else {**base, "display": "none"}
+        for k in keys
     )
 
 
@@ -1453,9 +1454,11 @@ def _update_run_center(n, job_id):
     if status:
         state   = status.get("state", "UNKNOWN")
         started = status.get("started_at", "")[:19]
-        ended   = (status.get("ended_at", "") or "")[:19] or "—"
+        ended   = (status.get("ended_at", "") or "")[:19] or "--"
+
         jtype   = _cmd_type(status.get("cmd", [])) or "?"
-        last_run_text = f"Last: {jtype} | {started} → {ended} | {state}"
+
+        last_run_text = f"Last: {jtype} | {started} -> {ended} | {state}"
 
         # Clear stale remembered job id once it has successfully finished,
         # so old FAILED/SUCCESS pills do not linger forever in header state.
@@ -1584,6 +1587,15 @@ def _adapt_backfill_form(btype: str):
 
 
 
+@app.server.errorhandler(KeyError)
+def _handle_stale_dash_callback(error):
+    """Ignore callback POSTs left over from an older layout after hot reload."""
+    message = str(error)
+    if "Callback function not found for output" in message:
+        return "", 204, {"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"}
+    raise error
+
+
 if __name__ == "__main__":
     # Delegate to the canonical entry point so there is one startup path.
     import subprocess, sys
@@ -1592,3 +1604,4 @@ if __name__ == "__main__":
     raise SystemExit(
         subprocess.call([sys.executable, str(root / "main.py"), "daily-web"])
     )
+
