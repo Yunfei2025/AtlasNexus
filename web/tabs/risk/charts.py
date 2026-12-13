@@ -464,7 +464,16 @@ def build_kpi_strip(kpis: dict) -> html.Div:
         net_sub = "capital basis · long − short"
     else:
         long_sub, short_sub, net_sub = "MM notional, net long legs", "MM notional, net short legs", "Beta + Alpha combined"
-    cards = [
+    cards = []
+    if "alpha_long" in kpis:
+        nb, na = kpis.get("n_beta"), kpis.get("n_alpha")
+        cards += [
+            ("Beta Capital", f"{(kpis['beta_long'] + kpis['beta_short']) / 1000:.1f}k", TOKENS["text"],
+             "MM, unlevered notional" + (f" · {nb} positions" if nb is not None else "")),
+            ("Alpha Margin", f"{(kpis['alpha_long'] + kpis['alpha_short']) / 1000:.2f}k", TOKENS["text"],
+             "MM, netted TRS margin" + (f" · {na} positions" if na is not None else "")),
+        ]
+    cards += [
         # Color means direction only: long green, short red, net by its sign, DV01 plain.
         ("Total Long", f"+{kpis['long'] / 1000:.1f}k", POS, long_sub),
         ("Total Short", f"-{kpis['short'] / 1000:.1f}k", NEG, short_sub),
@@ -472,6 +481,22 @@ def build_kpi_strip(kpis: dict) -> html.Div:
         ("Total DV01", f"{kpis['dv01']:.2f}", TOKENS["text"],
          "MM/bp net" + (f" · gross {kpis['gross_dv01']:.2f}" if "gross_dv01" in kpis else " aggregate sensitivity")),
     ]
+    ref = kpis.get("ref")
+    if ref:
+        cap = ref["capital_mm"]
+        cards += [
+            ("Book NAV (backtest)", f"{ref['nav_mm']:,.0f}", TOKENS["text"],
+             f"MM = {cap:,.0f} fixed capital {ref['pnl_mm']:+,.0f} P&L · {ref['margin_share']:.0%} Alpha margin, "
+             f"{1 - ref['util']:.0%} of it unused"),
+            ("Ann. Vol (1y)", f"{ref['vol_ann']:.2%}", TOKENS["text"],
+             f"of capital · daily σ × √252 · {ref['n_days']}d to {ref['end']:%Y-%m-%d}"),
+            ("VaR 95% 1d", f"{ref['var_param_mm']:,.1f}", TOKENS["text"],
+             f"MM parametric · hist-sim {ref['var_hist_mm']:,.1f} · reference only"),
+        ]
+    if "pending_tickets" in kpis:
+        n_pend, n_red = kpis["pending_tickets"]
+        cards.append(("Pending Tickets", str(n_pend), TOKENS["text"] if not n_red else NEG,
+                      f"{n_red} red · see Tickets > To do" if n_red else "orders to do · see Tickets > To do"))
     return html.Div([
         html.Div([
             html.Div(label, className="risk-kpi-label"),

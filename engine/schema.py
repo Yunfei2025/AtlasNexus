@@ -212,6 +212,7 @@ class RunManifest:
     status: str = "completed"
     steps: dict[str, str] = field(default_factory=dict)
     artifacts: list[str] = field(default_factory=list)
+    step_durations: dict[str, float] = field(default_factory=dict)   # seconds per step (additive)
     schema_version: int = SCHEMA_VERSION
 
     def to_dict(self) -> dict[str, Any]:
@@ -227,6 +228,8 @@ class RunManifest:
         # Additive, optional fields — safe for older readers to ignore.
         if self.artifacts:
             d["artifacts"] = self.artifacts
+        if self.step_durations:
+            d["step_durations"] = {k: round(float(v), 2) for k, v in self.step_durations.items()}
         d["schema_version"] = self.schema_version
         return d
 
@@ -240,6 +243,7 @@ class RunManifest:
             status=str(d.get("status", "completed")),
             steps=dict(d.get("steps", {}) or {}),
             artifacts=list(d.get("artifacts", []) or []),
+            step_durations={k: float(v) for k, v in (d.get("step_durations", {}) or {}).items()},
             schema_version=int(d.get("schema_version", SCHEMA_VERSION)),
         )
 

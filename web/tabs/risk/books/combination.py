@@ -535,3 +535,45 @@ def _risk_parity_weight(r_beta: pd.Series, r_alpha: pd.Series) -> float:
         if gap < best_gap:
             best_gap, best_w = gap, float(gw)
     return best_w
+
+
+# 1-day 95% one-sided normal quantile
+_Z95 = 1.6449
+
+
+def book_reference_stats(window_days: int = TRADING_DAYS) -> Optional[dict[str, Any]]:
+    """Reference NAV / vol / VaR for the Risk tab, from the saved Beta + Alpha backtests.
+
+    Uses the same fixed capital, margin split and margin-utilisation buffer as the Backtest tab
+    (settings.general defaults), so the numbers agree with it. NAV is that fixed starting capital
+    plus the cumulative backtest P&L (a fixed-capital sum, not compounded). Vol and VaR come from
+    the combined daily return series over the trailing ``window_days``: parametric (normal) and
+    historical simulation side by side. Reference only: it is the strategies' past P&L at today's
+    capital, not today's exact positions, and a normal VaR understates fat tails.
+    Returns None when either saved backtest is missing or too short.
+    """
+    from settings.general import DEFAULT_TOTAL_CAPITAL_BN, DEFAULT_ALPHA_MARGIN_SHARE
+    from web.tabs.alpha.data import load_portfolio_backtest_result
+    from multiasset.storage import load_last_backtest_result
+
+    capital_mm = float(DEFAULT_TOTAL_CAPITAL_BN) * 1000.0
+    res = build_combination(load_last_backtest_result(), load_portfolio_backtest_result(), capital_mm,
+                            float(DEFAULT_ALPHA_MARGIN_SHARE))
+    if not res or 'error' in res:
+        return None
+    r = res['returns']['combined'].dropna()
+    tail = r.iloc[-window_days:]
+    if len(tail) < 60:
+        return None
+    sd = float(tail.std())
+    hist_q = float(-np.percentile(tail.values, 5))
+    return {
+        'capital_mm': capital_mm,
+        'pnl_mm': float(r.sum()) * capital_mm,
+        'nav_mm': capital_mm * (1.0 + float(r.sum())),
+        'vol_ann': sd * float(np.sqrt(TRADING_DAYS)),
+        'var_param_mm': _Z95 * sd * capital_mm,
+        'var_hist_mm': max(hist_q, 0.0) * capital_mm,
+        'n_days': int(len(tail)), 'start': res['start'], 'end': res['end'],
+        'margin_share': float(DEFAULT_ALPHA_MARGIN_SHARE), 'util': res['max_margin_utilization'],
+    }

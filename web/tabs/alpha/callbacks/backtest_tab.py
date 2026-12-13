@@ -1782,6 +1782,7 @@ def register_backtest_callbacks(app) -> None:
                 'margin_ratio_per_notional': margin_ratio_per_notional,
                 'instruments': _instruments_snapshot,
                 'lookback_days': lookback_days,
+                'gross_notional_mm': float(_gross_n_mm) if np.isfinite(_gross_n_mm) else None,
                 'monthly_export': monthly_export,
             }
 
@@ -1826,6 +1827,8 @@ def register_backtest_callbacks(app) -> None:
                 roa_annual_pct=store_data.get('roa_annual_pct', float('nan')),
                 roe_annual_pct=store_data.get('roe_annual_pct'),
                 margin_ratio_per_notional=store_data.get('margin_ratio_per_notional', float('nan')),
+                gross_notional_mm=(store_data.get('gross_notional_mm')
+                                   if store_data.get('gross_notional_mm') is not None else float('nan')),
             )
             return f"Saved {len(store_data.get('instruments', []))} instruments at {datetime.now().strftime('%H:%M:%S')}"
         except Exception as exc:

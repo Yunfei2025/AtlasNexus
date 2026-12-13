@@ -69,17 +69,6 @@ def build_pairs_layout():
         })
 
     return html.Div([
-        html.Div([
-            html.H1("Pairs Analysis", style={
-                'margin': '0 0 3px', 'fontSize': '20px', 'fontWeight': '600',
-                'color': 'var(--text-primary)',
-            }),
-            html.Div(
-                "Relative value spreads with OLS trends and confidence bands",
-                style={'fontSize': '11px', 'color': 'var(--text-muted)'},
-            ),
-        ], style={'marginBottom': '4px'}),
-
         # ── Main layout: Controls (left) + Charts (right) ──────────────────────
         html.Div([
             # Controls card — narrow, fixed width
@@ -130,30 +119,26 @@ def build_pairs_layout():
                     html.Div([
                         html.Div("Z-Score Thresholds", style={'fontSize': '10px', 'fontWeight': '600', 'color': THEME['text_sub'], 'marginBottom': '8px'}),
                         html.Div([
-                            html.Div([
-                                html.Span(style={'width': '8px', 'height': '8px', 'borderRadius': '50%',
-                                                 'background': color, 'display': 'inline-block', 'flexShrink': '0'}),
-                                html.Span([
-                                    html.Span(label, style={'color': 'var(--text-secondary)', 'fontWeight': '600', 'display': 'block', 'fontSize': '9px'}),
-                                    html.Span(rng, style={'color': 'var(--text-muted)', 'fontSize': '8px'}),
-                                ], style={'minWidth': '0', 'flex': '1'}),
-                            ], style={'display': 'flex', 'alignItems': 'flex-start', 'gap': '6px'})
+                            html.Span([label, ' ', html.Span(rng, style={'color': 'var(--text-muted)'})], style={
+                                'fontFamily': 'var(--font-mono)', 'fontSize': '9px', 'padding': '2px 6px',
+                                'borderRadius': '3px', 'border': f'1px solid {color}', 'color': color,
+                                'whiteSpace': 'nowrap'})
                             for color, rng, label in [
-                                ('#a4b6d2', '|z| < 1.5', 'Neutral'),
-                                (THEME['accent'], '1.5 ≤ |z| < 2.0', 'Watch'),
-                                ('#e06060', '|z| ≥ 2.0', 'Signal'),
+                                ('#a4b6d2', '<1.5', 'Neutral'),
+                                (THEME['accent'], '1.5–2.0', 'Watch'),
+                                ('#e06060', '≥2.0', 'Signal'),
                             ]
-                        ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '6px', 'fontSize': '9px'}),
+                        ], style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '4px'}),
                     ], style={'padding': '10px', 'background': THEME['bg_input'], 'borderRadius': '4px',
                               'border': f"1px solid {THEME['border_sub']}"}),
                 ], style={'padding': '12px 14px', 'display': 'flex', 'flexDirection': 'column', 'gap': '12px'}),
-            ], style={'width': '280px', 'minWidth': '280px', 'flexShrink': '0', 'border': '1px solid var(--border-strong)',
-                      'borderRadius': '4px', 'overflow': 'visible'}),
+            ], className='an-card', style={'width': '240px', 'minWidth': '240px', 'flexShrink': '0',
+                                           'position': 'sticky', 'top': '96px', 'alignSelf': 'flex-start'}),
 
             # ── Results panel: 2x2 grid for pair cards (right side) ──────────
             html.Div(
                 id="pairs-plots-container",
-                style={"display": "grid", "gridTemplateColumns": "repeat(2, minmax(0, 1fr))", "gap": "10px", "flex": "1", "minWidth": "0"},
+                style={"display": "grid", "gridTemplateColumns": "repeat(2, minmax(0, 1fr))", "gap": "12px", "flex": "1", "minWidth": "0"},
                 children=[
                     html.Div([
                         html.Div(
@@ -168,7 +153,7 @@ def build_pairs_layout():
 
         # ── Hidden loader for triggering updates ────────────────────────────
         html.Div(id="pairs-content-loader", style={"display": "none"}),
-    ], style={'padding': '10px', 'display': 'flex', 'flexDirection': 'column', 'gap': '10px'})
+    ], style={'padding': '10px 0 16px', 'display': 'flex', 'flexDirection': 'column', 'gap': '12px'})
 
 
 def _z_score_color(z):
@@ -224,7 +209,16 @@ def _build_pair_card(leg1, leg2, stats, figure=None):
     sign_z = '+' if z >= 0 else ''
     sign_slope = '+' if slope >= 0 else ''
 
-    # Build header with stats
+    r2 = stats.get('r2')
+    # R² colour: high = the OLS trend explains the spread (trending), low = noisy
+    r2_color = '#e8a13f' if (r2 is not None and r2 >= 0.5) else '#a4b6d2'
+    _mono = {'fontFamily': 'var(--font-mono, "IBM Plex Mono", monospace)', 'fontVariantNumeric': 'tabular-nums'}
+
+    def _badge(label, value, color):
+        return html.Span([label + ' ', html.B(value, style={'color': color})], style={
+            **_mono, 'fontSize': '11px', 'padding': '1px 7px', 'borderRadius': '3px',
+            'border': f'1px solid {color}', 'color': '#6f83a3', 'whiteSpace': 'nowrap'})
+
     header = html.Div(
         [
             html.Div([
@@ -239,30 +233,29 @@ def _build_pair_card(leg1, leg2, stats, figure=None):
                 'color': '#6f83a3',
             }),
             html.Div([
-                html.Span(['last ', html.B(f'{last_bp:.1f} bp')]),
-                html.Span(['β ', html.B(f'{sign_slope}{slope:.3f}/d')]),
-                html.Span([
-                    'z ',
-                    html.Span(f'{sign_z}{z:.1f}σ', style={'color': z_color, 'fontWeight': '700'}),
-                ]),
+                html.Span(['last ', html.B(f'{last_bp:.1f} bp')], style={**_mono, 'fontSize': '11px'}),
                 *([html.Span([
-                    '● realtime ',
+                    '● rt ',
                     html.B(f"{'+' if realtime_bp >= 0 else ''}{realtime_bp:.1f} bp"),
-                ], style={'color': '#ffd166'})] if realtime_bp is not None else []),
+                ], style={**_mono, 'fontSize': '11px', 'color': '#ffd166'})] if realtime_bp is not None else []),
+                _badge('Z', f'{sign_z}{z:.1f}σ', z_color),
+                _badge('β', f'{sign_slope}{slope:.3f}/d', '#a4b6d2'),
+                *([_badge('R²', f'{r2:.2f}', r2_color)] if r2 is not None else []),
             ], style={
                 'display': 'flex',
-                'gap': '16px',
-                'fontSize': '12px',
-                'color': '#6f83a3',
+                'alignItems': 'center',
+                'gap': '8px',
+                'marginLeft': 'auto',
             }),
         ],
         style={
-            'padding': '13px 18px',
+            'padding': '8px 12px',
             'borderBottom': '1px solid rgba(255,255,255,0.06)',
             'display': 'flex',
-            'alignItems': 'baseline',
+            'alignItems': 'center',
             'justifyContent': 'space-between',
             'gap': '12px',
+            'flexWrap': 'wrap',
             'background': '#17345c',
         },
         className='pair-card__header',
@@ -413,11 +406,14 @@ def register_pairs_callbacks(app) -> None:
                         resid = spread - trend
                         sigma = resid.std()
                         last_z = resid[-1] / sigma if sigma > 0 else 0.0
+                        _ss_tot = float(((spread - spread.mean()) ** 2).sum())
+                        r2 = 1.0 - float((resid ** 2).sum()) / _ss_tot if _ss_tot > 0 else 0.0
 
                         stats = {
                             'last_bp': float(spread[-1]),
                             'slope': float(slope),
                             'last_z': float(last_z),
+                            'r2': float(r2),
                         }
 
                         # Realtime mid-quote spread (bid/ofr mid YTM) for the current-point

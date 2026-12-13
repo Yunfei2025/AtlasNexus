@@ -638,6 +638,18 @@ def register_risk_dashboard_callbacks(app):
 
         # ── KPI strip ───────────────────────────────────────────────────────────
         kpis = build_kpi_cards(net_pos, kt_grid, _TENOR_ORDER, kt_split, alpha_margin=_pos['alpha_margin'])
+        kpis.update(n_beta=len(beta_rows), n_alpha=len(alpha_rows))
+        try:   # same count as the Tickets > To do card (one source of truth)
+            from .tickets_page import build_view
+            _todo = build_view()['todo']
+            kpis['pending_tickets'] = (len(_todo), sum(1 for t in _todo if t.get('Level') == 'red'))
+        except Exception:
+            pass   # tickets unavailable: the tile is simply left out
+        try:       # reference NAV / vol / VaR from the saved backtests (fixed capital, same as the Backtest tab)
+            from .books.combination import book_reference_stats
+            kpis['ref'] = book_reference_stats()
+        except Exception:
+            kpis['ref'] = None
         kpi_strip = build_kpi_strip(kpis)
 
         n_beta  = len(beta_rows)

@@ -58,17 +58,6 @@ def build_spreads_layout():
         dcc.Store(id="ticker-id"),
         dcc.Interval(id="data-refresh-long", interval=int(GRAPH_INTERVAL_LONG), n_intervals=0),
 
-        html.Div([
-            html.H1("Spread Analysis", style={
-                'margin': '0 0 3px', 'fontSize': '20px', 'fontWeight': '600',
-                'color': 'var(--text-primary)',
-            }),
-            html.Div(
-                "Time series, seasonal patterns, and daily statistics",
-                style={'fontSize': '11px', 'color': 'var(--text-muted)'},
-            ),
-        ], style={'marginBottom': '4px'}),
-
         # ── Top row: Controls (left) + Daily Spread Statistics + Spread Time Series (right) ──
         html.Div([
             # Controls card — narrow, fixed width
@@ -125,8 +114,8 @@ def build_spreads_layout():
                     ),
                     html.Div(id="alpha-spread-updated-at", style={'fontSize': '8px', 'color': 'var(--text-muted)'}),
                 ], style={'padding': '12px 14px', 'display': 'flex', 'flexDirection': 'column', 'gap': '12px'}),
-            ], style={'width': '220px', 'flexShrink': '0', 'border': '1px solid var(--border-strong)',
-                      'borderRadius': '4px', 'overflow': 'hidden'}),
+            ], className='an-card', style={'width': '240px', 'flexShrink': '0', 'position': 'sticky', 'top': '96px',
+                                           'alignSelf': 'flex-start'}),
 
             # Daily Spread Statistics + Spread Time Series (stacked vertically on right)
             html.Div([
@@ -141,11 +130,10 @@ def build_spreads_layout():
                                 paper_bgcolor='rgba(0,0,0,0)',
                             )),
                             config={"displayModeBar": False},
-                            style={'padding': '12px 16px', 'height': '350px'},
+                            style={'padding': '0', 'height': '350px'},
                         ),
                     ),
-                ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden',
-                          'backgroundColor': 'transparent', 'flex': '1'}),
+                ], className='an-card', style={'flex': '1'}),
 
                 # Spread Time Series
                 html.Div([
@@ -168,9 +156,8 @@ def build_spreads_layout():
                         # panel, so two legible rows need more headroom.
                         style={'padding': '8px', 'height': '520px'},
                     ),
-                ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden',
-                          'backgroundColor': 'transparent', 'flex': '1'}),
-            ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '10px', 'flex': '1', 'minWidth': '0'}),
+                ], className='an-card', style={'flex': '1'}),
+            ], style={'display': 'flex', 'flexDirection': 'column', 'gap': '12px', 'flex': '1', 'minWidth': '0'}),
         ], style={'display': 'flex', 'gap': '12px', 'alignItems': 'flex-start'}),
 
         # ── Seasonal Pattern (right) + Monthly Statistics (left, narrower) ─────
@@ -187,9 +174,8 @@ def build_spreads_layout():
                 ], style={'display': 'flex', 'alignItems': 'center', 'gap': '10px',
                           'padding': '11px 16px', 'background': 'var(--surface-panel)',
                           'borderBottom': '1px solid var(--border-strong)'}),
-                html.Div(id="spread-seasonal-stats", style={'padding': '12px 16px', 'overflow': 'auto', 'maxHeight': '340px'}),
-            ], style={'flex': '0 0 300px', 'border': '1px solid var(--border-strong)', 'borderRadius': '4px',
-                      'overflow': 'hidden', 'backgroundColor': 'transparent'}),
+                html.Div(id="spread-seasonal-stats", style={'padding': '0', 'overflow': 'auto', 'maxHeight': '340px'}),
+            ], className='an-card', style={'flex': '0 0 300px'}),
 
             # Seasonal Pattern — right, flex 1
             html.Div([
@@ -203,8 +189,7 @@ def build_spreads_layout():
                     config={"displayModeBar": False},
                     style={"height": "340px", 'padding': '8px'},
                 ),
-            ], style={'flex': '1', 'minWidth': '0', 'border': '1px solid var(--border-strong)',
-                      'borderRadius': '4px', 'overflow': 'hidden', 'backgroundColor': 'transparent'}),
+            ], className='an-card', style={'flex': '1', 'minWidth': '0'}),
         ], style={'display': 'flex', 'gap': '12px', 'alignItems': 'stretch'}),
 
-    ], style={'padding': '10px', 'display': 'flex', 'flexDirection': 'column', 'gap': '10px'})
+    ], style={'padding': '10px 0 16px', 'display': 'flex', 'flexDirection': 'column', 'gap': '12px'})

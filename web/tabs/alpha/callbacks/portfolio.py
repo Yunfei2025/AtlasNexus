@@ -1252,7 +1252,25 @@ def register_portfolio_callbacks(app) -> None:
                 style={'overflowX': 'auto', 'overflowY': 'hidden', 'width': '100%', 'maxWidth': '100%'},
             )
 
+            # Slim 4-metric result strip (top of the summary block, between the config bar and the blotter)
+            _dir_u = df_display['direction'].astype(str).str.strip().str.upper() if 'direction' in df_display.columns else pd.Series('', index=df_display.index)
+            _dv_k = pd.to_numeric(df_display['DV01_k'], errors='coerce').fillna(0.0) if 'DV01_k' in df_display.columns else pd.Series(0.0, index=df_display.index)
+            _net_dv01_k = float(_dv_k[_dir_u.eq('BUY')].sum() - _dv_k[_dir_u.isin(['SELL', 'SHORT'])].sum())
+            _cr_u = pd.to_numeric(df_display['carry_roll'], errors='coerce').fillna(0.0) if 'carry_roll' in df_display.columns else pd.Series(0.0, index=df_display.index)
+            _est_carry_k = float((_cr_u * _dv_k).sum())      # bp (3m) x k CNY/bp = k CNY over 3m
+            _util = _capital_with_repo_mm / total_capital if total_capital else 0.0
+            _util_color = THEME['warning'] if _util > 0.95 else None
+            result_strip = kpi_row([
+                {'label': 'Total Margin', 'value': f'{_capital_with_repo_mm:,.1f}', 'sub': f'MM of {total_capital:,.1f} MM, netted'},
+                {'label': 'Utilization', 'value': f'{_util:.1%}', 'color': _util_color},
+                {'label': 'Net DV01', 'value': f'{_net_dv01_k:+,.1f}k',
+                 'sub': f'BUY {_dv_k[_dir_u.eq("BUY")].sum():,.1f}k / SELL {_dv_k[_dir_u.isin(["SELL", "SHORT"])].sum():,.1f}k'},
+                {'label': 'Est. Carry (3m)', 'value': f'{_est_carry_k:+,.1f}k', 'color': THEME['positive'] if _est_carry_k >= 0 else THEME['negative'],
+                 'sub': 'CNY, CR(3m) x DV01'},
+            ])
+
             summary = html.Div([
+                result_strip,
                 html.Div([
                     html.Div([html.Strong("Total Trades: ", style={'color': THEME['text_sub']}), html.Span(f"{len(df_scored)}", style={'color': THEME['text_main']})], style={'marginRight': '30px'}),
                     html.Div([html.Strong("Margin Budget: ", style={'color': THEME['text_sub']}), html.Span(f"{total_capital:.1f} MM CNY", style={'color': THEME['text_main']})], style={'marginRight': '30px'}),

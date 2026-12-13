@@ -57,7 +57,7 @@
 - **Preserve In-Cell Proportional Bars:** Keep existing `_bar_styles_zscore` proportional cell bars on `Chg (bp)`, `CR (3m, bp)`, and `Zscore` columns across all tables.
 - **IRS Shift Reset:** Add a compact `Reset` button next to `R7D shift (bp)` and `S3M shift (bp)` in the `IRS FORWARD RATES` header.
 
-### 2.2 Alpha Portfolio → Portfolio (`web/tabs/alpha/layouts.py`) — *To Be Implemented Later*
+### 2.2 Alpha Portfolio → Portfolio (`web/tabs/alpha/layouts.py`) — *Finished 2026-12-13*
 - **Keep `Candidates` unchanged:** Preserve the current `Alpha Portfolio → Candidates` layout and cards as-is.
 - **Portfolio (`build_portfolio_layout`):**
   - Keep the 2-card structure (`Curated Basket & Saved Positions` + `Portfolio Allocation Results`) while tightening toolbar spacing and moving `Refresh Saved` / `Recalculate Corr` into the Card 1 header.
@@ -74,11 +74,11 @@
 - **Sticky Left Rail + 2-Column Secondary Actions:** Pair `Save Result | Download Data` and `Gen Report | DL Report` below `Run Historical Analysis`.
 - **Framed Chart Cards:** Wrap `historical-allocation-chart`, `pnl-attribution-chart`, and `asset-changes-container` in titled `.an-card` panels with `10px–12px` gaps.
 
-### 2.5 Alpha Portfolio → Spread (`web/tabs/fixed_income/spreads/_layout.py`) — *To Be Implemented Later*
+### 2.5 Alpha Portfolio → Spread (`web/tabs/fixed_income/spreads/_layout.py`) — *Finished 2026-12-13*
 - **Remove Redundant Header Block:** Drop the top `H1` + subtitle block so the `Controls` sidebar and `Daily Spread Statistics` / `Spread Time Series` start immediately at the top.
 - **Sticky Controls Rail & Framed Cards:** Make the `240px` left `Controls` rail sticky (`top: 96px`), tighten gaps (`10px–12px`), and frame `Daily Spread Statistics`, `Spread Time Series`, and `Seasonal Pattern` in `.an-card` panels with flush table edges.
 
-### 2.6 Alpha Portfolio → Pairs (`web/tabs/fixed_income/pairs.py`) — *To Be Implemented Later*
+### 2.6 Alpha Portfolio → Pairs (`web/tabs/fixed_income/pairs.py`) — *Finished 2026-12-13*
 - **Narrow Sticky Sidebar (`280px` → `240px`):** Give the 2×2 pair-card grid more horizontal room on 1440p screens.
 - **Inline Z-Score Threshold Strip:** Condense the 3-row vertical `Z-Score Thresholds` legend into a single compact 3-pill strip (`<1.5 Neutral | 1.5–2.0 Watch | ≥2.0 Signal`).
 - **Smart Pair Card Headers:** Display `Leg1 vs Leg2` on the left and threshold-colored `Z`, `β`, `R²` badges right-aligned in `IBM Plex Mono`.
@@ -107,6 +107,9 @@
 - Add direct `#tab` deep links on each tile to jump straight to the relevant console tab.
 
 ### Phase 3: Incremental Tab & Blotter Enhancements (Optional, Per-Tab Sign-Off)
+> *Status 2026-12-13:* Risk KPI strip and Execution Center durations implemented (partial, see notes); `dash-ag-grid` blotters not started (package not installed, needs approval).
 - **Risk / Summary (`web/tabs/risk/layout.py`):** Compact top KPI strip (`Total NAV`, `Beta/Alpha Capital`, `Ann. Vol`, `VaR`, `Pending Tickets`) above a 2-column exposure/risk-contribution split.
+  - *Done (partial):* strip is now `Beta Capital`, `Alpha Margin`, `Total Long`, `Total Short`, `Net Exposure`, `Total DV01` (`charts.py build_kpi_strip`). `Pending Tickets` added 2026-12-13 (same count as Tickets > To do; adds ~3s to a Risk refresh). `Book NAV` (fixed starting capital + cumulative backtest P&L, same capital / margin split / 90% utilisation as the Backtest tab), `Ann. Vol` (1y) and `VaR 95% 1d` (parametric, hist-sim alongside; reference only) added 2026-12-13 via `book_reference_stats()` in `books/combination.py`. Exposure/risk-contribution split deliberately left as is; `dash-ag-grid` dropped (user, 2026-12-13).
 - **Execution Center (`web/apps/atlasnexus_daily.py`):** Structured pipeline step matrix (`curves`, `factors`, `pairs`, `futures`, `multiasset`, `derivatives`) with status badge and duration alongside the log tail.
+  - *Done:* the step matrix already existed (1.7); each step now also shows its duration (`RunManifest.step_durations`, additive; timed in `engine/pipeline/eod.py`, shows after the next EOD run).
 - **Blotter upgrades (`dash-ag-grid`):** Gradually adopt `dash-ag-grid` on high-density interactive tables (Alpha Candidates, Risk Tickets, Futures Desk Pool Screen) for pinned columns, multi-sort, and quick CSV export—preserving existing callback contracts and layouts until explicitly approved.
