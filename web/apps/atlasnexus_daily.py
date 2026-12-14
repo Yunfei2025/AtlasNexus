@@ -1503,15 +1503,19 @@ def _update_run_center(n, job_id):
     if meta and getattr(meta, "steps", None):
         for step_name, step_st in meta.steps.items():
             st_lower = str(step_st).lower()
+            _dur = (getattr(meta, "step_durations", None) or {}).get(step_name)
             pill_cls = "ok" if st_lower in ("ok", "completed", "success") else ("error" if "fail" in st_lower or "err" in st_lower else "warn")
             step_pills.append(
                 html.Div(
                     [
                         html.Span(step_name, style={"color": "var(--text-secondary)", "fontFamily": "var(--font-mono)", "fontSize": "11px"}),
-                        html.Span(
-                            [html.Span(className="dot"), str(step_st)],
-                            className=f"an-status-pill {pill_cls}",
-                        ),
+                        html.Span([
+                            *([html.Span(f"{_dur:.0f}s" if _dur >= 10 else f"{_dur:.1f}s",
+                                         style={"color": "var(--text-muted)", "fontFamily": "var(--font-mono)",
+                                                "fontSize": "10px", "marginRight": "6px"})] if _dur is not None else []),
+                            html.Span([html.Span(className="dot"), str(step_st)],
+                                      className=f"an-status-pill {pill_cls}"),
+                        ], style={"display": "flex", "alignItems": "center"}),
                     ],
                     style={
                         "display": "flex",

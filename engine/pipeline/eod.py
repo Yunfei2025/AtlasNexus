@@ -55,11 +55,14 @@ def run(cfg: RunConfig, *, update_data: bool = False) -> dict[str, str]:
 
     # ── 1-6. Module calibration steps ──────────────────────────────────
     step_status: dict[str, str] = {}
+    step_durations: dict[str, float] = {}
     artifacts: list[str] = []
     import importlib
+    import time
 
     for step_name, module_path, func_name in _EOD_STEPS:
         logger.info("── Step: %s ─────────────────────────────────", step_name)
+        _t0 = time.perf_counter()
         try:
             mod = importlib.import_module(module_path)
             fn = getattr(mod, func_name)
@@ -74,6 +77,7 @@ def run(cfg: RunConfig, *, update_data: bool = False) -> dict[str, str]:
         except Exception:
             logger.exception("Step '%s' failed — continuing with next step", step_name)
             step_status[step_name] = "failed"
+        step_durations[step_name] = time.perf_counter() - _t0
 
     # ── 7. Factor signals (existing logic kept for backward compat) ────
     signal_snapshot = _compute_factor_signals(cfg)
@@ -90,6 +94,7 @@ def run(cfg: RunConfig, *, update_data: bool = False) -> dict[str, str]:
         status="completed",
         steps=step_status,
         artifacts=artifacts,
+        step_durations=step_durations,
     ).write(cfg.output_dir / "run_meta.json")
 
     logger.info("EOD run finished. Steps: %s  Output: %s", step_status, cfg.output_dir)

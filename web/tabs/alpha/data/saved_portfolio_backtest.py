@@ -24,7 +24,14 @@ Schema (single pickle, ``DIR_ALPHA_PARAMS / 'alpha_portfolio_backtest.pkl'``):
         'margin_ratio_per_notional': float,      # DV01-proxy margin, see estimate_margin_mm
         'instruments': list[dict],      # [{ID, spread_type, direction, weight, ...}]
         'lookback_days': int,
+        'gross_notional_mm': float,     # N the run's P&L is sized on (bp/1e4 x N = MM); NaN if unknown
     }
+
+The two default alpha books are saved separately -- ``default_tenor_spread`` (Core) to
+``alpha_portfolio_backtest_core.pkl`` and ``default_swap_spread`` (Swap) to
+``alpha_portfolio_backtest_swap.pkl`` -- and ``load_portfolio_backtest_result`` returns their
+notional-weighted combination (the alpha book = core + swap). Any other source (a client
+portfolio) keeps the legacy single file. Saving one book never overwrites the other.
 """
 
 from __future__ import annotations
@@ -49,6 +56,18 @@ def _result_path():
     return base / _RESULT_FILENAME
 
 
+_COMPONENT_FILES = {
+    'default_tenor_spread': 'alpha_portfolio_backtest_core.pkl',
+    'default_swap_spread': 'alpha_portfolio_backtest_swap.pkl',
+}
+
+
+def _result_path_for(portfolio_source: str):
+    legacy = _result_path()
+    name = _COMPONENT_FILES.get(portfolio_source)
+    return legacy.with_name(name) if name else legacy
+
+
 def save_portfolio_backtest_result(
     portfolio_source: str,
     equity_ts: pd.Series,
@@ -62,6 +81,7 @@ def save_portfolio_backtest_result(
     roa_annual_pct: float = float('nan'),
     roe_annual_pct: Optional[float] = None,
     margin_ratio_per_notional: float = float('nan'),
+    gross_notional_mm: float = float('nan'),
 ) -> None:
     """Persist one portfolio backtest run's result, overwriting any prior save."""
     payload = {
@@ -78,12 +98,105 @@ def save_portfolio_backtest_result(
         'margin_ratio_per_notional': float(margin_ratio_per_notional),
         'instruments': list(instruments),
         'lookback_days': int(lookback_days),
+        'gross_notional_mm': float(gross_notional_mm) if gross_notional_mm is not None else float('nan'),
     }
-    with open(_result_path(), 'wb') as f:
+    with open(_result_path_for(portfolio_source), 'wb') as f:
         pickle.dump(payload, f, protocol=pickle.HIGHEST_PROTOCOL)
 
 
-def load_portfolio_backtest_result() -> Optional[dict]:
-    """Return the last-saved portfolio backtest result, or None if never saved."""
-    data = _load_pickle_cached(_result_path())
+def _load_one(path) -> Optional[dict]:
+    data = _load_pickle_cached(path)
     return data if isinstance(data, dict) and 'equity_ts' in data else None
+
+
+def _combine_components(core: dict, swap: dict) -> Optional[dict]:
+    """Alpha book = core + swap, each on its own notional N (bp/1e4 x N = MM).
+
+    Combined bp is on N_core + N_swap: eq = (eq_core x N_core + eq_swap x N_swap) / N_total, and each
+    instrument weight is rescaled by its book's notional share so the weights still sum to 1 (the
+    margin-ratio estimate downstream depends on that). Cumulative curves are aligned on the union of
+    dates -- 0 before a book's first day, flat after its last.
+    """
+    import numpy as np
+
+    n_c = float(core.get('gross_notional_mm', float('nan')))
+    n_s = float(swap.get('gross_notional_mm', float('nan')))
+    if not (np.isfinite(n_c) and np.isfinite(n_s) and n_c > 0 and n_s > 0):
+        return None
+    n_t = n_c + n_s
+    eqs = []
+    for res in (core, swap):
+        e = res['equity_ts'].copy()
+        e.index = pd.to_datetime(e.index)
+        eqs.append(e.sort_index())
+    idx = eqs[0].index.union(eqs[1].index)
+    eq = sum(e.reindex(idx).ffill().fillna(0.0) * n for e, n in zip(eqs, (n_c, n_s))) / n_t
+
+    daily = eq.diff().fillna(0.0)
+    std = float(daily.std())
+    sharpe = float(daily.mean() / std * np.sqrt(252)) if std > 0 else 0.0
+    mdd = float((np.maximum.accumulate(eq.values) - eq.values).max())
+    total = float(eq.iloc[-1])
+    roa = float(daily.mean() * 252.0) / 100.0
+
+    instruments = []
+    for res, n in ((core, n_c), (swap, n_s)):
+        for inst in res.get('instruments') or []:
+            d = dict(inst)
+            d['weight'] = float(inst.get('weight') or 0.0) * n / n_t
+            instruments.append(d)
+    # Margin per unit of combined notional: notional-weighted mean of each book's own ratio.
+    ratios = [(r.get('margin_ratio_per_notional'), n) for r, n in ((core, n_c), (swap, n_s))]
+    mr = (sum(float(m) * n for m, n in ratios if m is not None and np.isfinite(m)) / n_t
+          if all(m is not None and np.isfinite(m) for m, _ in ratios) else float('nan'))
+    return {
+        'asof': max(core.get('asof'), swap.get('asof')),
+        'portfolio_source': 'default_tenor_spread+default_swap_spread',
+        'equity_ts': eq,
+        'sharpe': sharpe,
+        'total_pnl_bp': total,
+        'max_drawdown_bp': mdd,
+        'total_return_pct': total / 100.0,
+        'max_drawdown_pct': mdd / 100.0,
+        'roa_annual_pct': roa,
+        'roe_annual_pct': (roa / mr) if np.isfinite(mr) and mr > 0 else None,
+        'margin_ratio_per_notional': mr,
+        'instruments': instruments,
+        'lookback_days': max(int(core.get('lookback_days', 0)), int(swap.get('lookback_days', 0))),
+        'gross_notional_mm': n_t,
+        'components': {'core': {'notional_mm': n_c, 'sharpe': core.get('sharpe'), 'asof': core.get('asof')},
+                       'swap': {'notional_mm': n_s, 'sharpe': swap.get('sharpe'), 'asof': swap.get('asof')}},
+    }
+
+
+def load_portfolio_backtest_result() -> Optional[dict]:
+    """Return the saved alpha-book backtest: core + swap combined when both are saved.
+
+    With only one default book saved (or either missing its notional) that book is returned alone and
+    ``missing`` names what is absent, so callers can warn instead of silently showing half a book.
+    The legacy single file (client portfolios, or saves from before the split) is the fallback.
+    """
+    core = _load_one(_result_path_for('default_tenor_spread'))
+    swap = _load_one(_result_path_for('default_swap_spread'))
+    legacy = _load_one(_result_path())
+    # A legacy file written by a default book before the split stands in for that book's own file.
+    if legacy is not None:
+        src = legacy.get('portfolio_source')
+        if src == 'default_tenor_spread' and core is None:
+            core = legacy
+        elif src == 'default_swap_spread' and swap is None:
+            swap = legacy
+    if core is not None and swap is not None:
+        combined = _combine_components(core, swap)
+        if combined is not None:
+            return combined
+        # Notional missing on a component (saved before this change): can't weight them.
+        out = dict(max((core, swap), key=lambda r: r.get('asof')))
+        out['missing'] = 'notional_mm: re-save both books so core and swap can be combined'
+        return out
+    one = core or swap
+    if one is not None:
+        out = dict(one)
+        out['missing'] = 'swap' if core is not None else 'core'
+        return out
+    return legacy

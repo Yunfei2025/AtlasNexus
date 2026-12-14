@@ -11,7 +11,7 @@ TARGETS = {'A.IB': 100.0, 'S.IB': -50.0, 'NCD1Y': 80.0, 'LGB30Y': 10.0}   # bond
 @pytest.fixture(autouse=True)
 def sandbox(tmp_path, monkeypatch):
     for mod, name, f in ((T, '_STATE_FILE', 'book.json'), (T, '_HISTORY_FILE', 'hist.pkl'), (T, '_FILL_LOG', 'fills.csv'),
-                         (L, 'LEDGER_FILE', 'ledger.csv'), (F, 'BORROW_FILE', 'borrow.json'),
+                         (L, 'LEDGER_FILE', 'ledger.csv'), (L, 'NAME_MAP_FILE', 'bond_codes.xlsx'), (F, 'BORROW_FILE', 'borrow.json'),
                          (F, 'READ_STAMP', 'read.json'), (F, 'CODE_MAP_FILE', 'codes.json'), (F, 'WORKBOOK', 'inv.xlsx'), (F, 'CONFIRM_TXT', 'conf.txt'),
                          (F, 'FUTURES_FILE', 'fut.json'), (F, 'TRADE_DIR', 'trade')):
         monkeypatch.setattr(mod, name, tmp_path / f)

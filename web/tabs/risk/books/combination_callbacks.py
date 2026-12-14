@@ -164,6 +164,15 @@ def register_combination_callbacks(app):
                  "FR007 unavailable: Beta & Combined Sharpe are not over cash."),
                 style={'marginTop': '3px'},
             ),
+            *([html.Div(f"Alpha = {'core + swap' if '+' in str(alpha_result.get('portfolio_source')) else alpha_result.get('portfolio_source')}"
+                        + (f" - NOT combined, missing: {alpha_result['missing']}. Save both Alpha books' backtests."
+                           if alpha_result.get('missing') else
+                           f" (notional {alpha_result['components']['core']['notional_mm']:,.0f} + "
+                           f"{alpha_result['components']['swap']['notional_mm']:,.0f} MM)"
+                           if alpha_result.get('components') else ''),
+                        style={'marginTop': '3px',
+                               'color': THEME['warning'] if alpha_result.get('missing') else THEME['text_sub']})]
+              if alpha_result else []),
         ])
 
         total_capital_mm = result['total_capital_mm']

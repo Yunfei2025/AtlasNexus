@@ -7,6 +7,7 @@ from web.tabs.risk import borrow, holdings_ledger as L, inventory_files as F
 @pytest.fixture(autouse=True)
 def tmp_files(tmp_path, monkeypatch):
     monkeypatch.setattr(L, 'LEDGER_FILE', tmp_path / 'ledger.csv')
+    monkeypatch.setattr(L, 'NAME_MAP_FILE', tmp_path / 'bond_codes.xlsx')
     monkeypatch.setattr(F, 'DIR_INPUT', tmp_path)
     monkeypatch.setattr(F, 'BORROW_FILE', tmp_path / 'borrow.json')
     monkeypatch.setattr(F, 'READ_STAMP', tmp_path / 'last_read.json')
@@ -332,3 +333,15 @@ def test_bonds_sheet_is_the_whole_book(tmp_files):
     assert state['OLD.IB']['holding'] == 0 and r.new_snapshot_lines == 3
     r2, _ = F.import_files(state, wb, tmp_files / 'none.txt')
     assert r2.new_snapshot_lines == 0
+
+
+def test_bond_codes_file_recodes_a_position_booked_by_name(tmp_files):
+    L.append([{'source': 'confirmation', 'kind': 'delta', 'code': '26X09', 'qty': 50, 'as_of': T('2026-12-09')},
+              {'source': 'internal_snapshot', 'kind': 'set', 'code': '26X09', 'qty': 0, 'as_of': T('2026-12-10')}])
+    assert L.holdings(upto=T('2026-12-09')) == {'26X09': 50}
+    pd.DataFrame([['26X09', '2605001', ''], ['', 'B.IB', 'lgb-5y'], ['nocode', '', '']],
+                 columns=['name', 'code', 'instrument']).to_excel(L.NAME_MAP_FILE, index=False)
+    assert L.holdings() == {'2605001.IB': 50}
+    assert F.load_code_map() == [{'instrument': 'LGB5Y', 'code': 'B.IB'}]
+    res, state = F.import_files({'26X09': {'holding': 50, 'open_px': 1.9}})
+    assert '26X09' not in state and state['2605001.IB'] == {'open_px': 1.9}

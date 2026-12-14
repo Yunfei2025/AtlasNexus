@@ -164,8 +164,14 @@ nav .badge { position: absolute; top: 0; right: 4px; background: var(--red); col
   'use strict';
   var TOKEN_KEY = 'an_mobile_token';
   var qs = new URLSearchParams(location.search);
+  // accepts what people actually paste: the code alone, with quotes, the "token": "..." line or a ?t= link
+  function cleanToken(s) {
+    s = String(s || '').replace(/[\u2014]/g, '--').replace(/[\u2013]/g, '-').trim();
+    var m = s.match(/[?&]t=([A-Za-z0-9_-]+)/) || s.match(/token\W+([A-Za-z0-9_-]{16,})/);
+    return m ? m[1] : s.replace(/[^A-Za-z0-9_-]/g, '');
+  }
   if (qs.get('t')) localStorage.setItem(TOKEN_KEY, qs.get('t'));
-  var token = localStorage.getItem(TOKEN_KEY) || '';
+  var token = cleanToken(localStorage.getItem(TOKEN_KEY));
   var startTab = (location.hash || '').slice(1);
   var S = { tab: ['desk', 'positions', 'risk', 'alerts'].indexOf(startTab) >= 0 ? startTab : 'desk', snap: null, pick: null, minutes: 10, risk: { book: 'mixed', pos: 'net', dv01: 'net', data: null, busy: false }, busy: false, editing: false, lastLoad: 0 };
   var $ = function (id) { return document.getElementById(id); };
@@ -188,15 +194,17 @@ nav .badge { position: absolute; top: 0; right: 4px; background: var(--red); col
   }
 
   function showLogin(msg) {
+    if ($('tok')) { if (msg) $('tok-msg').textContent = msg; return; }   // never redraw over what is being typed
     $('app').innerHTML = '<div id="login"><h2 style="margin:0 0 8px">Access code</h2>' +
-      '<div class="m" style="font-size:13px">' + esc(msg || 'Enter the token from ~/.atlasnexus/mobile.json on the desk computer.') + '</div>' +
+      '<div class="m" style="font-size:13px" id="tok-msg">' + esc(msg || 'Enter the access code of this desk computer.') + '</div>' +
+      '<div class="m" style="font-size:12px;margin-top:6px">Each computer has its own code. On the computer running ' + esc(location.hostname) + ', run: python -m web.services.mobile</div>' +
       '<input id="tok" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="token">' +
       '<button class="btn-start" id="tok-go">Continue</button></div>';
-    $('tok-go').onclick = function () { token = $('tok').value.trim(); localStorage.setItem(TOKEN_KEY, token); load(true); };
+    $('tok-go').onclick = function () { token = cleanToken($('tok').value); localStorage.setItem(TOKEN_KEY, token); $('tok-msg').textContent = 'Checking…'; load(true); };
   }
 
   function load(force) {
-    if (!token) { showLogin(); return; }
+    if ($('tok') && !force) return;      // on the login screen: wait for Continue
     if (S.busy || (S.editing && !force)) return;
     S.busy = true;
     api('snapshot').then(function (j) { S.snap = j; S.lastLoad = Date.now(); render(); })

@@ -459,7 +459,7 @@ def build_view(read_msgs=None) -> dict:
             return inst
         codes = inst_codes.get(inst)
         if not codes:
-            return 'no code yet - add it in the Bonds sheet'
+            return 'no code yet - add it in bond_codes.xlsx'
         parts = [f"{c} {phys[c]:g}" if abs(phys.get(c, 0.0)) >= _MIN else c for c in codes]
         if abs(phys.get(inst, 0.0)) >= _MIN:
             parts.append(f"not yet by code {phys[inst]:g}")

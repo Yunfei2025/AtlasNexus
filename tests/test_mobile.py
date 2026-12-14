@@ -8,6 +8,7 @@ from datetime import datetime
 import pandas as pd
 import pytest
 
+from web.services import mobile
 from web.tabs.futures_desk import alerts as fd_alerts
 from web.tabs.futures_desk.live_runner import LiveRunner
 
@@ -145,7 +146,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(mobile, 'positions_snapshot', lambda: {'alpha': [], 'beta': [], 'tickets': []})
     app = Flask(__name__)
     mobile.register_mobile(app)
-    tok = mobile.load_config()['token']
+    cfg = mobile.load_config()
+    tok = cfg['token']
+    mobile.CONFIG_PATH.write_text(json.dumps({**cfg, 'require_token': True}), encoding='utf-8')
     yield app.test_client(), {'X-Token': tok}, fake, tmp_path
     fake.stop()
 
@@ -203,3 +206,10 @@ def test_api_risk_uses_the_desktop_risk_functions_and_serves_plotly(client, monk
     r = c.get(j['plotly'])
     assert r.status_code == 200 and len(r.data) > 1_000_000 and r.headers['X-AN-Cache'] == 'immutable'
     assert c.get('/m/vendor/evil.js').status_code == 404
+
+
+def test_api_is_open_unless_a_token_is_required(client):
+    c, _, _, _ = client
+    cfg = mobile.load_config()
+    mobile.CONFIG_PATH.write_text(json.dumps({**cfg, 'require_token': False}), encoding='utf-8')
+    assert c.get('/m/api/snapshot').status_code == 200

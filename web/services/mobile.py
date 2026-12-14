@@ -9,8 +9,9 @@
   POST /m/api/done          {day, key, done, lots, px, dir}        tick a ticket Done
   POST /m/api/fill          {day, key, fill, px, dir}              your fill price
 
-Every /m/api call needs the token (header X-Token). The token, and the optional Bark key for phone alerts, are
-kept on this computer only in ~/.atlasnexus/mobile.json (created with a fresh token on first start), never in
+No access code by default (the user's choice 2026-12-14): anyone with the link can use /m. Put
+"require_token": true in mobile.json to ask for the token again (header X-Token). The token and the optional Bark
+key for phone alerts are kept on this computer only in ~/.atlasnexus/mobile.json (created with a fresh token on first start), never in
 input/ (pushed to git) or the repo:
   {"token": "...", "bark_key": "", "bark_server": "https://api.day.app", "app_url": ""}
 app_url is the link a push opens; empty means this computer's tunnel (PUBLIC_URLS: anmac on a Mac, anwin on
@@ -49,7 +50,7 @@ HEALTH_CACHE_S = 1800     # strategy health (forward statuses) changes slowly
 def load_config():
     """The machine-local config; a token is created on first use."""
     try:
-        with open(CONFIG_PATH, encoding='utf-8') as f:
+        with open(CONFIG_PATH, encoding='utf-8-sig') as f:   # Notepad / PowerShell add a BOM
             cfg = json.load(f)
     except (FileNotFoundError, ValueError):
         cfg = {}
@@ -72,8 +73,10 @@ def public_url(cfg):
 
 
 def _authorised(req, cfg):
+    if not cfg.get('require_token'):
+        return True
     tok = req.headers.get('X-Token') or ''
-    return bool(tok) and hmac.compare_digest(tok, cfg['token'])
+    return bool(tok) and hmac.compare_digest(tok.strip().encode(), str(cfg['token']).strip().encode())
 
 
 # ── JSON helpers ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -349,7 +352,8 @@ def register_mobile(server):
         borrow_alerts.start(alerts)
     except Exception:
         logger.exception("borrow alerts not started")
-    logger.info("Mobile app at %s (token in %s; Bark alerts %s)", public_url(cfg) or '/m', CONFIG_PATH,
+    logger.info("Mobile app at %s (access code %s; config %s; Bark alerts %s)", public_url(cfg) or '/m',
+                'required' if cfg.get('require_token') else 'off', CONFIG_PATH,
                 'on' if push else 'off')
 
     def guard():
@@ -455,3 +459,10 @@ def register_mobile(server):
         manual_log.set_fill(day, key, fill, signal_px=px, direction=direction)
         runner.touch()
         return jsonify({'ok': True})
+
+
+if __name__ == '__main__':      # python -m web.services.mobile: this computer's access code
+    _cfg = load_config()
+    print(f"Access code : {_cfg['token']}")
+    print(f"iPhone link : {public_url(_cfg) or '/m'}?t={_cfg['token']}")
+    print(f"Saved in    : {CONFIG_PATH}")

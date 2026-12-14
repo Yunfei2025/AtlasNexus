@@ -431,7 +431,17 @@ def is_code(name: str) -> bool:
 
 
 def load_code_map() -> list[dict]:
-    """[{instrument, code}]: which curve label each real bond belongs to, from the Bonds sheet."""
+    """[{instrument, code}]: which curve label each real bond belongs to, from the Bonds sheet and, taking
+    precedence, the instrument column of bond_codes.xlsx."""
+    out = {e['code']: e for e in _sheet_code_map()}
+    for m in ledger.manual_map():
+        if is_label(m['instrument']):
+            out[m['code']] = {'instrument': m['instrument'], 'code': m['code']}
+    return list(out.values())
+
+
+def _sheet_code_map() -> list[dict]:
+    """The mapping remembered from the Bonds sheet (code_map.json)."""
     import json
     try:
         return [{**e, 'instrument': ledger.canon(e['instrument'])}
@@ -725,7 +735,7 @@ def _trades_from_exports(files_: list[Path], names: dict[str, str], banks: dict[
             if how == 'ncd':
                 new_ncd.add(code)
             elif how == 'name':
-                problems.append(f'{line}: no code for "{code}", booked under the name - add its code to the Bonds sheet')
+                problems.append(f'{line}: no code for "{code}", booked under the name - add its code to {ledger.NAME_MAP_FILE.name}')
             if when == when.normalize():
                 when = when + _MIDDAY
             tid = f'{g("broker") or ""}-{g("id")}' if g('id') is not None else None
@@ -772,17 +782,19 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
             miss = _missing_cols(sheets[name], name)
             if miss:
                 res.warnings.append(f'{workbook.name} sheet {name} is missing column(s): {", ".join(miss)}')
-        codes = _codes_from_sheet(sheets['Bonds'], problems, load_code_map())
+        codes = _codes_from_sheet(sheets['Bonds'], problems, _sheet_code_map())
         names = {str(n): str(c) for n, c in zip(sheets['Bonds']['name'], sheets['Bonds']['code'])
                  if _clean(n) is not None and _clean(c) is not None}
+        names.update(ledger.name_codes())
         exports, new_ncd = _trades_from_exports(trade_files(trade_dir), names, _learn_ncd_banks(names), problems)
-        mapped = {e['code'] for e in codes}
+        mapped = {e['code'] for e in codes + load_code_map()}
         codes += [{'instrument': NEW_NCD_LABEL, 'code': c} for c in sorted(new_ncd - mapped)]
         CODE_MAP_FILE.parent.mkdir(parents=True, exist_ok=True)
         CODE_MAP_FILE.write_text(json.dumps(codes, indent=1, ensure_ascii=False), encoding='utf-8')
         res.codes = len(codes)
         known |= {e['code'] for e in codes}      # NCD / LGB codes are not in the bond tables
         known |= {t['code'] for t in exports}    # an unknown name is booked as it is (the user adds the code later)
+        known |= {m['code'] for m in ledger.manual_map()}
         known |= {ledger.canon(v) for v in sheets['Bonds'].get('instrument', []) if is_label(v)}
         trades += _trades_from_sheet(sheets['Trades'], known, problems)
         trades += exports
@@ -886,6 +898,10 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
 
     after = ledger.instrument_totals(ledger.holdings(mapping=mapping), mapping)
     state = dict(state)
+    for name, code in ledger.name_codes().items():       # drop the holding cached under the old name
+        old = state.pop(name, None)
+        if old and old.get('open_px') is not None:
+            state[code] = {'open_px': old['open_px'], **(state.get(code) or {})}
     for c in mapping:                      # a mapped code's quantity lives in its instrument's holding
         if c in state and state[c].get('holding') is not None:
             state[c] = {**state[c], 'holding': None}
@@ -916,6 +932,7 @@ def _stamp(workbook: Path, confirm: Path, res: ImportResult) -> None:
     READ_STAMP.write_text(json.dumps({
         'at': f'{pd.Timestamp.now():%Y-%m-%d %H:%M}', 'workbook': str(workbook), 'confirm': str(confirm),
         'workbook_mtime': _mtime(workbook), 'confirm_mtime': _mtime(confirm),
+        'names_mtime': _mtime(ledger.NAME_MAP_FILE),
         'trade_mtime': max((_mtime(p) for p in trade_files()), default=None),
         'new_trades': res.new_trades, 'new_snapshot_lines': res.new_snapshot_lines, 'borrows': res.borrows}), encoding='utf-8')
 
@@ -928,7 +945,7 @@ def read_status() -> dict:
     except Exception:
         st = {}
     stale = []
-    for p, key in ((WORKBOOK, 'workbook_mtime'), (CONFIRM_TXT, 'confirm_mtime')):
+    for p, key in ((WORKBOOK, 'workbook_mtime'), (CONFIRM_TXT, 'confirm_mtime'), (ledger.NAME_MAP_FILE, 'names_mtime')):
         m = _mtime(p)
         if m is not None and (st.get(key) is None or m > st[key] + 1):
             stale.append(p.name)

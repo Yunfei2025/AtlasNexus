@@ -413,26 +413,33 @@ def build_portfolio_layout() -> html.Div:
             dcc.Input(id='alpha-repo-leverage', type='number', value=15.0, style={'display': 'none'}),
         ], style={'display': 'none'}),
 
-        html.Div([
-            html.H1("Alpha Book Portfolio", style={
-                'margin': '0 0 3px', 'fontSize': '20px', 'fontWeight': '600',
-                'color': 'var(--text-primary)',
-            }),
-            html.Div(
-                "Instrument selection · portfolio configuration · optimised allocation",
-                style={'fontSize': '11px', 'color': 'var(--text-muted)'},
-            ),
-        ], style={'marginBottom': '4px'}),
-
         # ── Card 1: Selection ────────────────────────────────────────────────
         html.Div([
-            _alpha_card_header("Selection"),
+            _alpha_card_header("Curated Basket & Saved Positions", action=html.Div([
+                html.Span(id='alpha-refresh-positions-status',
+                          style={'color': THEME['text_sub'], 'fontSize': '10px'}),
+                html.Span(id='alpha-curated-recalc-status', style={'color': THEME['text_sub'], 'fontSize': '10px'}),
+                html.Button(
+                    [ui_icon("refresh"), "Refresh Saved"], id='alpha-refresh-positions-btn', n_clicks=0,
+                    title="Reload saved positions from alpha_book_positions.parquet "
+                          "(use after the portfolio file was updated elsewhere).",
+                    style={'padding': '5px 12px', 'background': 'transparent', 'color': THEME['accent'],
+                           'border': f'1px solid {THEME["accent"]}', 'borderRadius': '4px', 'fontSize': '11px',
+                           'fontWeight': '700', 'cursor': 'pointer'},
+                ),
+                html.Button(
+                    [ui_icon("refresh"), "Recalc Corr"], id='alpha-curated-recalc-btn', n_clicks=0,
+                    style={'padding': '5px 12px', 'background': THEME['accent'], 'color': 'var(--navy-950)',
+                           'border': 'none', 'borderRadius': '4px', 'fontSize': '11px', 'fontWeight': '700',
+                           'cursor': 'pointer'},
+                ),
+            ], style={'display': 'flex', 'alignItems': 'center', 'gap': '10px'})),
             html.Div([
                 html.P(
                     "Run Check Correlation in the Candidates subtab first to populate the candidate list. "
                     "Saved positions from alpha_book_positions.parquet are shown separately below. "
                     "Both tables feed into the correlation matrix and portfolio optimisation.",
-                    style={'color': THEME['text_sub'], 'fontSize': '11px', 'marginBottom': '10px'}
+                    style={'color': THEME['text_sub'], 'fontSize': '11px', 'margin': '0'}
                 ),
 
                 # Add trade row
@@ -469,19 +476,8 @@ def build_portfolio_layout() -> html.Div:
                                'border': 'none', 'borderRadius': '4px', 'fontSize': '11px', 'fontWeight': '700',
                                'cursor': 'pointer', 'alignSelf': 'flex-end'},
                     ),
-                    html.Button(
-                        [ui_icon("refresh"), "Refresh Saved Positions"], id='alpha-refresh-positions-btn', n_clicks=0,
-                        title="Reload saved positions from alpha_book_positions.parquet "
-                              "(use after the portfolio file was updated elsewhere).",
-                        style={'padding': '7px 14px', 'background': 'transparent', 'color': THEME['accent'],
-                               'border': f'1px solid {THEME["accent"]}', 'borderRadius': '4px', 'fontSize': '11px',
-                               'fontWeight': '700', 'cursor': 'pointer', 'alignSelf': 'flex-end'},
-                    ),
                     html.Span(id='alpha-add-reason-status',
                               style={'color': THEME['warning'], 'fontSize': '10px', 'alignSelf': 'flex-end',
-                                     'paddingBottom': '9px'}),
-                    html.Span(id='alpha-refresh-positions-status',
-                              style={'color': THEME['text_sub'], 'fontSize': '10px', 'alignSelf': 'flex-end',
                                      'paddingBottom': '9px'}),
                 ], style={'display': 'flex', 'gap': '10px', 'alignItems': 'flex-end', 'flexWrap': 'wrap'}),
 
@@ -491,16 +487,7 @@ def build_portfolio_layout() -> html.Div:
                     html.Div(id='alpha-curated-corr-div', style={'flex': '0 0 50%', 'minWidth': '300px'}),
                 ], style={'display': 'flex', 'alignItems': 'flex-start', 'gap': '18px'}),
 
-                html.Div([
-                    html.Button(
-                        [ui_icon("refresh"), "Recalculate Correlation"], id='alpha-curated-recalc-btn', n_clicks=0,
-                        style={'padding': '7px 16px', 'background': THEME['accent'], 'color': 'var(--navy-950)',
-                               'border': 'none', 'borderRadius': '4px', 'fontSize': '11px', 'fontWeight': '700',
-                               'cursor': 'pointer'},
-                    ),
-                    html.Span(id='alpha-curated-recalc-status', style={'color': THEME['text_sub'], 'fontSize': '10px', 'marginLeft': '14px'}),
-                ], style={'display': 'flex', 'alignItems': 'center'}),
-            ], id='alpha-curated-panel', style={'padding': '14px 16px', 'display': 'flex', 'flexDirection': 'column', 'gap': '14px'}),
+            ], id='alpha-curated-panel', style={'padding': '10px 12px', 'display': 'flex', 'flexDirection': 'column', 'gap': '10px'}),
         ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden'}),
 
         # ── Card 2: Portfolio Allocation Results ─────────────────────────────
@@ -576,7 +563,7 @@ def build_portfolio_layout() -> html.Div:
                     ], style={'display': 'flex', 'alignItems': 'center', 'gap': '6px'}),
                 ]),
                 html.Div(id='alpha-financing-summary', style={'flex': '1 1 100%'}),   # KPI tile row after a run
-            ], style={'padding': '14px 16px', 'display': 'flex', 'flexWrap': 'wrap', 'gap': '24px',
+            ], style={'padding': '10px 12px', 'display': 'flex', 'flexWrap': 'wrap', 'gap': '20px',
                       'alignItems': 'flex-end', 'borderBottom': '1px solid var(--border-strong)'}),
 
             dcc.Store(id='alpha-optimized-weights', storage_type='session'),
@@ -606,7 +593,7 @@ def build_portfolio_layout() -> html.Div:
             ),
         ], style={'border': '1px solid var(--border-strong)', 'borderRadius': '4px', 'overflow': 'hidden'}),
 
-    ], style={'padding': '10px', 'display': 'flex', 'flexDirection': 'column', 'gap': '10px'})
+    ], style={'padding': '10px 0 16px', 'display': 'flex', 'flexDirection': 'column', 'gap': '12px'})
 
 
 def build_basket_layout() -> html.Div:
