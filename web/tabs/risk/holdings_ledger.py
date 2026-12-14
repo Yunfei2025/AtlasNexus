@@ -23,9 +23,11 @@ import re
 
 import pandas as pd
 
-from settings.paths import DIR_INVENTORY
+from settings.paths import DIR_INPUT, DIR_INVENTORY
 
 LEDGER_FILE = DIR_INVENTORY / 'ticket_ledger.csv'
+# kept by hand, one row per bond: name (as the trade export writes it), code, instrument (curve label, optional)
+NAME_MAP_FILE = DIR_INPUT / 'bond_codes.xlsx'
 COLS = ['logged', 'as_of', 'source', 'kind', 'code', 'qty', 'note', 'ref']
 SOURCES = ('internal_snapshot', 'confirmation', 'ticket_fill', 'package_fill', 'manual_adj', 'seed', 'migration', 'maturity')
 _EPS = 1e-9
@@ -39,6 +41,25 @@ def canon(name) -> str:
     text = str(name or '').strip()
     m = _CREDIT.match(text)
     return f'{m[1].upper()}{m[2].upper()}' if m else text
+
+
+def manual_map() -> list[dict]:
+    """[{name, code, instrument}] from bond_codes.xlsx. Rows with no code yet are skipped; name and instrument are
+    '' when blank. A bare code (260210) gets .IB."""
+    try:
+        df = pd.read_excel(NAME_MAP_FILE, dtype=str).fillna('')
+    except FileNotFoundError:
+        return []
+    out = []
+    for r in df.to_dict('records'):
+        name, code, inst = (str(r.get(k, '')).strip() for k in ('name', 'code', 'instrument'))
+        if code:
+            out.append({'name': name, 'code': f'{code}.IB' if code.isdigit() else code, 'instrument': canon(inst)})
+    return out
+
+
+def name_codes() -> dict[str, str]:
+    return {m['name']: m['code'] for m in manual_map() if m['name']}
 
 
 def _now() -> pd.Timestamp:
@@ -56,6 +77,12 @@ def load() -> pd.DataFrame:
     df['code'] = df['code'].map(canon)          # older rows may carry the hyphenated labels
     df['as_of'] = pd.to_datetime(df['as_of'], format='ISO8601')
     df['logged'] = pd.to_datetime(df['logged'], format='ISO8601')
+    # bonds booked under their name move to the code given in bond_codes.xlsx (the file itself is not rewritten).
+    # A snapshot's 0 for the old name is dropped so that it cannot overwrite the code's own figure.
+    names = name_codes()
+    named = df['code'].isin(list(names))
+    df = df[~(named & (df['kind'] == 'set') & (pd.to_numeric(df['qty']) == 0))].copy()
+    df['code'] = df['code'].map(lambda c: names.get(c, c))
     return df
 
 

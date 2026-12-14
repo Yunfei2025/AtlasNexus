@@ -7,6 +7,7 @@ from web.tabs.risk import holdings_ledger as L
 @pytest.fixture(autouse=True)
 def tmp_ledger(tmp_path, monkeypatch):
     monkeypatch.setattr(L, 'LEDGER_FILE', tmp_path / 'ledger.csv')
+    monkeypatch.setattr(L, 'NAME_MAP_FILE', tmp_path / 'bond_codes.xlsx')
 
 
 def T(s):
