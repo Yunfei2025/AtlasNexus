@@ -23,6 +23,8 @@ python main.py intraday-web # AtlasNexus Intraday Console → http://localhost:8
 ```
 
 **Requires:** Python 3.9+, conda environment named `dev` (macOS/Linux) or `prod` (Windows).
+The Windows launcher checks `D:\cmbc\.conda\envs\prod` and then `%USERPROFILE%\.conda\envs\prod`.
+For another location, set `PROD_ENV` to the environment directory before starting it.
 
 ---
 

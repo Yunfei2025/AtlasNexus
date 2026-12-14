@@ -10,10 +10,12 @@ echo.
 REM Activate standalone 'prod' env (no conda.bat needed)
 echo [1/3] Activating standalone env 'prod'...
 
-set PROD_ENV=D:\cmbc\.conda\envs\prod
+if not defined PROD_ENV if exist "D:\cmbc\.conda\envs\prod\python.exe" set "PROD_ENV=D:\cmbc\.conda\envs\prod"
+if not defined PROD_ENV set "PROD_ENV=%USERPROFILE%\.conda\envs\prod"
 
 if not exist "%PROD_ENV%\python.exe" (
     echo ERROR: Could not find python.exe under %PROD_ENV%.
+    echo Set PROD_ENV to the full path of your prod environment and try again.
     pause
     exit /b 1
 )
@@ -53,7 +55,7 @@ echo Close this window to stop the tunnel (server window closes separately).
 echo ============================================================
 echo.
 
-cloudflared tunnel --config "%USERPROFILE%\.cloudflared\config.yml" run anwin
+cloudflared tunnel --config "%USERPROFILE%\.cloudflared\anwin.yml" run anwin
 
 if errorlevel 1 (
     echo.
