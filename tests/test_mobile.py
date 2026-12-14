@@ -188,8 +188,8 @@ def test_api_risk_uses_the_desktop_risk_functions_and_serves_plotly(client, monk
            'alpha_margin': {}}
     seen = {}
 
-    def figs(p, nb, nv, db, dv):
-        seen.update(nb=nb, nv=nv, db=db, dv=dv)
+    def figs(p, nb, nv):
+        seen.update(nb=nb, nv=nv)
         return {'netpos': go.Figure(go.Bar(x=[1], y=['A'])), 'dv01': go.Figure(), 'subs': [
             {'code': '240215.IB', 'bond': 'CDB', 'net_mm': -10.0, 'dv01': -0.01, 'note': '',
              'substitutes': [{'code': 'CGB5Y', 'notional_mm': -9.0, 'dv01': -0.01, 'tenor': 5, 'kind': 'Bond'}]}]}
@@ -198,8 +198,8 @@ def test_api_risk_uses_the_desktop_risk_functions_and_serves_plotly(client, monk
     monkeypatch.setattr(beta_factor_risk, 'stored_beta_factor_risk', lambda: None)
     monkeypatch.setattr(charts, 'build_kpi_cards', lambda *a, **k: {'long': 1.0, 'short': 2.0, 'net': -1.0, 'dv01': 0.5})
     assert c.get('/m/api/risk').status_code == 401
-    j = c.get('/m/api/risk?book=alpha&pos=substitute&dv01=bogus', headers=h).get_json()
-    assert seen == {'nb': 'alpha', 'nv': 'substitute', 'db': 'alpha', 'dv': 'net'}      # unknown view -> net
+    j = c.get('/m/api/risk?book=alpha&pos=substitute', headers=h).get_json()
+    assert seen == {'nb': 'alpha', 'nv': 'substitute'}
     assert j['netpos']['data'][0]['type'] == 'bar' and j['kpis']['dv01'] == 0.5
     assert j['subs'][0]['substitutes'][0]['code'] == 'CGB5Y'
     assert j['plotly'] == f"/m/vendor/{mobile.plotly_js_name()}"

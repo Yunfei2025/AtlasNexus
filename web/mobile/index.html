@@ -173,7 +173,7 @@ nav .badge { position: absolute; top: 0; right: 4px; background: var(--red); col
   if (qs.get('t')) localStorage.setItem(TOKEN_KEY, qs.get('t'));
   var token = cleanToken(localStorage.getItem(TOKEN_KEY));
   var startTab = (location.hash || '').slice(1);
-  var S = { tab: ['desk', 'positions', 'risk', 'alerts'].indexOf(startTab) >= 0 ? startTab : 'desk', snap: null, pick: null, minutes: 10, risk: { book: 'mixed', pos: 'net', dv01: 'net', data: null, busy: false }, busy: false, editing: false, lastLoad: 0 };
+  var S = { tab: ['desk', 'positions', 'risk', 'alerts'].indexOf(startTab) >= 0 ? startTab : 'desk', snap: null, pick: null, minutes: 10, risk: { book: 'mixed', pos: 'net', data: null, busy: false }, busy: false, editing: false, lastLoad: 0 };
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); };
@@ -428,7 +428,7 @@ nav .badge { position: absolute; top: 0; right: 4px; background: var(--red); col
   function loadRisk() {
     var R = S.risk; if (R.busy) return;
     R.busy = true; R.error = null; renderRisk();
-    api('risk?book=' + R.book + '&pos=' + R.pos + '&dv01=' + R.dv01)
+    api('risk?book=' + R.book + '&pos=' + R.pos)
       .then(function (j) { if (j.error) throw new Error(j.error); R.data = j; R.at = new Date(); return ensurePlotly(j.plotly); })
       .catch(function (e) { R.error = e.message; })
       .then(function () { R.busy = false; renderRisk(); });
@@ -513,8 +513,7 @@ nav .badge { position: absolute; top: 0; right: 4px; background: var(--red); col
         '<div class="plot" id="plot-netpos"></div></div>');
       if (R.pos === 'substitute' || (d.subs && d.subs.length)) out.push(subsCard(d.subs));
       out.push('<h2><span>DV01 duration ladder</span><span>MM/bp</span></h2>');
-      out.push('<div class="ctl">' + seg('dv01', [['net', 'Net'], ['gross', 'Gross'], ['substitute', 'Executable']], R.dv01) + '</div>');
-      out.push('<div class="card chart-card">' + exec(R.dv01) + '<div class="plot" id="plot-dv01"></div></div>');
+      out.push('<div class="card chart-card"><div class="m" style="font-size:11px;margin:0 8px 6px">Executable, combined book.</div><div class="plot" id="plot-dv01"></div></div>');
       out.push('<h2><span>Factor risk attribution</span><span>stored Beta book</span></h2>');
       out.push('<div class="card chart-card"><div class="plot" id="plot-factor"></div></div>');
       out.push('<div class="m" style="font-size:11px;padding:4px 4px 10px">' + d.n_beta + ' beta · ' + d.n_alpha + ' alpha positions, from the books as last saved on the desk · ' +

@@ -288,22 +288,21 @@ def _fig(fig):
     return json.loads(pio.to_json(fig, validate=False))
 
 
-def risk_snapshot(book='mixed', pos_view='net', dv01_view='net'):
-    """KPIs, the position and DV01 charts for one book / view, the factor chart (stored Beta book) and the
+def risk_snapshot(book='mixed', pos_view='net'):
+    """KPIs, the position chart for one book / view, the executable DV01 ladder, the factor chart (stored Beta book) and the
     short substitutions: the same functions as the desktop Risk subtab (risk_figures, build_kpi_cards)."""
     from web.tabs.risk.beta_factor_risk import stored_beta_factor_risk
     from web.tabs.risk.charts import build_factor_risk_fig, build_kpi_cards
     from web.tabs.risk.dashboard import build_risk_positions, risk_figures
     book = book if book in RISK_BOOKS else 'mixed'
     pos_view = pos_view if pos_view in RISK_VIEWS else 'net'
-    dv01_view = dv01_view if dv01_view in RISK_VIEWS else 'net'
     pos = build_risk_positions()
-    out = {'book': book, 'pos_view': pos_view, 'dv01_view': dv01_view,
+    out = {'book': book, 'pos_view': pos_view,
            'n_beta': len(pos['beta_rows']), 'n_alpha': len(pos['alpha_rows'])}
     if not pos['beta_rows'] and not pos['alpha_rows']:
         out['empty'] = "No positions found: run analysis (Beta) or optimization (Alpha) on the desk first."
         return out
-    figs = risk_figures(pos, book, pos_view, book, dv01_view)
+    figs = risk_figures(pos, book, pos_view)
     try:
         factor_df = stored_beta_factor_risk()
     except Exception:
@@ -377,8 +376,7 @@ def register_mobile(server):
     def _m_risk():
         guard()
         try:
-            out = risk_snapshot(request.args.get('book', 'mixed'), request.args.get('pos', 'net'),
-                                request.args.get('dv01', 'net'))
+            out = risk_snapshot(request.args.get('book', 'mixed'), request.args.get('pos', 'net'))
         except Exception as e:
             logger.exception("mobile risk snapshot failed")
             return jsonify({'error': str(e)}), 500

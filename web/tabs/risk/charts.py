@@ -22,9 +22,9 @@ _NET_ALPHA_SHORT = TOKENS["red"]      # pure alpha short -> red
 _NET_MIXED_LONG = "#41b078"           # mixed long -> green
 _NET_MIXED_SHORT = TOKENS["red"]
 
-_DV01_BONDS = TOKENS["blue"]
-_DV01_SWAPS = TOKENS["cyan"]
-_DV01_FUTURES = TOKENS["amber"]
+# fixed colour per DV01 ladder category, in stacking order (checked for colour-blind separation on the dark card)
+_DV01_COLORS = {"CGB": "#3987e5", "CDB": "#199e70", "LGB": "#c98500", "NCD": "#d55181",
+                "Other bonds": "#8b93a7", "Swaps": "#9085e9", "Futures": "#d95926"}
 _DV01_LADDER_HOVER = "%{x} %{fullData.name}: %{y:+,.2f} MM/bp<extra></extra>"
 
 _FACTOR_AMBER = TOKENS["amber"]
@@ -223,48 +223,9 @@ def build_gross_position_fig(gross: dict) -> go.Figure:
     return fig
 
 
-def build_dv01_ladder_gross_fig(kt_long: dict, kt_short: dict, tenor_order: list[str]) -> go.Figure:
-    """GROSS DV01 ladder: long DV01 stacks up, short DV01 stacks down, per tenor and bucket.
-    The label above each tenor shows gross (long + |short|) and net."""
-    tenors = [t for t in tenor_order if t in kt_long or t in kt_short]
-    fig = go.Figure()
-
-    def side(grid, t, col):
-        return float(grid.get(t, {}).get(col, 0.0))
-
-    has_any = any(abs(side(g, t, c)) > 1e-8 for t in tenors for g in (kt_long, kt_short)
-                  for c in ("Bonds", "Swaps", "Futures", "Other"))
-    if not tenors or not has_any:
-        fig.update_layout(**_base_layout(height=290))
-        fig.add_annotation(text="No rate positions found.", showarrow=False, font={"color": TOKENS["muted"]})
-        return fig
-
-    colors = {"Bonds": _DV01_BONDS, "Swaps": _DV01_SWAPS, "Futures": _DV01_FUTURES}
-    for col, color in colors.items():
-        fig.add_trace(go.Bar(name=f"{col} long", legendgroup=col, x=tenors, y=[side(kt_long, t, col) for t in tenors],
-                             marker_color=color, opacity=0.9, hovertemplate=_DV01_LADDER_HOVER))
-        fig.add_trace(go.Bar(name=f"{col} short", legendgroup=col, x=tenors, y=[side(kt_short, t, col) for t in tenors],
-                             marker_color=color, opacity=0.5, marker_pattern_shape="/",
-                             hovertemplate=_DV01_LADDER_HOVER))
-    fig.update_layout(**_base_layout(
-        height=290, barmode="relative", bargap=0.36,
-        legend={**PLOTLY_LAYOUT_DEFAULTS["legend"], "orientation": "h", "y": -0.22, "x": 0.5, "xanchor": "center"},
-        margin={"t": 30, "b": 40, "l": 44, "r": 16},
-    ))
-    fig.update_yaxes(title_text="MM/bp (long up, short down)")
-    for t in tenors:
-        lo = sum(max(side(kt_long, t, c), 0.0) for c in ("Bonds", "Swaps", "Futures", "Other"))
-        sh = sum(min(side(kt_short, t, c), 0.0) for c in ("Bonds", "Swaps", "Futures", "Other"))
-        if abs(lo) + abs(sh) < 1e-8:
-            continue
-        fig.add_annotation(x=t, y=lo, text=f"gross {lo + abs(sh):.2f}<br>net {lo + sh:+.2f}", showarrow=False,
-                           yshift=14, font={"size": 9, "color": TOKENS["muted"]})
-    return fig
-
-
 def build_dv01_ladder_fig(kt_grid: dict, tenor_order: list[str], actual: dict | None = None,
                           actual_note: str = '') -> go.Figure:
-    """Stacked vertical bar chart: DV01 (MM/bp) by tenor, split Bonds/Swaps/Futures. With ``actual`` (same shape,
+    """Stacked vertical bar chart: DV01 (MM/bp) by tenor, split CGB/CDB/LGB/NCD/Other bonds/Swaps/Futures. With ``actual`` (same shape,
     from the inventory) each tenor has two stacks side by side: target solid, actual hatched."""
     tenors = [t for t in tenor_order if t in kt_grid]
     has_any_rate_position = any(
@@ -279,21 +240,21 @@ def build_dv01_ladder_fig(kt_grid: dict, tenor_order: list[str], actual: dict | 
                             font={"color": TOKENS["muted"]})
         return fig
 
-    bonds = [kt_grid[t]["Bonds"] for t in tenors]
-    swaps = [kt_grid[t]["Swaps"] for t in tenors]
-    futures = [kt_grid[t]["Futures"] for t in tenors]
-    totals = [round(kt_grid[t]["Bonds"] + kt_grid[t]["Swaps"] + kt_grid[t]["Futures"]
-                     + kt_grid[t]["Other"], 4) for t in tenors]
+    totals = [round(sum(kt_grid[t].values()), 4) for t in tenors]
+    used = [c for c in _DV01_COLORS
+            if any(abs(g.get(t, {}).get(c, 0.0)) > 1e-8 for g in (kt_grid, actual or {}) for t in tenors)]
 
     side = {"offsetgroup": "target"} if actual is not None else {}
     suffix = " target" if actual is not None else ""
-    for name, ys, color in (("Bonds", bonds, _DV01_BONDS), ("Swaps", swaps, _DV01_SWAPS),
-                            ("Futures", futures, _DV01_FUTURES)):
-        fig.add_trace(go.Bar(name=name + suffix, legendgroup=name, x=tenors, y=ys, marker_color=color, opacity=0.9,
-                             hovertemplate=_DV01_LADDER_HOVER, **side))
+    for name in used:
+        # one legend entry per category; the "solid = target, hatched = actual" line says which stack is which
+        fig.add_trace(go.Bar(name=name + suffix, legendgroup=name, x=tenors,
+                             y=[kt_grid[t].get(name, 0.0) for t in tenors], marker_color=_DV01_COLORS[name],
+                             opacity=0.9, hovertemplate=_DV01_LADDER_HOVER, **side))
     if actual is not None:
-        for name, color in (("Bonds", _DV01_BONDS), ("Swaps", _DV01_SWAPS), ("Futures", _DV01_FUTURES)):
-            fig.add_trace(go.Bar(name=name + " actual", legendgroup=name, offsetgroup="actual", x=tenors,
+        for name in used:
+            color = _DV01_COLORS[name]
+            fig.add_trace(go.Bar(name=name + " actual", legendgroup=name, showlegend=False, offsetgroup="actual", x=tenors,
                                  y=[actual.get(t, {}).get(name, 0.0) for t in tenors],
                                  marker={"color": color, "opacity": 0.35, "line": {"color": color, "width": 1.5},
                                          "pattern": {"shape": "/", "fgcolor": color, "size": 6}},

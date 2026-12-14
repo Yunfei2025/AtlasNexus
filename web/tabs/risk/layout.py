@@ -377,32 +377,7 @@ def build_risk_layout():
                         html.Div([
                             html.Div("DV01 Duration Ladder (MM/bp)", className='risk-panel-header',
                                      style={'borderBottom': 'none', 'marginBottom': 0, 'paddingBottom': 0}),
-                            html.Div([
-                                dcc.Dropdown(
-                                    id='risk-dv01-view',
-                                    options=[
-                                        {'label': 'Net', 'value': 'net'},
-                                        {'label': 'Gross', 'value': 'gross'},
-                                        {'label': 'Substitute (executable)', 'value': 'substitute'},
-                                    ],
-                                    value='net',
-                                    clearable=False,
-                                    searchable=False,
-                                    style={'minWidth': '170px', 'fontSize': '11px'},
-                                ),
-                                dcc.Dropdown(
-                                    id='risk-dv01-book-filter',
-                                    options=[
-                                        {'label': 'Mixed', 'value': 'mixed'},
-                                        {'label': 'Beta', 'value': 'beta'},
-                                        {'label': 'Alpha', 'value': 'alpha'},
-                                    ],
-                                    value='mixed',
-                                    clearable=False,
-                                    searchable=False,
-                                    style={'minWidth': '120px', 'fontSize': '11px'},
-                                ),
-                            ], style={'display': 'flex', 'gap': '8px'}),
+                            html.Div("Executable · combined book", style={'color': THEME['text_sub'], 'fontSize': '11px'}),
                         ], style={'display': 'flex', 'justifyContent': 'space-between', 'alignItems': 'center', 'gap': '10px',
                                   'marginBottom': '12px', 'paddingBottom': '8px', 'borderBottom': '1px solid var(--border-subtle)'}),
                         html.Div(id='risk-dv01-container',

@@ -21,11 +21,11 @@ from web.tabs.beta.callbacks._common import (
     _SUMMARY_BETA_PARQUET,
     _BETA_BOOK_POSITIONS_PARQUET,
 )
+from .actual_dv01 import LADDER_COLS, load_bond_typer
 from .charts import (
     build_net_position_fig,
     build_gross_position_fig,
     build_dv01_ladder_fig,
-    build_dv01_ladder_gross_fig,
     build_factor_risk_fig,
     build_kpi_cards,
     build_kpi_strip,
@@ -97,7 +97,8 @@ def build_risk_positions() -> dict:
         'ICP':         'Swaps',
         'NetBasis':    'Futures', 'TermBasis': 'Futures', 'FuturesSwap': 'Futures',
     }
-    _KT_COLS = ['Bonds', 'Swaps', 'Futures', 'Other']
+    _KT_COLS = LADDER_COLS + ['Other']
+    bond_type = load_bond_typer()
 
     # ── Net position by instrument: signed capital (MM CNY) per code ──────
     # Beta Book positions are long-short (negative capital = short); Alpha Book legs are
@@ -128,9 +129,6 @@ def build_risk_positions() -> dict:
 
     # ── Load Beta positions (saved book; legacy positions file fallback) ──
     beta_rows, kt_grid = [], {t: {c: 0.0 for c in _KT_COLS} for t in _TENOR_ORDER}
-    # Separate book-specific risk ladders for dropdown filtering.
-    kt_grid_beta = {t: {c: 0.0 for c in _KT_COLS} for t in _TENOR_ORDER}
-    kt_grid_alpha = {t: {c: 0.0 for c in _KT_COLS} for t in _TENOR_ORDER}
     # long / short DV01 kept apart for the GROSS ladder: kt_split[book][side][tenor][col]
     kt_split = {b: {sd: {t: {c: 0.0 for c in _KT_COLS} for t in _TENOR_ORDER}
                     for sd in ('long', 'short')} for b in ('beta', 'alpha')}
@@ -212,9 +210,8 @@ def build_risk_positions() -> dict:
                 # by duration (~0.92 x tenor) so its DV01 is not dropped from the ladder / KPI
                 tenor = _dur_to_tenor(_tenor_str_to_years(sector.upper()) * 0.92)
             if tenor and dv01_mm != 0.0:
-                col = 'Bonds'
+                col = bond_type(instrument)
                 kt_grid[tenor][col] = round(kt_grid[tenor][col] + dv01_mm, 4)
-                kt_grid_beta[tenor][col] = round(kt_grid_beta[tenor][col] + dv01_mm, 4)
                 _kt_gross('beta', tenor, col, dv01_mm)
                 _kt_code(instrument, tenor, col, dv01_mm)
     except Exception:
@@ -225,7 +222,10 @@ def build_risk_positions() -> dict:
     _alpha_snap_cache: dict = {}
 
     def _leg_bucket(leg_code: str, spread_type: str) -> str:
-        return 'Swaps' if _irs_tenor_from_leg(leg_code) else _ALPHA_COL.get(spread_type, 'Other')
+        if _irs_tenor_from_leg(leg_code):
+            return 'Swaps'
+        col = _ALPHA_COL.get(spread_type, 'Other')
+        return bond_type(leg_code) if col == 'Bonds' else col
 
     alpha_rows = []
     alpha_trade_legs: list = []        # per trade: [(leg code, signed notional)], for Alpha margin
@@ -369,12 +369,13 @@ def build_risk_positions() -> dict:
                         leg_entries.append((tenor3, leg3_dv01, _leg_bucket(leg3, stype), leg3))
                     if not leg_entries:
                         col = _ALPHA_COL.get(stype, 'Other')
+                        if col == 'Bonds':      # no leg to classify: by the spread's curve
+                            col = 'CGB' if stype.startswith('TBond') else 'CDB' if stype.startswith(('CBond', 'CDB')) else 'Other bonds'
                         leg_entries.append((_dur_to_tenor(duration), dv01_mm * dir_sign, col, ''))
 
                     for tenor, contrib, col, _code in leg_entries:
                         _kt_code(_code, tenor, col, contrib)
                         kt_grid[tenor][col] = round(kt_grid[tenor][col] + contrib, 4)
-                        kt_grid_alpha[tenor][col] = round(kt_grid_alpha[tenor][col] + contrib, 4)
                         _kt_gross('alpha', tenor, col, contrib)
         except Exception:
             pass
@@ -391,21 +392,21 @@ def build_risk_positions() -> dict:
     return {
         'beta_rows': beta_rows, 'alpha_rows': alpha_rows, 'alpha_margin': alpha_margin,
         'net_pos': net_pos, 'gross_pos': gross_pos,
-        'kt_grid': kt_grid, 'kt_grid_beta': kt_grid_beta, 'kt_grid_alpha': kt_grid_alpha,
+        'kt_grid': kt_grid,
         'kt_split': kt_split, 'tenor_order': _TENOR_ORDER, 'kt_cols': _KT_COLS,
-        'code_kt': code_kt, 'dur_to_tenor': _dur_to_tenor,
+        'code_kt': code_kt, 'dur_to_tenor': _dur_to_tenor, 'bond_type': bond_type,
         'otr_cgb': _ld.get('otr_cgb', {}),
     }
 
 
-def risk_figures(pos: dict, netpos_filter='mixed', netpos_view='net', dv01_filter='mixed', dv01_view='net') -> dict:
+def risk_figures(pos: dict, netpos_filter='mixed', netpos_view='net') -> dict:
     """The Risk subtab's two book-filtered charts for build_risk_positions() output, as Plotly figures, plus the
-    short substitutions: {'netpos', 'dv01', 'subs'}. Books: mixed / beta / alpha; views: net / gross / substitute
-    (executable: the combined book with disallowed shorts moved to their substitutes, book filter ignored).
+    short substitutions: {'netpos', 'dv01', 'subs'}. The position chart takes a book (mixed / beta / alpha) and a view
+    (net / gross / substitute); the DV01 ladder is always executable: the combined book with disallowed shorts moved
+    to their substitutes.
     Shared by the desktop Risk subtab and the phone app (web/services/mobile.py)."""
     net_pos, gross_pos = pos['net_pos'], pos['gross_pos']
-    kt_grid, kt_grid_beta, kt_grid_alpha = pos['kt_grid'], pos['kt_grid_beta'], pos['kt_grid_alpha']
-    kt_split, _TENOR_ORDER, _KT_COLS = pos['kt_split'], pos['tenor_order'], pos['kt_cols']
+    kt_grid, _TENOR_ORDER = pos['kt_grid'], pos['tenor_order']
     _pos = pos
 
     # ── Net position by instrument chart (book-filtered) ─────────────────
@@ -469,69 +470,32 @@ def risk_figures(pos: dict, netpos_filter='mixed', netpos_view='net', dv01_filte
         netpos_fig = build_gross_position_fig(gross_view)
     else:
         netpos_fig = build_net_position_fig(net_pos_view)
-    # ── DV01 Duration Ladder chart (book-filtered) ───────────────────────
-    _dv01_mode = (dv01_filter or 'mixed').lower()
-    if _dv01_mode == 'beta':
-        kt_grid_view = kt_grid_beta
-    elif _dv01_mode == 'alpha':
-        kt_grid_view = kt_grid_alpha
-    else:
-        kt_grid_view = kt_grid
-
-    # Actual DV01 from the inventory. It cannot be split into Beta / Alpha, so it is shown on the combined book only.
+    # ── DV01 Duration Ladder chart: the executable book ──────────────────
+    # Each substituted short leaves the ladder where it was booked and its substitute (pay FR007 / short CGB) enters
+    # at its own tenor. Actual DV01 is from the inventory, which cannot be split into Beta / Alpha.
+    sub_grid = {t: dict(kt_grid[t]) for t in _TENOR_ORDER}
+    for r in _short_subs:
+        if not r['substitutes']:
+            continue
+        for (t, c), v in _pos['code_kt'].get(r['code'], {}).items():
+            sub_grid[t][c] = round(sub_grid[t][c] - v, 4)
+        for s in r['substitutes']:
+            t = _pos['dur_to_tenor'](float(s['tenor']))
+            c = 'Swaps' if s['kind'] == 'IRS' else _pos['bond_type'](s['code'])
+            sub_grid[t][c] = round(sub_grid[t][c] + s['dv01'], 4)
     actual_grid = None
-    if (dv01_view or 'net').lower() != 'gross' and (_dv01_mode == 'mixed' or (dv01_view or '').lower() == 'substitute'):
-        try:
-            from .actual_dv01 import load_actual_grid
-            actual_grid, _ = load_actual_grid(_pos)
-        except Exception:
-            logging.getLogger(__name__).exception('actual DV01 not available')
-    actual_note = '' if actual_grid is not None else 'actual DV01 is shown for Mixed (Net or Substitute) only'
-
-    if (dv01_view or 'net').lower() == 'substitute':
-        # Executable book: each substituted short leaves the ladder where it was
-        # booked and its substitute (pay FR007 / short CGB) enters at its own
-        # tenor. Combined book only -- the book filter is ignored, as in Net Position.
-        sub_grid = {t: dict(kt_grid[t]) for t in _TENOR_ORDER}
-        for r in _short_subs:
-            if not r['substitutes']:
-                continue
-            for (t, c), v in _pos['code_kt'].get(r['code'], {}).items():
-                sub_grid[t][c] = round(sub_grid[t][c] - v, 4)
-            for s in r['substitutes']:
-                t = _pos['dur_to_tenor'](float(s['tenor']))
-                c = 'Swaps' if s['kind'] == 'IRS' else 'Bonds'
-                sub_grid[t][c] = round(sub_grid[t][c] + s['dv01'], 4)
-        dv01_fig = build_dv01_ladder_fig(sub_grid, _TENOR_ORDER, actual_grid)
-    elif (dv01_view or 'net').lower() == 'gross':
-        def _kt_side(side):
-            books = ['beta'] if _dv01_mode == 'beta' else ['alpha'] if _dv01_mode == 'alpha' else ['beta', 'alpha']
-            return {t: {c: sum(kt_split[b][side][t][c] for b in books) for c in _KT_COLS} for t in _TENOR_ORDER}
-        dv01_fig = build_dv01_ladder_gross_fig(_kt_side('long'), _kt_side('short'), _TENOR_ORDER)
-    else:
-        dv01_fig = build_dv01_ladder_fig(kt_grid_view, _TENOR_ORDER, actual_grid, actual_note)
+    try:
+        from .actual_dv01 import load_actual_grid
+        actual_grid, _ = load_actual_grid(_pos)
+    except Exception:
+        logging.getLogger(__name__).exception('actual DV01 not available')
+    dv01_fig = build_dv01_ladder_fig(sub_grid, _TENOR_ORDER, actual_grid,
+                                     '' if actual_grid is not None else 'actual DV01 is not available')
     return {'netpos': netpos_fig, 'dv01': dv01_fig, 'subs': _short_subs}
 
 
 def register_risk_dashboard_callbacks(app):
     """Register Summary > Risk subtab callbacks."""
-
-    @app.callback(
-        [Output('risk-netpos-book-filter', 'value'),
-         Output('risk-dv01-book-filter', 'value')],
-        [Input('risk-netpos-book-filter', 'value'),
-         Input('risk-dv01-book-filter', 'value')],
-        prevent_initial_call=True,
-    )
-    def _sync_risk_book_filters(netpos_value, dv01_value):
-        triggered = dash.ctx.triggered_id
-        if triggered == 'risk-netpos-book-filter':
-            value = (netpos_value or 'mixed').lower()
-            return value, value
-        if triggered == 'risk-dv01-book-filter':
-            value = (dv01_value or 'mixed').lower()
-            return value, value
-        raise dash.exceptions.PreventUpdate
 
     # ── Risk subtab: inventory + factor exposure + key-term DV01 ladder ─────────
     @app.callback(
@@ -545,20 +509,17 @@ def register_risk_dashboard_callbacks(app):
          Input('risk-refresh-btn', 'n_clicks'),
          Input('allocation-results-store', 'data'),
          Input('risk-netpos-book-filter', 'value'),
-         Input('risk-dv01-book-filter', 'value'),
          Input('risk-inventory-expanded', 'data'),
-         Input('risk-netpos-view', 'value'),
-         Input('risk-dv01-view', 'value')],
+         Input('risk-netpos-view', 'value')],
         prevent_initial_call=False,
     )
-    def update_risk_tables(tab_value, _n_clicks, allocation_results_data, netpos_filter, dv01_filter, inventory_expanded,
-                           netpos_view='net', dv01_view='net'):
+    def update_risk_tables(tab_value, _n_clicks, allocation_results_data, netpos_filter, inventory_expanded,
+                           netpos_view='net'):
         if tab_value != 'risk':
             raise dash.exceptions.PreventUpdate
 
         _triggered = dash.ctx.triggered_id
-        _chart_only_trigger = _triggered in {'risk-netpos-book-filter', 'risk-dv01-book-filter',
-                                             'risk-netpos-view', 'risk-dv01-view'}
+        _chart_only_trigger = _triggered in {'risk-netpos-book-filter', 'risk-netpos-view'}
 
         def _no_data_div(msg):
             return html.Div(msg, style={'color': THEME['text_sub'], 'fontStyle': 'italic',
@@ -615,7 +576,7 @@ def register_risk_dashboard_callbacks(app):
             else build_inventory_summary(beta_rows, alpha_rows)
         )
 
-        figs = risk_figures(_pos, netpos_filter, netpos_view, dv01_filter, dv01_view)
+        figs = risk_figures(_pos, netpos_filter, netpos_view)
         _short_subs = figs['subs']
         netpos_graph = html.Div([
             dcc.Graph(figure=figs['netpos'], config={'displayModeBar': False}),
