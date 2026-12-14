@@ -76,16 +76,13 @@ def test_gross_position_chart_keeps_long_and_short_apart():
     assert build_gross_position_fig({}).layout.annotations                       # empty -> message, no crash
 
 
-def test_gross_dv01_ladder_and_kpi():
-    from web.tabs.risk.charts import build_dv01_ladder_gross_fig, build_kpi_cards, build_kpi_strip
-    long_g = {'5Y': {'Bonds': 0.27, 'Swaps': 0.0, 'Futures': 0.0, 'Other': 0.0},
-              '10Y': {'Bonds': 0.0, 'Swaps': 0.0, 'Futures': 0.2, 'Other': 0.0}}
-    short_g = {'10Y': {'Bonds': -0.4, 'Swaps': 0.0, 'Futures': -0.1, 'Other': 0.0}}
-    fig = build_dv01_ladder_gross_fig(long_g, short_g, ['5Y', '10Y'])
-    labels = [a.text for a in fig.layout.annotations]
-    assert 'gross 0.70<br>net -0.30' in labels                                   # 10Y: 0.2 long vs 0.5 short
-    kpis = build_kpi_cards({'X': {'Beta': 100.0, 'Alpha': 0.0}}, {'5Y': {'Bonds': 0.27}, '10Y': {'Bonds': -0.4}},
+def test_gross_dv01_kpi():
+    from web.tabs.risk.charts import build_kpi_cards, build_kpi_strip
+    long_g = {'5Y': {'CGB': 0.27, 'Swaps': 0.0, 'Futures': 0.0, 'Other': 0.0},
+              '10Y': {'CGB': 0.0, 'Swaps': 0.0, 'Futures': 0.2, 'Other': 0.0}}
+    short_g = {'10Y': {'CGB': -0.4, 'Swaps': 0.0, 'Futures': -0.1, 'Other': 0.0}}
+    kpis = build_kpi_cards({'X': {'Beta': 100.0, 'Alpha': 0.0}}, {'5Y': {'CGB': 0.27}, '10Y': {'CGB': -0.4}},
                            ['5Y', '10Y'], {'beta': {'long': long_g, 'short': short_g}})
     assert kpis['dv01'] == pytest.approx(-0.13) and kpis['gross_dv01'] == pytest.approx(0.97)
     assert 'gross 0.97' in str(build_kpi_strip(kpis))
-    assert 'gross_dv01' not in build_kpi_cards({}, {'5Y': {'Bonds': 0.1}}, ['5Y'])   # old call style unchanged
+    assert 'gross_dv01' not in build_kpi_cards({}, {'5Y': {'CGB': 0.1}}, ['5Y'])   # old call style unchanged
