@@ -15,7 +15,6 @@ from .enforcement import register_enforcement_callbacks
 def register_alpha_callbacks(app) -> None:
     """Register every callback used by the Alpha Book tabs."""
     register_candidate_callbacks(app)
-    register_saved_positions_callbacks(app)
     register_portfolio_callbacks(app)
     register_backtest_callbacks(app)
     register_enforcement_callbacks(app)

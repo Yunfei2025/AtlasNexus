@@ -121,6 +121,10 @@ app = _Dash(
 
 app.title = "AtlasNexus"
 
+from web.services.dash_callback_guard import register_callback_guard
+
+register_callback_guard(app)
+
 
 @app.server.after_request
 def _disable_http_cache(response):
