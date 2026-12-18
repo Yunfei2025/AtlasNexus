@@ -127,11 +127,11 @@ def _date(v) -> pd.Timestamp | None:
 
 
 def _snap_time(v) -> pd.Timestamp | None:
-    """A snapshot's as_of: a date alone is the close of that trading day, so it already holds that day's trades."""
+    """A snapshot's as_of: a date alone is the opening inventory for that date."""
     t = _date(v)
     if t is None:
         return None
-    return t + _DAY_END if t == t.normalize() else t
+    return t if t == t.normalize() else t
 
 
 def _known_codes(extra=()) -> set[str]:
@@ -226,7 +226,7 @@ def make_template(path: Path = WORKBOOK, labels: list[str] | None = None, bonds:
         'Bonds: your bond inventory from the internal system. instrument = the curve label a bond belongs to (LGB10Y, '
         'NCD1Y, MTN3Y), several rows may share one: NCD1Y / 112604058.IB and NCD1Y / 112604055.IB. Leave it blank for '
         'CGB / CDB bonds. A label with no code books the total on the label. notional_mm: long +, short -. open_ytm (%) is used for '
-        'the P&L. Type as_of once: it applies to the rows below. A date with no time = close of that trading day '
+        'the P&L. Type as_of once: it applies to the rows below the date. A date with no time = close of that trading day '
         '(contains that day\'s trades; the next day\'s trades add to it); add a time for a snapshot taken during the day. It is the whole bond book: a bond or label '
         'not listed (or with no notional) is 0 from that date.',
         'Swaps: DV01 per contract from the internal system, e.g. FR007S5Y.IR 100. dv01_k in k CNY/bp, receive fixed '
@@ -302,7 +302,7 @@ def _read_sheets(path: Path) -> dict[str, pd.DataFrame]:
     return _normalize(out)
 
 
-_NAMED = re.compile(r'^(.*?)\s*[(（]\s*([0-9A-Za-z]+(?:\.[A-Za-z]{2,3})?)\s*[)）]\s*$')   # 26国开10(260210)
+_NAMED = re.compile(r'^(.*?)\s*[(（]\s*([0-9A-ZaZ]+(?:\.[A-Za-z]{2,3})?)\s*[)）]\s*$')   # 26国开10(260210)
 _BARE = re.compile(r'^\d{6,9}$')                                            # 260210, 112602142
 _SWAP_ALIAS = {'CNR007_IRS': 'FR007S', 'FR007_IRS': 'FR007S', 'SHIB3M_IRS': 'SHI3MS', 'SHIBOR3M_IRS': 'SHI3MS'}
 _SWAP_NAME = re.compile(r'^([A-Z0-9_]+?)\s*(\d+)([DWMY])$', re.IGNORECASE)
@@ -706,6 +706,7 @@ def _trades_from_exports(files_: list[Path], names: dict[str, str], banks: dict[
                          problems: list[str]) -> tuple[list[dict], set[str]]:
     """Every trade in the broker exports -> (trades, new NCD codes built from their names)."""
     out, new_ncd = [], set()
+    seen_export_ids: dict[str, dict] = {}
     for f in files_:
         try:
             xl = pd.ExcelFile(f)
@@ -739,7 +740,17 @@ def _trades_from_exports(files_: list[Path], names: dict[str, str], banks: dict[
             if when == when.normalize():
                 when = when + _MIDDAY
             tid = f'{g("broker") or ""}-{g("id")}' if g('id') is not None else None
-            out.append(_trade(when, side, code, qty / 100.0, _num(g('price')), g('cpty'), '', tid, f.name))
+            trade = _trade(when, side, code, qty / 100.0, _num(g('price')), g('cpty'), '', tid, f.name)
+            if tid:
+                prior = seen_export_ids.get(trade['key'])
+                payload = (trade['when'], trade['code'], trade['qty'], trade['price'])
+                if prior is not None:
+                    prior_payload = (prior['when'], prior['code'], prior['qty'], prior['price'])
+                    if payload != prior_payload:
+                        problems.append(f'{line}: repeated trade ID {tid} has conflicting details, kept the first')
+                    continue
+                seen_export_ids[trade['key']] = trade
+            out.append(trade)
     return out, new_ncd
 
 

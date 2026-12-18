@@ -312,13 +312,13 @@ def test_internal_layout_and_broker_export(tmp_files):
     assert r2.new_trades == 0 and r2.new_snapshot_lines == 0 and r2.swap_lines == 0
 
 
-def test_snapshot_date_alone_is_close_of_that_day(tmp_files):
+def test_snapshot_date_alone_is_opening_of_that_day(tmp_files):
     wb = tmp_files / 'inv.xlsx'
     _book(wb, Bonds=[[20261207, None, 'A.IB', 400, None]],
-          Trades=[[None, 20261207, '10:00', 'B', 'A.IB', 50, None, None, None],    # inside the 12-07 close
-                  [None, 20261208, '10:00', 'B', 'A.IB', 30, None, None, None]])   # after it
+          Trades=[[None, 20261207, '10:00', 'S', 'A.IB', 50, None, None, None],
+                  [None, 20261208, '10:00', 'B', 'A.IB', 30, None, None, None]])
     F.import_files({'A.IB': {'holding': 0.0}}, wb, tmp_files / 'none.txt')
-    assert L.holdings()['A.IB'] == 430
+    assert L.holdings()['A.IB'] == 380
 
 
 def test_bonds_sheet_is_the_whole_book(tmp_files):
@@ -345,3 +345,17 @@ def test_bond_codes_file_recodes_a_position_booked_by_name(tmp_files):
     assert F.load_code_map() == [{'instrument': 'LGB5Y', 'code': 'B.IB'}]
     res, state = F.import_files({'26X09': {'holding': 50, 'open_px': 1.9}})
     assert '26X09' not in state and state['2605001.IB'] == {'open_px': 1.9}
+
+
+def test_overlapping_broker_exports_deduplicate_same_trade(tmp_files):
+    trade_dir = tmp_files / 'trade'
+    trade_dir.mkdir()
+    _export(trade_dir / 'trade_1217.xlsx', [
+        ['中诚', '10119', '2026-12-17 17:42:24', '260208.IB', '买入', 1.36, 1000, 'X', None],
+    ])
+    _export(trade_dir / 'trade_1218.xlsx', [
+        ['中诚', '10119', '2026-12-17 17:42:24', '260208.IB', '买入', 1.36, 1000, 'X', None],
+    ])
+    problems = []
+    trades, _ = F._trades_from_exports(F.trade_files(trade_dir), {}, F._NCD_BANKS, problems)
+    assert len(trades) == 1 and not problems
