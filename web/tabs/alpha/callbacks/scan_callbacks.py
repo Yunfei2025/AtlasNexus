@@ -18,6 +18,7 @@ from ..data import THEME, ZSCORE_ENTRY_THRESHOLD, TREND_ROUTED_INSTRUMENTS, _get
 from ..scoring import compute_scan_score
 from .backtest_state import backtest_open_direction, short_allowed
 from .core_positions import get_open_core_positions
+from .held_positions import get_open_backtest_positions
 from .helpers import (
     _ALPHA_CORR_COLORSCALE,
     _apply_seasonal_quality_gate,
@@ -68,6 +69,9 @@ def register_scan_callbacks(app) -> None:
         bad = (df['direction'].astype(str).str.strip().str.upper().eq('SELL')
                & ~df['ID'].astype(str).map(short_allowed))
         return df[~bad].copy() if bad.any() else df
+
+    # Categories of the last Scan click, so a card removal re-renders the same universe.
+    _last_scan = {'categories': None}
 
     def _render_candidates_from_df(df_input: pd.DataFrame, dismissed_core=None):
         df_input = _without_unshortable(_without_core(df_input))
@@ -335,6 +339,21 @@ def register_scan_callbacks(app) -> None:
                     )
 
                 right_cluster = [z_bar, z_label, carry_tag]
+                if row.get('held'):
+                    _pnl = row.get('open_pnl')
+                    try:
+                        _pnl_txt = f" · {float(_pnl):+.1f}bp"
+                    except (TypeError, ValueError):
+                        _pnl_txt = ''
+                    right_cluster.append(html.Span(
+                        f"HELD {row.get('days_held', '?')}d{_pnl_txt}",
+                        title=(f"Backtest has been in this trade since {row.get('entry_date', '?')} "
+                               f"(entry signal {float(row.get('entry_z_bt') or 0):+.2f}); open P&L in bp. "
+                               f"Signal now {float(row.get('signal_now') or 0):+.2f}, still beyond half the "
+                               f"{float(row.get('entry_z_thd') or 0):g} entry, so a late entry is still allowed."),
+                        style={'backgroundColor': THEME['accent'], 'color': '#000', 'fontSize': '9px',
+                               'fontWeight': 'bold', 'padding': '1px 5px', 'borderRadius': '3px',
+                               'marginLeft': '6px', 'verticalAlign': 'middle', 'cursor': 'help'}))
                 if seas_tag is not None:
                     right_cluster.append(seas_tag)
                 if trend_tag is not None:
@@ -449,7 +468,33 @@ def register_scan_callbacks(app) -> None:
                           if ('TenorSpread', str(r.get('ID') or r.get('instrument') or '')) not in _dismissed]
         open_core_cards = _signal_cards(open_core_rows) if open_core_rows else []
 
+        # Open Positions (Backtest): every OTHER tradable name the backtest is in today.
+        # The scan above only finds new entries, so a trade entered a few days ago
+        # whose signal has since faded (NCDRepo7d-1y: in at z=-2.5 on 12-14, -0.85 now)
+        # vanished from Candidates while still live in the backtest. The sweep runs in
+        # a background thread (~90s cold, cached per data date); click Scan again to refresh.
+        held_rows, held_status = [], {}
+        try:
+            from curves.refreshers.alpha import load_alpha_spreads_snapshot
+            _core_ids = {('TenorSpread', str(x.get('ID', ''))) for x in load_core_seed()}
+            held_rows, held_status = get_open_backtest_positions(
+                load_alpha_spreads_snapshot(dir_input=_get_input_dir()), _last_scan['categories'], skip=_core_ids)
+        except Exception:
+            logger.exception("Open backtest positions failed")
+        _shown_now = {(str(r.get('spread_type', '') or ''), str(r.get('ID', '') or ''))
+                      for rows in (mr_rows, trend_rows, carry_rows, event_rows) for r in rows}
+        held_rows = [r for r in held_rows
+                     if (r['spread_type'], r['ID']) not in _shown_now
+                     and (r['spread_type'], r['ID']) not in _dismissed]
+        held_rows.sort(key=lambda r: (str(r.get('spread_type')), -float(r.get('days_held') or 0)))
+        held_cards = _signal_cards(held_rows) if held_rows else []
+
         sections = []
+        if held_status.get('pending'):
+            sections.append(html.Div(
+                f"Open Positions (Backtest): checking {held_status['pending']} instrument(s) in the background"
+                f"{' ...' if held_status.get('running') else ''} -- click Scan again to refresh the list.",
+                style={'color': THEME['warning'], 'fontSize': '10px', 'fontStyle': 'italic', 'marginBottom': '8px'}))
         if open_core_cards:
             sections.append(html.Div([
                 _section_header('Open Positions (Core)', len(open_core_rows), THEME['accent']),
@@ -465,6 +510,18 @@ def register_scan_callbacks(app) -> None:
                 style={'color': THEME['text_sub'], 'fontSize': '10px', 'fontStyle': 'italic',
                        'marginBottom': '14px'},
             ))
+
+        if held_cards:
+            sections.append(html.Div([
+                _section_header('Open Positions (Backtest)', len(held_rows), THEME['accent']),
+                html.P(
+                    f"Non-Core names the backtest entered on an earlier day whose signal is still beyond half the entry "
+                    f"threshold (do-not-cross rule), so a late entry is still allowed. {held_status.get('held_total', 0) - len(held_rows)} "
+                    "more held names are past that line and omitted. HELD tag = days held and open P&L.",
+                    style={'color': THEME['text_sub'], 'fontSize': '9px', 'fontStyle': 'italic', 'marginTop': '-4px', 'marginBottom': '8px'},
+                ),
+                _three_col_grid(held_cards),
+            ], style={'marginBottom': '18px'}))
 
         if mr_cards:
             sections.append(html.Div([
@@ -557,6 +614,7 @@ def register_scan_callbacks(app) -> None:
     def scan_candidates(n_clicks, core_categories, satellite_categories, zscore_thd, direction, seasonal_prefilter, seasonal_min_consistency, seasonal_p_thresh, trend_score_min, carry_min_bp, dismissed_core):
         from .helpers import filter_core_sub_books, resolve_scan_categories
         categories, core_keep = resolve_scan_categories(core_categories, satellite_categories)
+        _last_scan['categories'] = list(categories) if categories else None
         if not n_clicks or not categories:
             return html.Div("Select spread categories and click Scan.", style={'color': THEME['text_sub']}), "", [], {}
 
@@ -602,7 +660,7 @@ def register_scan_callbacks(app) -> None:
 
         if df_all.empty:
             return (
-                html.Div(f"No candidates found (MR rows require stationary=YES, zscore≥{z_thd:g}).", style={'color': THEME['warning']}),
+                html.Div(f"No candidates found (MR rows require composite z ≥ entry_z).", style={'color': THEME['warning']}),
                 f"Scanned at {scanned_time}", [], {},
             )
 

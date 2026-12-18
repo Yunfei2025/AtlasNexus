@@ -504,7 +504,7 @@ def build_alpha_candidates(
 
 	- Limits to max ``max_per_style`` rows per style bucket (MeanReversion,
 	  Momentum, Carry, EventDriven), each bucket scored/ranked independently.
-	- MeanReversion requires stationary == "YES" (hard requirement)
+	- MeanReversion has no stationarity gate (matches the backtest entry rule)
 	- Uses historical spread time series to compute correlation (diff-based)
 	- Priority order within the Carry-eligible pool (Swap-Spread,
 	  Tenor-Spread, Bond-Futures, Futures-Swap, Bond-Swap -- Futures-Term is
@@ -585,7 +585,7 @@ def build_alpha_candidates(
 		if style_missing.any():
 			df_all.loc[style_missing, "style"] = df_all.loc[style_missing, "category"].map(cat_to_style)
 
-	# Dynamic style for mixed categories: MR if stationary, else Carry.
+	# Dynamic style: Swap/Tenor-Spread and Futures-Swap are MR (no ADF gate); Bond-Futures is Carry.
 	# Bond-Futures is always Carry (defined as carry trade in SPREAD_CATEGORIES).
 	# Futures-Term is NOT included here -- it's a static EventDriven category
 	# via cat_to_style above (calendar spread, not MR/Carry-eligible).
@@ -594,10 +594,11 @@ def build_alpha_candidates(
 		mask_dynamic = df_all["category"] == dynamic_category
 		if mask_dynamic.any():
 			df_all.loc[mask_dynamic, "style"] = "Carry"
-			if dynamic_category in _MR_ELIGIBLE_DYNAMIC and "stationary" in df_all.columns:
-				stat_mask = mask_dynamic & _stationary_yes_mask(df_all["stationary"])
-				if stat_mask.any():
-					df_all.loc[stat_mask, "style"] = "MeanReversion"
+			# Consistent with the backtest (engine_mr): stationarity only picks the
+			# mean anchor, it is NOT an entry gate (user 2026-12-18; NCDRepo7d-1y
+			# held in the backtest was missing from the scanner).
+			if dynamic_category in _MR_ELIGIBLE_DYNAMIC:
+				df_all.loc[mask_dynamic, "style"] = "MeanReversion"
 
 	df_all["style"] = df_all["style"].fillna("Unknown")
 
@@ -622,11 +623,8 @@ def build_alpha_candidates(
 	# roll-pressure/event gating already applies before this point).
 	style_lower = work["style"].str.lower()
 	mr = work[style_lower.eq("meanreversion")].copy()
-	# hard requirement
-	if "stationary" in mr.columns:
-		mr = mr[_stationary_yes_mask(mr["stationary"])].copy()
-	else:
-		mr = mr.iloc[0:0].copy()
+	# No stationarity gate here: the backtest enters on composite_z >= entry_z
+	# regardless of ADF (see _add_composite_score), so the scanner must too.
 
 	# NOTE: no style mapping anywhere in this pipeline ever assigns
 	# style="Trend"/"TrendFollowing" (cat_to_style/dynamic-style above only
