@@ -445,6 +445,11 @@ def build_view(read_msgs=None) -> dict:
     missing = sorted(set(T._package_pending(pkg_rows)) - {r['Instrument'] for r in rows})
     if missing:
         alerts.append(('amber', f"package legs not in the bond table: {', '.join(missing)}"))
+    try:                                                # whole-book short caps (Beta + Alpha netted per bond)
+        from .short_caps import short_cap_alerts, latest_balances
+        alerts += short_cap_alerts({c: v for c, v in phys.items() if files.is_code(c) and not c.upper().endswith('.IR')}, latest_balances(), _MIN)
+    except Exception:
+        pass
     rs = files.read_status()
     if rs['stale']:
         alerts.insert(0, ('amber', f"{', '.join(rs['stale'])} changed since the last read - press Read files."))

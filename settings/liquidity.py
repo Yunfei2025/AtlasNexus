@@ -129,3 +129,13 @@ def side_cost_bp(spread_type: str, instrument: str) -> float:
     if len(w) != len(buckets):                       # fly: weights follow the tenor tokens
         w = (w + [1.0] * len(buckets))[:len(buckets)]
     return float(sum(wi * 0.5 * BID_OFFER_BP[b] for wi, b in zip(w, buckets)))
+
+
+class ShortCapConfig:
+    """Portfolio-level caps on SHORT positions by real bond code, checked on the whole book (Beta + Alpha, Track A
+    OTR shorts and Track B hedge shorts, netted per bond) - not per strategy. Placeholders, meant to be edited
+    (user 2026-12-19: the cap belongs at portfolio level). Reported as Tickets alerts; nothing is resized."""
+    MAX_PCT_OF_BALANCE = 0.5     # short face as % of the bond's outstanding balance (borrow is the real limit)
+    MAX_SHARE_OF_SHORT = 40.0    # one bond's % of the book's total short face (concentration)
+    MIN_BOOK_SHORT_MM = 100.0    # share rule only applies once total short face is at least this (MM)
+    AMBER_AT = 0.8               # amber from this fraction of a cap, red above it

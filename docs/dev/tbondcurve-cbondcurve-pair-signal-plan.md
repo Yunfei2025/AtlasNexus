@@ -655,11 +655,13 @@ Point-in-time Track B book and Track A go buckets, default preset, 0.25bp per si
 - **Price / carry / cost:** TBond net 612 = price 914 minus cost 302; CBond net 733 = price 1096 minus cost 363. Cost takes about a third of the price P&L. Package carry (yield pickup of the long bond over the hedge, quarter-year, as % of notional, not duration-scaled) is now built into the pair backtest through `carry_roll_ts`. The earlier estimate of +5% / +16% of net multiplied by duration and was too high; the corrected size is about +1% (TBond) and +4% (CBond). Pair rows in the scanner still show carry/roll as 0.
 - **Does k = 2 add (Track A, go buckets)?** TBond Sharpe 0.40 (k=1) to 0.69 (k=1+2), P&L 158 to 429; CBond Sharpe unchanged 1.11, P&L 114 to 229 (k1/k2 correlation 0.44 and 0.78). Keep k = 2.
 - **30Y OTR-age profile (TBond):** 11 trades; the P&L is earned early in the OTR's life (0-30d: 5 trades, +179; 30-60d: 3, +50; 60-90d: 1, +117; 90d+: 2, -28). Too few trades to act on.
-- **Caps on the OTR short and on pairs per hedge bond:** not built; with 25 of 282 trades on an OTR hedge there is nothing to cap yet. Revisit if the OTR-hedged share grows.
+- **Short caps (built 2026-12-19, portfolio level as decided):** `web/tabs/risk/short_caps.py`, caps in `ShortCapConfig` (`settings/liquidity.py`, placeholders: short <= 0.5% of a bond's outstanding balance; one bond <= 40% of the book's total short). Checked on the whole book net per real bond (Beta + Alpha, OTR and hedge shorts together), shown as Tickets alerts, report-only. Open: the 40% share rule fires on today's CGB-only short book by design of the short substitution, so set it per tenor or raise it.
 - **No Track A/B risk split** (decided): one book, same sizing.
 
-## Remaining (2026-12-19)
+## Remaining (final review 2026-12-19)
 
-1. Commit the second batch (settings class `BondHedgeConfig`, tests, `family` / `hedge_age_d` columns, chart header "(OTR 5Y)") and the `../input` pair rows, which EOD regenerates.
-2. Role start date against your own issue/listing records (data check).
-3. Optional: daily turnover panel `{btype}-turnover.pkl` (only needed on a machine without the database `px.pkl` and bondpool files).
+Everything in the plan is built. Left:
+1. Role start date against your own issue/listing records (data check, only the user can do it).
+2. Set the short-cap levels (placeholders) and decide whether the share rule is per tenor.
+3. Known small gaps: scanner rows show carry/roll 0 for pair instruments (the backtest includes carry); the candidate table has no `b` column because Track A has no regression (hedge ratio 1); `{btype}-turnover.pkl` is written by the pair builder when the database is present, not by `calibrate_otr_ofr`; k = 3 not built (decided).
+4. Commit: second batch and carry are pushed (0d41009); turnover panel and short caps are not yet. The `../input` pair rows were refreshed by EOD on 2026-12-19.

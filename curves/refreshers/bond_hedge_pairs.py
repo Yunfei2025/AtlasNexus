@@ -27,6 +27,40 @@ TURNOVER_WINDOW = _C.TURNOVER_WINDOW
 TOP_N = _C.TOP_N
 
 
+TURNOVER_FILE = '{}-turnover.pkl'
+
+
+def _load_turnover(asset_class, act, _read_pickle_compat, _load_balance_history, _balance_asof):
+    """Daily turnover (volume / balance) on act's grid. Built from the database px/balance files when they
+    exist and saved to DIR_INPUT/{ac}-turnover.pkl; a machine without the database reads that file."""
+    path = os.path.join(DIR_INPUT, TURNOVER_FILE.format(asset_class))
+    try:
+        px = _read_pickle_compat(os.path.join(str(DIR_DATA), f'{asset_class}-px.pkl'), f'{asset_class}-px.pkl')
+        vol = px['Volume'].apply(pd.to_numeric, errors='coerce')
+        vol.index = pd.to_datetime(vol.index)
+        vol = vol.reindex(index=act.index, columns=act.columns)
+        bal = _load_balance_history(asset_class)
+        balm = pd.DataFrame(np.nan, index=act.index, columns=act.columns)
+        if not bal.empty:
+            pos = bal.index.searchsorted(act.index, side='right') - 1
+            for d_i, p in enumerate(np.maximum(pos, 0)):
+                balm.iloc[d_i] = pd.to_numeric(bal.iloc[p].reindex(act.columns), errors='coerce').to_numpy()
+        turnover = vol / balm / 1e8
+        if turnover.notna().any().any():
+            try:
+                turnover.to_pickle(path)
+            except Exception:
+                pass
+            return turnover
+    except Exception:
+        if not os.path.exists(path):
+            raise
+    cached = pd.read_pickle(path)
+    cached.index = pd.to_datetime(cached.index)
+    return cached.reindex(index=act.index, columns=act.columns)
+
+
+
 def load_panels(asset_class: str) -> Dict[str, pd.DataFrame]:
     """resid, yld (ytm_act), turnover (volume/balance), mat (years to maturity) -- all dates x bonds."""
     from curves.utils.file import loadPKL
@@ -37,18 +71,7 @@ def load_panels(asset_class: str) -> Dict[str, pd.DataFrame]:
     quo = cv['ytm_quo'].apply(pd.to_numeric, errors='coerce').reindex(index=act.index, columns=act.columns)
     resid = act - quo
     df_def = loadInstrumentDefinition(asset_class)['Def']
-    px = _read_pickle_compat(os.path.join(str(DIR_DATA), f'{asset_class}-px.pkl'), f'{asset_class}-px.pkl')
-    vol = px['Volume'].apply(pd.to_numeric, errors='coerce')
-    vol.index = pd.to_datetime(vol.index)
-    vol = vol.reindex(index=act.index, columns=act.columns)
-    bal = _load_balance_history(asset_class)
-    balm = pd.DataFrame(np.nan, index=act.index, columns=act.columns)
-    if not bal.empty:
-        snaps = bal.index
-        pos = snaps.searchsorted(act.index, side='right') - 1
-        for d_i, p in enumerate(np.maximum(pos, 0)):
-            balm.iloc[d_i] = pd.to_numeric(bal.iloc[p].reindex(act.columns), errors='coerce').to_numpy()
-    turnover = vol / balm / 1e8
+    turnover = _load_turnover(asset_class, act, _read_pickle_compat, _load_balance_history, _balance_asof)
     mat_dt = pd.to_datetime(df_def['到期日期']).reindex(act.columns)
     mat = pd.DataFrame({c: (mat_dt[c] - act.index).days / 365.25 for c in act.columns}, index=act.index) \
         if False else pd.DataFrame(((mat_dt.to_numpy()[None, :] - act.index.to_numpy()[:, None]) / np.timedelta64(1, 'D')) / 365.25,
