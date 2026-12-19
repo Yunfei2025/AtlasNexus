@@ -137,7 +137,7 @@ def load_newissue_stage_timeseries() -> Optional[pd.DataFrame]:
     ``BondNewIssue-spds.pkl`` summary is only a compact snapshot.
 
     Output columns are issuer-qualified stage keys such as ``NIBOTR-CGB5Y``
-    and ``OTROFR1-CDB10Y``. The issuer qualifier is required: without it the
+    (NIB-vs-OTR only; the OTR/OFR stages moved to BondCurve 2026-12-19). The issuer qualifier is required: without it the
     CGB and CDB cohorts of the same tenor collapse into one column under the
     pivot below, silently mixing two unrelated instruments.
     """
@@ -163,16 +163,6 @@ def load_newissue_stage_timeseries() -> Optional[pd.DataFrame]:
                 issuer = _ASSET_ISSUER_CLASSES.get(asset_class, asset_class)
             bucket_key = f'{issuer}{tenor_bucket}'
 
-            # OTR/OFR1 has the long-lived history we want for year-over-year overlays.
-            if {'ytm_otr', 'ytm_ofr1'}.issubset(frame.columns):
-                tmp = frame[['ytm_otr', 'ytm_ofr1']].copy()
-                tmp['spread'] = pd.to_numeric(tmp['ytm_otr'], errors='coerce') - pd.to_numeric(tmp['ytm_ofr1'], errors='coerce')
-                tmp = tmp.dropna(subset=['spread'])
-                if not tmp.empty:
-                    tmp['label'] = f'OTROFR1-{bucket_key}'
-                    tmp['date'] = tmp.index
-                    out.append(tmp[['label', 'spread', 'date']])
-
             # NIB/OTR is typically sparse because the NIB is new; keep any valid points.
             if {'ytm_nib', 'ytm_otr'}.issubset(frame.columns):
                 tmp = frame[['ytm_nib', 'ytm_otr', 'instrument_id_nib_otr']].copy()
@@ -183,25 +173,6 @@ def load_newissue_stage_timeseries() -> Optional[pd.DataFrame]:
                     tmp['date'] = tmp.index
                     out.append(tmp[['label', 'spread', 'date']])
 
-            # OFR{k}-vs-OFR1 ladder history, moved here from TBondCurve's
-            # mature-RV pairs per the 2026-09-06 decision. Scoped to
-            # (TBond, 30Y) only -- 5Y/10Y TBond and every CBond bucket keep
-            # using curves/refreshers/otr_ofr_rv.py's TBondCurve/CBondCurve
-            # pairs unchanged, matching curves/refreshers/newissue_spreads.py
-            # ``_STAGE_SCOPE``.
-            if (asset_class, tenor_bucket) == ('TBond', '30Y'):
-                from settings.fixed_income import NewIssueConfig
-                for k in range(2, NewIssueConfig.OFR_LADDER_DEPTH + 1):
-                    ytm_col = f'ytm_ofr{k}'
-                    if not {ytm_col, 'ytm_ofr1'}.issubset(frame.columns):
-                        continue
-                    tmp = frame[[ytm_col, 'ytm_ofr1']].copy()
-                    tmp['spread'] = pd.to_numeric(tmp[ytm_col], errors='coerce') - pd.to_numeric(tmp['ytm_ofr1'], errors='coerce')
-                    tmp = tmp.dropna(subset=['spread'])
-                    if not tmp.empty:
-                        tmp['label'] = f'{_ofr_ladder_stage_label(k)}-{bucket_key}'
-                        tmp['date'] = tmp.index
-                        out.append(tmp[['label', 'spread', 'date']])
         return out
 
     frames = _read_history('TBond') + _read_history('CBond')

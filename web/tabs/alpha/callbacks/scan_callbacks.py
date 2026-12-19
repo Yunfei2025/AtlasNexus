@@ -33,6 +33,50 @@ from .helpers import (
 logger = logging.getLogger(__name__)
 
 
+_BT_EXTRA_COLS = ['bt_driven', 'held', 'new', 'status', 'entry_date', 'days_held', 'open_pnl',
+                  'entry_z_bt', 'signal_now', 'entry_z_thd']
+
+
+def _apply_backtest_driven_rows(df_all: pd.DataFrame, categories, core_keep) -> tuple[pd.DataFrame, dict]:
+    """Replace the scanner's TenorSpread/SwapSpread rows with the backtest's own.
+
+    Rows are raw snapshot rows (same units as the scanner's, so the later unit conversions
+    apply unchanged) with the backtest's direction, z-score and composite in the scanner's
+    BUY-positive frame. Core seed names are left to the Open Positions (Core) section.
+    """
+    from curves.refreshers.alpha import load_alpha_spreads_snapshot
+    from .helpers import filter_core_sub_books
+    from .held_positions import BACKTEST_DRIVEN_TYPES
+
+    cats = [c for c in (categories or []) if c in {'Tenor-Spread', 'Swap-Spread'}]
+    if not cats:
+        return df_all, {}
+    if isinstance(df_all, pd.DataFrame) and not df_all.empty and 'spread_type' in df_all.columns:
+        df_all = df_all[~df_all['spread_type'].astype(str).isin(BACKTEST_DRIVEN_TYPES)].copy()
+    try:
+        core_ids = {('TenorSpread', str(x.get('ID', ''))) for x in load_core_seed()}
+        rows, status = get_open_backtest_positions(
+            load_alpha_spreads_snapshot(dir_input=_get_input_dir()), cats, skip=core_ids)
+    except Exception:
+        logger.exception("Backtest-driven candidate rows failed")
+        return df_all, {}
+    rows = [r for r in rows if r.get('spread_type') in BACKTEST_DRIVEN_TYPES]
+    if not rows:
+        return df_all, status
+    bt = pd.DataFrame(rows)
+    bt['bt_driven'] = True
+    bt['style'] = 'MeanReversion'
+    bt['Zscore'] = pd.to_numeric(bt['Zscore_bt'], errors='coerce')
+    bt['composite_z'] = pd.to_numeric(bt['composite_bt'], errors='coerce')
+    bt['entry_z_used'] = pd.to_numeric(bt['entry_z_thd'], errors='coerce')
+    bt['abs_zscore'] = bt['Zscore'].abs()
+    bt = bt.drop(columns=[c for c in ('Zscore_bt', 'composite_bt', 'enterable', 'instrument') if c in bt.columns])
+    bt = filter_core_sub_books(bt, core_keep)
+    out = pd.concat([df_all, bt], axis=0, ignore_index=True) if isinstance(df_all, pd.DataFrame) and not df_all.empty else bt
+    out['bt_driven'] = out['bt_driven'].eq(True)
+    return out, status
+
+
 def register_scan_callbacks(app) -> None:
     # 'composite_z'/'entry_z_used': the carry-adjusted z-score and per-instrument
     # entry threshold that actually gate MeanReversion candidates and set their
@@ -78,7 +122,7 @@ def register_scan_callbacks(app) -> None:
         if df_input is None:
             return html.Div("No candidates found.", style={'color': THEME['text_sub'], 'fontSize': '12px', 'padding': '6px 8px', 'fontStyle': 'italic'}), [], {}
 
-        _all_display_cols = list(dict.fromkeys(_mr_display_cols + _trend_display_cols + _carry_display_cols + _event_display_cols + ['style']))
+        _all_display_cols = list(dict.fromkeys(_mr_display_cols + _trend_display_cols + _carry_display_cols + _event_display_cols + ['style'] + _BT_EXTRA_COLS))
         df_display = df_input.copy()
         if 'ID' not in df_display.columns and df_display.index.name == 'ID':
             df_display = df_display.reset_index()
@@ -145,7 +189,17 @@ def register_scan_callbacks(app) -> None:
         style_momentum = style_s.isin({'momentum', 'trend', 'trendfollowing'})
         style_carry = style_s.eq('carry')
         style_event = style_s.eq('eventdriven')
-        uncertain_unmapped = ~style_mr & ~style_momentum & ~style_carry & ~style_event
+        is_bt = (df_display['bt_driven'].eq(True) if 'bt_driven' in df_display.columns
+                 else pd.Series(False, index=df_display.index))
+        style_mr = style_mr & ~is_bt
+        style_momentum = style_momentum & ~is_bt
+        style_carry = style_carry & ~is_bt
+        style_event = style_event & ~is_bt
+        uncertain_unmapped = ~style_mr & ~style_momentum & ~style_carry & ~style_event & ~is_bt
+        df_bt = df_display[is_bt].copy()
+        if not df_bt.empty:
+            df_bt['_new'] = df_bt.get('new', False).eq(True)
+            df_bt = df_bt.sort_values(['_new', 'spread_type', 'days_held'], ascending=[False, True, True]).drop(columns='_new')
 
         df_mr = df_display[style_mr][_mr_avail].copy()
         df_trend = df_display[style_momentum][_trend_avail].copy()
@@ -339,7 +393,13 @@ def register_scan_callbacks(app) -> None:
                     )
 
                 right_cluster = [z_bar, z_label, carry_tag]
-                if row.get('held'):
+                if row.get('new') is True:
+                    right_cluster.append(html.Span(
+                        'NEW', title='The backtest signals an entry on the latest close (fills T+1).',
+                        style={'backgroundColor': THEME['success'], 'color': '#000', 'fontSize': '9px',
+                               'fontWeight': 'bold', 'padding': '1px 5px', 'borderRadius': '3px',
+                               'marginLeft': '6px', 'verticalAlign': 'middle', 'cursor': 'help'}))
+                elif row.get('held') is True:
                     _pnl = row.get('open_pnl')
                     try:
                         _pnl_txt = f" · {float(_pnl):+.1f}bp"
@@ -428,11 +488,13 @@ def register_scan_callbacks(app) -> None:
             ], style={'marginBottom': '8px', 'marginTop': '0', 'paddingBottom': '5px',
                       'borderBottom': f'1px solid {accent}33'})
 
+        bt_rows = df_bt.to_dict('records') if not df_bt.empty else []   # uncapped: every backtest signal
         mr_rows = df_mr.head(20).to_dict('records') if not df_mr.empty else []
         trend_rows = df_trend.head(20).to_dict('records') if not df_trend.empty else []
         carry_rows = df_carry.head(20).to_dict('records') if not df_carry.empty else []
         event_rows = df_event.head(20).to_dict('records') if not df_event.empty else []
 
+        bt_cards = _signal_cards(bt_rows)
         mr_cards = _signal_cards(mr_rows)
         # TREND_ROUTED_INSTRUMENTS badge only makes sense in the Momentum
         # section -- it documents "this spread is backtested with the trend
@@ -482,9 +544,10 @@ def register_scan_callbacks(app) -> None:
         except Exception:
             logger.exception("Open backtest positions failed")
         _shown_now = {(str(r.get('spread_type', '') or ''), str(r.get('ID', '') or ''))
-                      for rows in (mr_rows, trend_rows, carry_rows, event_rows) for r in rows}
+                      for rows in (bt_rows, mr_rows, trend_rows, carry_rows, event_rows) for r in rows}
         held_rows = [r for r in held_rows
-                     if (r['spread_type'], r['ID']) not in _shown_now
+                     if r['spread_type'] not in ('TenorSpread', 'SwapSpread')   # own section above
+                     and (r['spread_type'], r['ID']) not in _shown_now
                      and (r['spread_type'], r['ID']) not in _dismissed]
         held_rows.sort(key=lambda r: (str(r.get('spread_type')), -float(r.get('days_held') or 0)))
         held_cards = _signal_cards(held_rows) if held_rows else []
@@ -510,6 +573,18 @@ def register_scan_callbacks(app) -> None:
                 style={'color': THEME['text_sub'], 'fontSize': '10px', 'fontStyle': 'italic',
                        'marginBottom': '14px'},
             ))
+
+        if bt_cards:
+            sections.append(html.Div([
+                _section_header('Tenor / Swap Spread (Backtest)', len(bt_rows), THEME['success']),
+                html.P(
+                    "Taken from the Backtest tab's engine with each name's saved params: NEW = entry signalled on the "
+                    "latest close (fills T+1); HELD = the backtest is in the trade and the signal is still beyond half the "
+                    "entry threshold, so a late entry is still allowed.",
+                    style={'color': THEME['text_sub'], 'fontSize': '9px', 'fontStyle': 'italic', 'marginTop': '-4px', 'marginBottom': '8px'},
+                ),
+                _three_col_grid(bt_cards),
+            ], style={'marginBottom': '18px'}))
 
         if held_cards:
             sections.append(html.Div([
@@ -587,7 +662,7 @@ def register_scan_callbacks(app) -> None:
         # style rows are not rendered). Otherwise the correlation matrix on the
         # right picks instruments the left panel never displays.
         _shown = {(str(r.get('spread_type', '') or ''), str(r.get('ID', '') or ''))
-                  for rows in (mr_rows, trend_rows, carry_rows, event_rows) for r in rows}
+                  for rows in (bt_rows, mr_rows, trend_rows, carry_rows, event_rows) for r in rows}
         candidate_data = [r for r in candidate_data
                           if (str(r.get('spread_type', '') or ''), str(r.get('ID', '') or '')) in _shown]
 
@@ -658,6 +733,16 @@ def register_scan_callbacks(app) -> None:
 
         scanned_time = datetime.now().strftime('%H:%M:%S')
 
+        # Tenor-Spread / Swap-Spread: rows come from the backtest itself (option B, user
+        # 2026-12-18). The scanner's own composite z for these types disagreed with the
+        # engine's, so its rows are replaced by the names the backtest is entering today
+        # (ENTRY PENDING, tagged NEW) or holds and could still enter (signal beyond half the
+        # entry threshold) -- same engine, params and T+1 rule as the Backtest tab.
+        df_all, _bt_status = _apply_backtest_driven_rows(df_all, categories, core_keep)
+        _last_scan['bt_status'] = _bt_status
+        if _bt_status.get('pending'):
+            scanned_time += f" · backtest check: {_bt_status['pending']} pending, Scan again"
+
         if df_all.empty:
             return (
                 html.Div(f"No candidates found (MR rows require composite z ≥ entry_z).", style={'color': THEME['warning']}),
@@ -722,12 +807,16 @@ def register_scan_callbacks(app) -> None:
 
         _seasonal_data = _load_seasonal_screener()
         if use_seasonal_gate:
+            # The backtest has no seasonal gate, so backtest-driven rows are exempt.
+            _bt_mask = df_all['bt_driven'].eq(True) if 'bt_driven' in df_all.columns else pd.Series(False, index=df_all.index)
+            _bt_rows = df_all[_bt_mask].copy()
             df_all, excluded_count, evaluated_count = _apply_seasonal_quality_gate(
-                df_all,
+                df_all[~_bt_mask].copy(),
                 _seasonal_data,
                 min_consistency=min_consistency,
                 p_value_threshold=seas_p_thresh,
             )
+            df_all = pd.concat([df_all, _bt_rows], axis=0, ignore_index=True)
             if excluded_count:
                 scanned_time += f' · seasonal gate excluded {excluded_count}'
             elif not evaluated_count:

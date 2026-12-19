@@ -20,7 +20,7 @@ _BACKTEST_SPREAD_TYPE_OPTIONS = [
     {'label': 'Policybank Bond', 'value': 'CBondCurve'},
     {'label': 'Treasury BondSwap', 'value': 'TBondSwap'},
     {'label': 'Policybank BondSwap', 'value': 'CBondSwap'},
-    {'label': 'New-Issue OTR/OFR Event', 'value': 'BondNewIssue'},
+    {'label': 'New-Issue Event', 'value': 'BondNewIssue'},
     {'label': 'Swaps', 'value': 'SwapSpread'},
     {'label': 'Curve & Cross-Asset (Core)', 'value': 'TenorSpread'},
     {'label': 'Cash-and-Carry', 'value': 'NetBasis'},

@@ -42,7 +42,7 @@ _STAGE_COLUMNS = {
 
 def run_new_issue_backtest(
     universe_df: pd.DataFrame,
-    stage: str = 'otr_ofr1',
+    stage: str = 'nib_otr',
     entry_percentile_max: float = 60.0,
     entry_age_min_days: int = NewIssueConfig.ENTRY_AGE_MIN_DAYS,
     entry_age_max_days: int = NewIssueConfig.ENTRY_AGE_MAX_DAYS,

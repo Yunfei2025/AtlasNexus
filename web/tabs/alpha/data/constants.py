@@ -98,11 +98,12 @@ SPREAD_CATEGORIES = {
         'style': 'MeanReversion',
     },
     'New-Issue': {
-        'label': 'New-Issue OTR/OFR Event',
+        'label': 'New-Issue Event',
         'types': ['BondNewIssue'],
         'description': (
-            'OTR vs 1st off-the-run new-issue roll-pressure event, gated per '
-            '(asset_class, tenor_bucket); see docs/dev/tbondcurve-30y-otr-ofr-plan.md'
+            'OTRNIB: new issue (NIB) vs on-the-run (OTR) event, gated per '
+            '(asset_class, tenor_bucket); the OTR/OFR stages moved to BondCurve '
+            '(docs/dev/tbondcurve-cbondcurve-pair-signal-plan.md)'
         ),
         'style': 'EventDriven',
     },

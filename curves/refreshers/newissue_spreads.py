@@ -84,6 +84,13 @@ _STAGE_SCOPE = {
 }
 
 
+# Only the NIB-vs-OTR stage (OTRNIB) is published since 2026-12-19. The OTR-vs-OFR1
+# and OFR{k}-vs-OFR1 stages are traded as role-based OFRkOTR instruments under
+# TBondCurve/CBondCurve (docs/dev/tbondcurve-cbondcurve-pair-signal-plan.md).
+# The stage definitions above stay so the universe/backtest code keeps working.
+ACTIVE_STAGES = ('nib_otr',)
+
+
 def _stage_scope_ok(stage: str, asset_class: str, tenor_bucket: str) -> bool:
     allowed = _STAGE_SCOPE.get(stage)
     return allowed is None or (asset_class, tenor_bucket) in allowed
@@ -121,7 +128,7 @@ def build_stat_info(universe_by_asset: Dict[str, Dict[str, pd.DataFrame]]) -> pd
                 continue
             last = df.sort_index().iloc[-1]
             for stage, cfg in _STAGES.items():
-                if not _stage_scope_ok(stage, asset_class, tenor_bucket):
+                if stage not in ACTIVE_STAGES or not _stage_scope_ok(stage, asset_class, tenor_bucket):
                     continue
                 inst = last.get(cfg['instrument_col'])
                 if pd.isna(inst) or not inst:
@@ -162,7 +169,7 @@ def build_spread_panel(universe_by_asset: Dict[str, Dict[str, pd.DataFrame]]) ->
             if df is None or df.empty:
                 continue
             for stage, cfg in _STAGES.items():
-                if not _stage_scope_ok(stage, _asset_class, _tenor_bucket):
+                if stage not in ACTIVE_STAGES or not _stage_scope_ok(stage, _asset_class, _tenor_bucket):
                     continue
                 inst_col, spread_col = cfg['instrument_col'], cfg['spread_col']
                 if inst_col not in df.columns or spread_col not in df.columns:

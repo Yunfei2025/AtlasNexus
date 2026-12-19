@@ -349,7 +349,15 @@ def statAnalysis_BC(env, df1, df2, zscore_lookback: int = 252, roll_dates=None):
     # raw). OU_calibrate's signature is deliberately untouched -- it has 10
     # call sites across bond/IRS/spread/OTR-OFR paths and this finding
     # concerns only the bond-curve residual. See F6 / item 3.2.
-    spread_stat = splice_reference_rolls(spread_stat, roll_dates)
+    # DISABLED 2026-12-19: splicing zeroed the daily change of EVERY bond on
+    # a roll day of ANY of the 9 buckets (13-15% of days). Deleting a
+    # mean-reverting series' shocks leaves the level shifts un-reverted, so
+    # the spliced series is a random walk: CBond ADF pass 92% -> 56%, TBond
+    # 10% -> 0%, and vol rose (1.52 -> 1.82bp). The curve-yield jumps are
+    # already removed upstream by _suppress_model_jumps, so roll days move
+    # only slightly more than others (median 0.38 vs 0.32bp). `roll_dates`
+    # is kept in the signature for callers; splice_reference_rolls is kept
+    # (tested) but intentionally not applied here.
     stat_info = OU_calibrate(spread_stat)
     for b in bonds:
         stat_info.loc[b,'ttm'] = env['Def'].loc[b,'剩余期限']

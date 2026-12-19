@@ -24,6 +24,13 @@ from .backtest_state import latest_position, run_instrument_backtest, short_allo
 
 logger = logging.getLogger(__name__)
 
+# Spread types whose Candidates rows come from the backtest itself, not the scanner's own
+# signal (user 2026-12-18, option B): the scanner's composite z differed from the engine's
+# (TenorSpread: carry in annual not 3m units and no XsYs sign flip; SwapSpread: preset
+# weights and the 80d lookback), so these rows are the names the backtest holds or is
+# entering today and can still be entered.
+BACKTEST_DRIVEN_TYPES = ('TenorSpread', 'SwapSpread')
+
 _LOCK = threading.Lock()
 # key (spread_type, ID) -> (signature, row dict | None)   None = checked, not held
 _CACHE: dict = {}
@@ -71,11 +78,13 @@ def _universe(snap: dict, categories: Optional[Iterable[str]], skip: set) -> lis
             except Exception:
                 continue
             seen.add(key)
+            # Backtest-driven types first, so their Candidates rows are ready soonest.
+            prio = 0 if stype in BACKTEST_DRIVEN_TYPES else 1
             row = {k: (None if pd.isna(v) else v) for k, v in r.to_dict().items()
                    if not isinstance(v, (list, dict, pd.Series, pd.DataFrame))}
             row.update({'ID': inst, 'instrument': inst, 'spread_type': stype, 'category': cat})
-            out.append(row)
-    return out
+            out.append((prio, row))
+    return [r for _, r in sorted(out, key=lambda x: x[0])]
 
 
 def _check_one(row: dict) -> Optional[dict]:
@@ -99,7 +108,17 @@ def _check_one(row: dict) -> Optional[dict]:
     side = 1.0 if state == 'SELL' else -1.0
     enterable = bool(style == 'mr' and sig_now is not None and entry_z
                      and side * sig_now >= 0.5 * entry_z)
-    return {**row, 'direction': state, 'held': True,
+    status = str(ot.get('status', '') or '').upper()
+    z_eng = None
+    try:
+        z_eng = float(res.get('zscore_ts').dropna().iloc[-1])
+    except Exception:
+        pass
+    # Engine frame: LONG (= BUY) on a negative signal. Scanner/card frame: BUY on a positive one.
+    return {**row, 'direction': state, 'held': True, 'status': status,
+            'new': status == 'ENTRY PENDING',
+            'Zscore_bt': None if z_eng is None else -z_eng,
+            'composite_bt': None if sig_now is None else -sig_now,
             'signal_now': sig_now, 'entry_z_thd': entry_z, 'enterable': enterable,
             'regime': 'momentum' if style == 'trend' else 'mean-reverting' if style == 'mr' else row.get('regime', ''),
             'entry_date': None if ed is None else str(pd.Timestamp(ed).date()),

@@ -17,7 +17,7 @@ sys.path.insert(0, str(PATH))
 from curves.utils.loader import loadInstrumentDefinition, loadCNBDTS, loadRefData, _coerce_date_index
 import curves.calibration.stat as st
 from curves.calibration import irscurves as irs
-from curves.utils.file import updatePKL, loadPKL
+from curves.utils.file import updatePKL, loadPKL, pkl_lock
 from settings.paths import DIR_INPUT, DIR_OUTPUT 
 from settings.fixed_income import BondConfig, IRSConfig
 from settings.general import GeneralConfig, DateConfig 
@@ -252,7 +252,19 @@ class StatGenerator:
             stat_bs = st.statAnalysis_BS(env, df_act, irs_key_ts, bond_key_ts=bond_key_ts_df)
             bond_spd = {'BondCurve': stat_bc, 'BondSwap': stat_bs}
             
-            updatePKL(bond_spd, os.path.join(DIR_INPUT, f'{btype}-spds.pkl'))
+            _spds_path = os.path.join(DIR_INPUT, f'{btype}-spds.pkl')
+            updatePKL(bond_spd, _spds_path)
+            # StatInfo is a per-bond snapshot (index = bond ID), not a dated
+            # time series. updatePKL's merge combine_first()s it with the old
+            # table and ffill()s down the rows, so a bond with halflife NaN
+            # inherited the previous row's halflife (100/109 TBond NO rows),
+            # and matured bonds never left. Replace it outright.
+            with pkl_lock(_spds_path):
+                _saved = loadPKL(_spds_path)
+                for _k, _res in bond_spd.items():
+                    if isinstance(_res, dict) and isinstance(_res.get('StatInfo'), pd.DataFrame):
+                        _saved.setdefault(_k, {})['StatInfo'] = _res['StatInfo']
+                updatePKL(_saved, _spds_path, rewrite=True)
             # import pdb; pdb.set_trace()
             # Build spot TS
             self.spot_ts[btype] = ref['Spot']

@@ -36,7 +36,7 @@ def newissue_ts_figure(ticker_label: str):
         return fut_empty("Waiting for data: BondNewIssue...")
 
     def _best_default_column() -> str:
-        ordered = [c for c in ts.columns if str(c).startswith('OTROFR1-')]
+        ordered = [c for c in ts.columns if str(c).startswith('NIBOTR-')]
         if not ordered:
             ordered = list(ts.columns)
         return max(ordered, key=lambda c: int(pd.to_numeric(ts[c], errors='coerce').notna().sum()))
@@ -72,24 +72,6 @@ def newissue_ts_figure(ticker_label: str):
         # Legacy/unqualified label or fallback summary artifact: fall back
         # to the stitched cross-episode column rather than showing nothing.
         s = pd.to_numeric(ts[ticker_label], errors='coerce').dropna()
-    if len(s) < 2 and str(ticker_label).startswith('NIBOTR-'):
-        tenor = str(ticker_label).split('-', 1)[-1]
-        fallback_col = f'OTROFR1-{tenor}'
-        if fallback_col in ts.columns:
-            fallback_pair_history = load_newissue_pair_history(fallback_col)
-            if fallback_pair_history is not None:
-                s, pair_label, switch_date = fallback_pair_history
-            else:
-                s = None
-            if s is None or s.empty:
-                fallback_current_episode = load_newissue_current_episode(fallback_col)
-                if fallback_current_episode is not None:
-                    s, pair_label = fallback_current_episode
-                else:
-                    s = None
-            if s is None or s.empty:
-                s = pd.to_numeric(ts[fallback_col], errors='coerce').dropna()
-            ticker_label = fallback_col
     if s.empty:
         return fut_empty(f"No data for {ticker_label}")
 
