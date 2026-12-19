@@ -320,6 +320,10 @@ def resolve_legs(stype: str, tid: str, duration: float = 0.0, ld: Optional[dict]
     # curves/refreshers/otr_ofr_rv.py). Leg2 is OTR, not OFR1: OTR carries the
     # liquidity premium and is a beta-book holding, so the short leg is
     # financed by selling an existing position rather than borrowing OFR1.
+    if stype in ('TBondCurve', 'CBondCurve') and str(tid).endswith('-HDG') or (stype in ('TBondCurve', 'CBondCurve') and str(tid).startswith('OFR') and 'OTR-' in str(tid)):
+        from curves.refreshers.otr_ofr_rv import role_instrument_legs
+        return role_instrument_legs('TBond' if stype == 'TBondCurve' else 'CBond', str(tid))
+
     if stype in ('TBondCurve', 'CBondCurve') and '|' in str(tid):
         ofrk_id, _, otr_id = str(tid).partition('|')
         return (ofrk_id, otr_id)

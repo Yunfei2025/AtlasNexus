@@ -48,6 +48,10 @@ def run_new_issue_backtest(
     entry_age_max_days: int = NewIssueConfig.ENTRY_AGE_MAX_DAYS,
     age_tolerance_days: int = 5,
     min_cohort_episodes: int = MIN_COHORT_EPISODES,
+    fill_lag: int = 1,
+    side_cost_bp: float = 0.25,
+    use_value_gate: bool = True,
+    require_lag_gate: bool = True,
 ) -> Dict[str, Any]:
     """Walk-forward EventDriven backtest over all episodes in `universe_df`,
     for one rotation stage (`nib_otr` or `otr_ofr1`).
@@ -89,12 +93,16 @@ def run_new_issue_backtest(
         entry_idx = None
         entry_score: Optional[Dict[str, Any]] = None
         for idx, row in window.iterrows():
-            if stage == 'nib_otr' and not bool(row.get('lag_exists', False)):
+            if stage == 'nib_otr' and require_lag_gate and not bool(row.get('lag_exists', False)):
                 continue  # existence-of-lag gate: no live migration to trade
             spread = pd.to_numeric(row.get(cols['spread_col']), errors='coerce')
             age = row.get(cols['age_col'])
             if pd.isna(spread) or pd.isna(age):
                 continue
+            if not use_value_gate:
+                entry_idx = idx
+                entry_score = {'percentile': np.nan}
+                break
             score = cohort_percentile_causal(
                 episodes, episode_id, int(age), float(spread),
                 age_tolerance_days=age_tolerance_days,
@@ -116,23 +124,33 @@ def run_new_issue_backtest(
             })
             continue
 
-        entry_row = window.loc[entry_idx]
+        # T+1: the signal is seen at the close of entry_idx; fills are at the close
+        # `fill_lag` rows later (bounded by the episode), and the exit is the last row of the
+        # window (day 90 or the next issue, when this episode ends).
+        pos = window.index.get_loc(entry_idx)
+        fill_pos = min(pos + int(fill_lag), len(window) - 1)
+        entry_row = window.iloc[fill_pos]
         exit_row = window.iloc[-1]
         entry_spread = float(pd.to_numeric(entry_row[cols['spread_col']], errors='coerce'))
         exit_spread = float(pd.to_numeric(exit_row[cols['spread_col']], errors='coerce'))
-        # nib_otr profits when spread=y_NIB-y_OTR widens (NIB catching up);
-        # otr_ofr1 profits when spread=y_OTR-y_OFR1 narrows (OTR eroding) — see
-        # plan doc for sign convention per stage.
-        direction = 1.0 if stage == 'nib_otr' else -1.0
-        pnl_bp = direction * (exit_spread - entry_spread) * 100.0
+        if not np.isfinite(entry_spread) or not np.isfinite(exit_spread):
+            trades.append({'episode_id': episode_id, 'status': 'no_entry', 'reason': 'no_fill_price'})
+            continue
+        # nib_otr (decided 2026-12-19): LONG NIB / SHORT OTR -- follow the trend; profits when
+        # y_NIB - y_OTR NARROWS.  otr_ofr1 (legacy, not published): profits when it narrows too.
+        # Spread columns are in % so x100 = bp; cost is bid-offer on entry and exit.
+        gross_bp = -(exit_spread - entry_spread) * 100.0
+        pnl_bp = gross_bp - 2.0 * float(side_cost_bp)
         equity_bp += pnl_bp
         equity_points.append((exit_row.name, equity_bp))
 
         trades.append({
             'episode_id': episode_id,
             'status': 'closed',
-            'direction': 'BUY' if stage == 'nib_otr' else 'SELL',
-            'entry_date': entry_idx,
+            'direction': 'BUY',
+            'gross_bp': gross_bp,
+            'signal_date': entry_idx,
+            'entry_date': entry_row.name,
             'exit_date': exit_row.name,
             'entry_age_days': int(entry_row[cols['age_col']]),
             'exit_age_days': int(exit_row[cols['age_col']]),

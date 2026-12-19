@@ -1,9 +1,9 @@
 # TBondCurve / CBondCurve: OFRk–OTR Instruments (OFROTR) — Improvement Plan
 
-Status: **final draft v4** (reviewed 2026-12-19), to be implemented later.
+Status: **implemented 2026-12-19, uncommitted**. Final design differs from v4 where Phase 5 said so: Track A has no regression (curve-adjusted r1-r2 for 5Y/10Y, raw y1-y2 for 30Y, hedge ratio 1); Track B instruments are `<bond>-HDG`; OTRNIB is research-only (see 'Phase 5 results' and '8d result' at the end). Sections 1-3 and 5 below describe the v4 plan and are kept for the record.
 Scope: Track A (OFRkOTR role-based instruments, §1–§5), Track B (fixed bond vs a
 stable liquid hedge, §8b), BondSwap decision (§8c), OTRNIB signal and backtest (§8d).
-Done so far: Phase 0 fixes and the New-Issue Event change (§8). Nothing else is implemented.
+Built: Phase 0-5 (ladder on issue order, Track A and B builders, engine, Backtest tab, candidate gate, chart, Books/Tickets hedge-change ticket). Open: see 'Remaining' at the end.
 
 **Priority (decided 2026-12-19):** Track B is the primary traded set in BondCurve (broad coverage,
 today's bond-vs-hedge structure with a pair signal and a stable hedge). Track A (OFRkOTR) is the
@@ -22,7 +22,7 @@ TBondCurve and CBondCurve each hold three kinds of rows:
 |---|---|---|---|
 | **Single bonds** (one row per bond, as today) | Curve rich/cheap display | Affine residual `r_i = ytm_act − ytm_quo` | No. Display and research only |
 | **Track A: OFRkOTR instruments**, e.g. `OFR1OTR-5Y` | Tradable relative value between liquidity ranks in one tenor bucket | Rolling regression residual of OFRk's yield on the OTR's yield (no curve) | **Yes**. Backtested and traded |
-| **Track B: bond vs hedge** `<X>-L`, e.g. `240203.IB-L` (§8b) | A specific bond X vs a stable liquid neighbour L | Curve residual of X minus curve residual of L | **Yes**. Backtested and traded |
+| **Track B: bond vs hedge** `<X>-HDG`, e.g. `240203.IB-HDG` (§8b) | A specific bond X vs a stable liquid neighbour L | Curve residual of X minus curve residual of L | **Yes**. Backtested and traded |
 
 - OFRkOTR instruments exist for buckets **5Y, 10Y, 30Y** and ranks **k = 1..depth**. They start with **k = 1, 2** (see §2.4).
 - 30Y is covered for TBond only; CBond 30Y has no reconstructable history.
@@ -252,7 +252,7 @@ Caveats for using curve history in a backtest:
 - **`BondNewIssue` becomes OTRNIB**: it keeps its `nib_otr` stage, event-driven, on `engine_event.py`. Its `otr_ofr1` stage is removed because `OFR1OTR` owns that pair. The rename is display-only: the internal ID stays `BondNewIssue`, so saved params, decision logs and tickets are untouched (§9).
 - **Single-bond rows** in TBondCurve/CBondCurve are unchanged apart from Phase 0. They are display-only and are no longer offered as trade candidates; Track A instruments and Track B pairs are.
 - **EOD order.** `compute_bond_and_swap_spreads` (EOD `curves` step) now replaces `BondCurve` StatInfo outright (Phase 0). Any rows added to StatInfo by Track A/B must therefore be written by a later step every EOD, as `otr_ofr_rv` already is (EOD `otr_ofr` step). Intraday refresh writes `*-spdsrt.pkl` only and is not affected.
-- **IDs.** Track B instruments are named `<X>-L` (role-based hedge, §8b), so they never contain `|`. The Phase 2 clean-up can still remove old `otr_ofr_rv` bond-ID pairs by matching `|`. `legs.py` must resolve `<X>-L` to (X, L(t)) from the stored hedge column; check that no loader splits bond IDs on `-` (tenor-spread IDs such as `5s10s` do).
+- **IDs.** Track B instruments are named `<X>-HDG` (role-based hedge, §8b), so they never contain `|`. The Phase 2 clean-up can still remove old `otr_ofr_rv` bond-ID pairs by matching `|`. `legs.py` must resolve `<X>-HDG` to (X, L(t)) from the stored hedge column; check that no loader splits bond IDs on `-` (tenor-spread IDs such as `5s10s` do).
 
 ## 5. Phases
 
@@ -313,14 +313,17 @@ live ladder on only 10% of days).
   - Columns: legs, b, DV01 ratio, carry/roll, days since last leg change.
 - Single-bond rows stay in the dropdown for rich/cheap charts; they are not candidates.
 
-### Phase 4: backtest engine (`web/tabs/alpha/backtest/engine_mr.py`)
+### Phase 4: backtest engine (`web/tabs/alpha/backtest/engine_monthly.py`)
 
-1. **Separate signal and P&L.** The engine takes `signal_ts` (z or e) and a per-day P&L input, instead of one `spread_ts`. Default: unchanged behaviour for every other spread type.
-2. **Leg-aware P&L.** The loader provides per-day legs and each leg's yield change on the same bond. Daily P&L follows §3. On a leg change, book close + reopen with costs on the changed legs.
-3. **One-way mode**, a per-spread-type flag: only long OFRk / short OTR entries.
-4. Costs: per leg, from the existing half bid-offer buckets. Fill: T+1 (current default).
-5. Carry/roll: package = carry_roll(OFRk) − b · carry_roll(OTR), DV01-neutral.
-6. Parameters: the existing MR preset, one per asset class at most, **no per-instrument tuning**.
+The production MR backtest is `run_monthly_style_backtest` (T+1 fills, costs, stop lockout), not `engine_mr.py` (used only by the trend scan). The work goes in `engine_monthly.py`.
+
+1. **DONE 2026-12-19. Separate signal and P&L.** New `pnl_ts`: a level series that prices the position (same sign convention as `spread_ts`); z-scores still come from `spread_ts`. Only differences of `pnl_ts` matter. Default None = unchanged.
+2. **DONE. Leg change.** New `force_close` (date-indexed bool) closes an open position at that bar's `pnl_ts` level with `exit_reason='leg_change'`, no fill lag, and (`reopen_on_force_close`, default True) reopens the same direction on the same bar if the signal has not reached the exit band, paying entry and exit costs. Tests: splitting a trade at a roll leaves total P&L unchanged at zero cost, and adds exactly two sides of cost otherwise.
+3. **DONE. `min_sigma`** floor on the EWMA scale of the z-score (plan §3: 0.3bp floor).
+4. **One-way mode needs no new code.** The engine trades a sign-normalised series (the caller passes `-raw` for yield spreads, so position +1 = the desk's LONG, profiting when the raw spread falls). Long OFRk / short OTR and long X / short L are therefore `allow_short=False` on `-e` (the regression residual) and `-(r_X - r_L)`.
+5. Costs: per leg, from the existing half bid-offer buckets (`txn_cost_bp`, scalar or date-indexed Series; `entry_allowed` for thin quotes). Fill: T+1 (`fill_lag`, current default). Both exist already.
+6. **DONE (`ofrotr_backtest_inputs`, `pair_backtest_inputs`).** Builder inputs: The caller (loader) must supply, per instrument, `spread_ts = -e(t)` (past-only regression residual, Track A) or `-(r_X - r_L)` (Track B), `pnl_ts` = cumulated daily `-(dy_1) + b dy_2` on the SAME two bonds as of the previous close (so the level never steps at a role change), `force_close` = role-change dates (Track A) or hedge-change dates (Track B), `duration_mult` = DV01 of the long leg, and the package carry/roll series.
+7. Parameters: the existing MR preset, one per asset class at most, **no per-instrument tuning**.
 
 ### Phase 5: validation
 
@@ -367,7 +370,7 @@ Go/no-go per (asset class, bucket): B or C beats A, positive net Sharpe in-sampl
 | `curves/calibration/otr_ofr_universe.py` | One-line fix: pass `nib_id` to `_rank_ladder_raw` in the turnover backfill (done, uncommitted); used for the Phase 1 rebuild |
 | `settings/fixed_income.py` | `OFROTR_*` and Track B settings (hedge rank/hysteresis, X universe) |
 | `web/tabs/alpha/data/loaders.py` | Instrument series and per-leg yield changes for the backtest |
-| `web/tabs/alpha/backtest/engine_mr.py` | Signal/P&L split, leg-change handling, one-way mode, two-leg costs |
+| `web/tabs/alpha/backtest/engine_monthly.py` | DONE: `pnl_ts`, `force_close`, `min_sigma` (tests in `tests/test_engine_pnl_ts_force_close.py`) |
 | `web/tabs/alpha/backtest/_carry.py` | Package carry/roll for OFRkOTR |
 | `web/tabs/alpha/backtest/engine_event.py` | OTRNIB (§8d): sign check, DV01 P&L, T+1, costs, close at OTR roll; wire into the Backtest tab. (`nib_otr`-only publishing already done in `newissue_spreads.py`) |
 | `curves/interface.py` (`calibrate_otr_ofr`) | Also append the daily all-bond turnover row to `{btype}-turnover.pkl` |
@@ -431,7 +434,7 @@ BondCurve in the same registry.
 - Curve residuals in a backtest need the past-only jump handling of §2.4b (caveat 3), since the signal is built from `ytm_quo`.
 
 **Integration with Track A (one registry, no double trading).**
-- Spread ID: Track A `OFR{k}OTR-{bucket}`; Track B `<X>-L` (e.g. `240203.IB-L`), X fixed and the hedge L(t) stored as a per-date column; shown in the header as `L = <bond> (OTR <bucket>)` when it is an OTR. The series continues across the rare hedge changes (the pair is X's residual minus L(t)'s residual each day); P&L never does. Both carry a
+- Spread ID: Track A `OFR{k}OTR-{bucket}`; Track B `<X>-HDG` (e.g. `240203.IB-HDG`), X fixed and the hedge L(t) stored as a per-date column; shown in the header as `L = <bond> (OTR <bucket>)` when it is an OTR. The series continues across the rare hedge changes (the pair is X's residual minus L(t)'s residual each day); P&L never does. Both carry a
   `family` field (`A`/`B`) and are shown as sub-groups under BondCurve in the UI.
 - Dedupe rule: a bond that is currently OTR/OFR1/OFR2 in the 5Y/10Y/30Y buckets is
   excluded from Track B as X, so the same bond is not traded in both tracks.
@@ -554,7 +557,7 @@ Decided (review 2026-12-19):
 
 - OTRNIB trade: long NIB / short OTR. The engine sign is corrected as part of the backtest work (§8d).
 - Track B hedge funding: no borrow cost in this backtest; borrow cost is handled at the portfolio level (§7).
-- Track A and Track B share one type: both appear in TBondCurve/CBondCurve (`family` A/B in the same registry and book). Examples: `OFR1OTR-5Y` (A) and `240203.IB-L` (B).
+- Track A and Track B share one type: both appear in TBondCurve/CBondCurve (`family` A/B in the same registry and book). Examples: `OFR1OTR-5Y` (A) and `240203.IB-HDG` (B).
 - Risk split between A and B is decided after the whole backtest.
 - Interim gap (OTR vs OFR1 in all buckets, TBond 30Y ladder) is accepted until Track A is live; it then returns as `OFR1OTR-*` / `OFR2OTR-*` in BondCurve, not in New-Issue Event.
 - Track B (§8b) is the primary track under BondCurve, Track A the secondary overlay. Build order: shared engine + Track B first, Track A after the ladder rebuild (see Status).
@@ -575,3 +578,83 @@ The study scripts are in the session scratchpad
 - `r2.py` covers §2.3.
 
 Phase 5 supersedes them.
+
+### 8d result (2026-12-19, issue-order ladder, 80 episodes, 5 buckets)
+
+- Engine sign fixed (long NIB / short OTR), T+1, 0.25bp per side. N1 (lag gate + percentile <= 60) loses in every bucket; N1 does not beat N2 (no value gate), so the cohort gate is not worth keeping.
+- Event study of NIB - OTR by row: first quote +1.17bp, row 1 +0.17, row 2 -0.41, then flat to day 90. Pooled gain from row 0 to day 40 is 1.7bp (t 5.6), but from row 2 (the first T+1 fill after a day-1 signal) it is 0.3bp (t 1.2), below the 0.5bp round-trip cost. Holdout (last 12 months, 17 episodes) shows the same pattern.
+- Conclusion: the NIB is about 1.2bp cheap at its first quote and the gap closes within two days. Not tradable from the secondary market after a signal. Only primary-market participation (buy at issue/auction) could capture it, which this data cannot test. New-Issue Event stays a research view, not a scanner strategy.
+
+## Phase 5 results (2026-12-19)
+
+Real Backtest path (`_run_monthly_style_switch_backtest`, default preset, no tuning), one-way, T+1, 0.25bp per side, long-leg duration, hedge change = force close, full history 2023+, holdout = last 12 months (from 2025-12-19), nothing fitted. Sharpe = pooled daily P&L of the instruments in the group (sum, not capital-weighted). Scripts: scratchpad `p5.py` (not committed).
+
+**Track B (`<X>-HDG`), point-in-time universe** (bonds 2-10.5y, not NIB/OTR/OFR1/OFR2 on the date, contiguous eligible runs of 300+ days; TBond 37 runs, CBond 48):
+
+| Group | A raw y1-y2 (IS / HO Sharpe) | C curve-residual (IS / HO) | C trades, hit |
+|---|---|---|---|
+| TBond all | 1.31 / 0.77 | **1.58 / 1.64** | 133, 76% |
+| TBond 2-4.5y | 1.26 / 0.88 | 1.55 / 1.20 | 63 |
+| TBond 4.5-7.5y | 0.83 / 0.70 | 0.70 / 1.78 | 56 |
+| TBond 7.5-10.5y | 0.25 / 0.21 | 0.72 / 0.27 | 14 |
+| CBond all | 1.14 / 1.04 | **1.58 / 1.76** | 149, 77% |
+| CBond 2-4.5y | 1.08 / 1.56 | 0.84 / 1.44 | 72 |
+| CBond 4.5-7.5y | 0.61 / 0.56 | 1.37 / 1.70 | 40 |
+| CBond 7.5-10.5y | 0.72 / 0.59 | 0.98 / 0.81 | 37 |
+
+- Curve residual (C) beats the raw spread (A) at book level in both asset classes, in sample and in the holdout. This is where curve pricing earns its place.
+- Every C bucket is positive in sample and in the holdout. Average pairwise P&L correlation 0.01-0.05. Max drawdown -74 (TBond) / -79 (CBond) in the same pooled units; 12 / 7 forced closes.
+- Go: all six (asset class x maturity band) groups. TBond 7.5-10.5y is the weakest (14 trades) and is a watch item.
+
+**Track A (`OFR{k}OTR-*`), 2 ranks x buckets** (IS / HO Sharpe, pooled):
+
+| Group | A raw | B regression | D curve-adjusted |
+|---|---|---|---|
+| TBond (5Y, 10Y, 30Y) | 0.26 / 1.50 | -0.02 / 0.97 | 0.59 / 0.96 (5Y, 10Y only) |
+| CBond (5Y, 10Y) | 1.03 / 1.79 | 1.50 / 0.02 | 1.13 / 2.03 |
+
+- The regression (B) does NOT beat the raw spread (A) overall; in TBond 10Y and 30Y it is worse. B vs A therefore fails the plan's go test: the regression is not worth keeping.
+- P&L by bucket, summed over k = 1, 2 (IS / HO): TBond 30Y A raw +85 / +263; TBond 10Y D +64 / +16 (A +41 / +20); TBond 5Y about zero or negative in all variants; CBond 10Y A +180 / +60, D +160 / +68; CBond 5Y small (+26..36 / about 0).
+- Go: CBond 10Y, TBond 30Y, TBond 10Y (marginal). No-go: TBond 5Y, CBond 5Y.
+- Few trades (4-17 per bucket variant), so treat as indicative.
+
+**Not yet reported:** OTR/L short concentration, 30Y OTR-age profile, price/carry/cost split, and whether k = 2 adds at book level. Caveats: the pooled Sharpe adds instruments' P&L without a capital or margin constraint, and a bond's eligible run is chosen with today's data on which bonds were listed.
+
+### Parameter test and per-instrument Sharpe (2026-12-19)
+
+Why one instrument's Sharpe is low: it is in a position about 10% of days (about 3 trades in 3 years at a 9-day half-life), the T+1 fill loses about 40% of the gross P&L (same-day fills double the gross), and 0.25bp per side takes about a third of what is left. Judge the strategy on the book (`pair_book_summary`, shown above a pair instrument's backtest in the Backtest tab).
+
+One-at-a-time parameter test on the point-in-time Track B book (Sharpe in sample / holdout, TBond | CBond; default = entry 2.0, exit 0.5, min hold 7, lookback 120, stop 3.0):
+
+| Variant | TBond | CBond |
+|---|---|---|
+| default | 1.43 / 1.64 | 1.48 / 1.76 |
+| entry 1.0 | 1.53 / 1.79 | 0.63 / 0.99 |
+| entry 1.5 | 1.69 / 2.10 | 1.16 / 1.11 |
+| entry 2.5 | 1.37 / 0.66 | 1.03 / 1.97 |
+| exit 0 | 1.32 / 1.86 | 1.66 / 2.02 |
+| exit 0.25 | 1.43 / 1.95 | 1.56 / 2.07 |
+| exit 1.0 | 1.38 / 1.23 | 1.60 / 1.67 |
+| min hold 2 | 1.54 / 1.53 | 1.59 / 1.78 |
+| min hold 15 | 1.12 / 1.68 | 1.50 / 1.22 |
+| lookback 60 | 1.64 / 1.26 | 1.07 / 1.67 |
+| lookback 250 | 1.15 / 0.97 | 1.41 / 1.44 |
+| no stop | 1.70 / 1.67 | 1.54 / 1.77 |
+
+No variant improves both asset classes in both periods by more than noise (entry 1.5 helps TBond and hurts CBond; no stop and exit 0.25 are within about 0.1-0.3). Keep the default preset, no per-asset-class tuning.
+
+
+**Naming (2026-12-19):** Track B instruments are `<bond>-HDG` (bond vs its liquid hedge, usually the OTR); the earlier `-L` is retired.
+
+
+## Remaining (2026-12-19)
+
+1. Commit (code repo and `../input` spds/spdsrt/newissue pkl).
+2. Decision-log entry; rerun the saved Alpha book so Candidates/Books pick up the pair instruments.
+3. **Decided 2026-12-19: no risk split.** Track A and Track B are one book (same preset, same sizing, equal risk per name); positions net by bond ID at book level. Still open and optional: caps on the net OTR short against the beta-book holding and on open pairs per hedge bond (§8b).
+4. Reports not yet produced: P&L split L = OTR vs other, 30Y OTR-age profile, price/carry/cost split, whether k = 2 adds at book level.
+5. Carry/roll for pairs (`_carry.py`), currently zero in the backtest and the scanner.
+6. Track B constants (+-1y, 20-day turnover, top 3, 300-day minimum run) moved to `settings/fixed_income.py`; turnover panel `{btype}-turnover.pkl` (Track B reads Volume and balance snapshots from the database `px.pkl` and `bondpool` files, so a machine without them gets no Track B rows).
+7. Tests: Track B look-ahead test, NIB-exclusion test, old `|` rows removed, CBond 30Y empty.
+8. UI polish: 'family' sub-groups (A/B) and the candidate-table columns (days since last hedge change) from Phase 3; hedge shown as "L = <bond> (OTR <bucket>)".
+9. Data check: role start date against your own issue/listing records (open item 1); open item 2 (dedupe) stays as built.

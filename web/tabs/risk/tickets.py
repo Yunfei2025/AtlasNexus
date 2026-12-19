@@ -388,13 +388,21 @@ def _package_rows(pos: dict, state: dict, subs: list | None = None) -> list[dict
         nc = lv.get('no_cross') if lv else None
         # Room = how far the spread can still move toward the mean before the entry is skipped.
         room = (None if last is None or nc is None else round(abs(last - nc), 2))
+        # Hedge change (pair instruments): the held hedge leg is no longer in the target. The generic leg
+        # diff already buys it back and sells the new one; say so in the order text.
+        _gone = [c for c in held if c not in r['target'] and abs(held[c]) >= _MIN_TRADE_MM and r['dir'] in ('BUY', 'SELL')]
+        _new = [c for c in r['target'] if c not in held and abs(r['target'][c]) >= _MIN_TRADE_MM and c != lead]
+        _order = _order_text({c: trade[c] for c in codes if abs(trade[c]) >= _MIN_TRADE_MM}, exiting) if live else ''
+        if _gone and _new and any(abs(held.get(lead, 0.0)) >= _MIN_TRADE_MM for _ in (0,)):
+            _order = (f"Hedge change: close {', '.join(_gone)} and open {', '.join(_new)} together; "
+                      f"{lead} stays. " + _order).strip()
         out.append({
             'Package': r['name'], 'Side': r['dir'] if r['dir'] != 'EXIT' else 'EXIT',
             'LegsText': ' / '.join(f"{c} {target[c]:+,.0f}" for c in codes),
             'Target1': round(target[lead], 4) if lead else None,
             'Held1': round(held.get(lead, 0.0), 4) if lead else None,
             'Trade1': round(trade[lead], 4) if lead else None,
-            'Order': _order_text({c: trade[c] for c in codes if abs(trade[c]) >= _MIN_TRADE_MM}, exiting) if live else '',
+            'Order': _order,
             'Last': last, 'NoCross': nc, 'Room': room, 'Moved': None, 'Status': '',
             '_signal_date': sig_date,
             # +1 when the mean-ward move raises the spread (display bp), -1 when it lowers it
@@ -406,7 +414,8 @@ def _package_rows(pos: dict, state: dict, subs: list | None = None) -> list[dict
 
 def _entry_pending(stype: str, name: str) -> bool:
     """True when the backtest's trade on this name is ENTRY PENDING (signal on the last close, not yet traded)."""
-    if stype not in ('TenorSpread', 'SwapSpread'):
+    from web.tabs.alpha.callbacks.backtest_state import is_pair_instrument
+    if stype not in ('TenorSpread', 'SwapSpread') and not is_pair_instrument(stype, name):
         return False
     try:
         from web.tabs.alpha.callbacks.backtest_state import run_instrument_backtest

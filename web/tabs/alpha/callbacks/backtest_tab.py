@@ -25,7 +25,7 @@ from ..data import (
     has_saved_state, save_portfolio_backtest_result, estimate_margin_mm,
 )
 from .portfolio import _SUMMARY_ALPHA_PARQUET
-from .backtest_state import BACKTEST_CAPACITY_CAP, CAPACITY_K, backtest_borrow_cost_bp, backtest_txn_cost_bp, carry_needs_negate, latest_position, run_instrument_backtest, short_allowed, window_start
+from .backtest_state import is_pair_instrument, pair_backtest_inputs, pair_book_summary, BACKTEST_CAPACITY_CAP, CAPACITY_K, backtest_borrow_cost_bp, backtest_txn_cost_bp, carry_needs_negate, latest_position, run_instrument_backtest, short_allowed, window_start
 from ..layouts import build_individual_backtest_panel, build_portfolio_backtest_panel
 from ..backtest import (
     run_spread_backtest, run_trend_backtest_dc,
@@ -182,6 +182,9 @@ def _run_monthly_style_switch_backtest(
     entry_allowed: Optional[pd.Series] = None,
     fill_lag: int = 0,
     confirm_days: int = 1,
+    pnl_ts: Optional[pd.Series] = None,
+    force_close: Optional[pd.Series] = None,
+    min_sigma: Optional[float] = None,
 ):
     """Run one continuous backtest whose entry style is routed by the monthly review.
 
@@ -263,6 +266,9 @@ def _run_monthly_style_switch_backtest(
         entry_allowed=entry_allowed,
         fill_lag=fill_lag,
         confirm_days=confirm_days,
+        pnl_ts=pnl_ts,
+        force_close=force_close,
+        min_sigma=min_sigma,
     )
 
     if isinstance(results, dict) and 'error' not in results:
@@ -331,6 +337,25 @@ def _instrument_param_preset(spread_type, instrument) -> dict:
 
 
 _STD_WINDOWS = (('Full history', None), ('Last 5Y', 1260), ('Last 3Y', 756), ('Last 1Y', 252), ('Year to date', 'ytd'))
+
+
+def _pair_book_strip(b: dict, spread_type: str):
+    """One-line pooled-book summary shown above a pair instrument's own backtest."""
+    return html.Div([
+        html.Div(f"{spread_type} pair book (Track A + B candidates that pass the gate): {b['n']} instruments, pooled",
+                 style={'fontWeight': 600, 'fontSize': '12px'}),
+        kpi_row([
+            {'label': 'Book Sharpe', 'value': f"{b['sharpe']:.2f}",
+             'sub': f"{b['from']:%Y-%m} to {b['to']:%Y-%m}"},
+            {'label': 'In-sample', 'value': f"{b['sharpe_is']:.2f}", 'sub': f"before {b['cut']:%Y-%m-%d}"},
+            {'label': 'Last 12 months', 'value': f"{b['sharpe_ho']:.2f}", 'sub': 'holdout-style window'},
+            {'label': 'Avg pair correlation', 'value': f"{b['avg_corr']:.2f}"},
+            {'label': 'Days in market (per name)', 'value': f"{b['in_market'] * 100:.0f}%"},
+        ]),
+        html.Div("An instrument alone is in a position ~10% of days (about 3 trades in 3 years), so its own Sharpe is "
+                 "low and noisy; judge the strategy on the book. Current universe, equal risk per name, no margin limit.",
+                 style={'color': THEME['text_sub'], 'fontSize': '11px', 'padding': '4px 0 10px'}),
+    ], style={'padding': '6px 0'})
 
 
 def _standard_windows_table(full_results: dict):
@@ -894,6 +919,17 @@ def register_backtest_callbacks(app) -> None:
                 txn_cost_bp=_liq[0], entry_allowed=_liq[1],
                 fill_lag=BACKTEST_FILL_LAG, confirm_days=BACKTEST_CONFIRM_DAYS, max_hold=BACKTEST_MAX_HOLD_DAYS,
             )
+            _pair_inp = None
+            if is_pair_instrument(spread_type, instrument):
+                # Pair instruments (OFR{k}OTR-*, <bond>-HDG): same hedge-aware inputs as the book / Candidates
+                # runner -- P&L on yesterday's bonds, forced close at a hedge change, one-way, no carry/mean anchor.
+                _pair_inp = pair_backtest_inputs(spread_type, instrument)
+                if _pair_inp is not None:
+                    _bt_kwargs.update(
+                        ts=_pair_inp['spread_ts'], pnl_ts=_pair_inp['pnl_ts'], force_close=_pair_inp['force_close'],
+                        min_sigma=0.01, allow_short=False, ou_mean=None, carry_roll_ts=None, carry_roll_bp=0.0,
+                        carry_z_weight=0.0, duration_mult=float(_pair_inp.get('duration') or 1.0),
+                        borrow_cost_long_bp=0.0, borrow_cost_short_bp=0.0, allow_trend_style=False)
             results = _run_monthly_style_switch_backtest(**_bt_kwargs)
             try:
                 _windows = _standard_windows_table(
@@ -959,6 +995,9 @@ def register_backtest_callbacks(app) -> None:
             display = build_backtest_results_display(results, title=f"Backtest: {display_instrument} ({spread_type})")
             if _windows is not None:
                 display = html.Div([_windows, display])
+            _book = pair_book_summary(spread_type) if is_pair_instrument(spread_type, instrument) else None
+            if _book:
+                display = html.Div([_pair_book_strip(_book, spread_type), display])
         except Exception as exc:
             import traceback
             display = html.Div(f"Display error: {exc}\n{traceback.format_exc(limit=6)}", style={'color': THEME['warning'], 'whiteSpace': 'pre-wrap', 'fontSize': '11px', 'padding': '10px'})
@@ -1364,7 +1403,7 @@ def register_backtest_callbacks(app) -> None:
                 # SwapSpread names always take the preset path: the book-wide UI defaults (entry 2.0 /
                 # exit 0.5, no heavy carry weight) gave book Sharpe 1.25 against 1.96 for the swap preset
                 # (2026-12-02 test), so unsaved swap names must not fall through to them.
-                if _saved_params is not None or spread_type == 'SwapSpread':
+                if _saved_params is not None or spread_type == 'SwapSpread' or is_pair_instrument(spread_type, asset.split('|', 1)[1] if '|' in asset else asset):
                     # Same builder as the Candidates reconcile / Individual run
                     # (saved params, preset for gaps, regime recomputed -- not the
                     # frozen saved month_to_style), so a Core name holds the same

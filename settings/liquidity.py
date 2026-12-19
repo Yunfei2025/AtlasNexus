@@ -33,6 +33,9 @@ TURNOVER_LIQUID_MIN = 50.0
 TURNOVER_MEDIUM_MIN = 15.0
 _SWAP_TENORS_SHI3M_LIQUID = {'1y', '5y'}
 
+# Track A OFR{k}OTR-* and Track B <bond>-HDG packages, weights 1,1; yield bp per side.
+OFROTR_SIDE_COST_BP = 0.25   # user 2026-12-19: full bid-offer ~0.25bp even for the less liquid leg -> 0.5*0.25 + 0.5*0.25
+
 _TOKEN = re.compile(r'(\d+)\s*([my])', re.IGNORECASE)
 _PREFIXES = ('CDBCGB', 'LGBCGB', 'MTNCGB', 'NCDRepo7d', 'CGBRepo7d', 'CDB', 'CGB', 'Repo7d', 'Shi3M', 'Basis')
 
@@ -117,6 +120,8 @@ def liquidity_bucket(spread_type: str, instrument: str) -> str:
 
 def side_cost_bp(spread_type: str, instrument: str) -> float:
     """Execution cost per side in yield-bp units: sum over legs of weight x half bid-offer."""
+    if spread_type in ('TBondCurve', 'CBondCurve') and re.match(r'^(OFR\d+OTR-|\d+\.[A-Z]+-HDG$)', str(instrument)):
+        return OFROTR_SIDE_COST_BP
     if spread_type not in ('TenorSpread', 'SwapSpread'):
         return 0.0
     buckets = [b if b in BID_OFFER_BP else 'thin' for b in leg_buckets(spread_type, instrument)]

@@ -307,7 +307,8 @@ def test_ofr_ladder_bucket_excluded_from_tbondcurve_pairs():
     that data moved to the New-Issue OTR/OFR Event tab as its own
     OFR{k}OFR1-CGB30Y stage family (curves/refreshers/newissue_spreads.py)."""
     from curves.refreshers.otr_ofr_rv import _EXCLUDED_BUCKETS
-    assert ('TBond', '30Y') in _EXCLUDED_BUCKETS
+    # Track A (OFR{k}OTR-{bucket}) now covers TBond 30Y too (2026-12-19 plan).
+    assert ('TBond', '30Y') not in _EXCLUDED_BUCKETS
 
 
 def test_ofr_ladder_stage_scoped_to_tbond_30y_only():

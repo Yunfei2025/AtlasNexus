@@ -46,6 +46,7 @@ from .helpers import (
     _leg_duration_years,
     _leg_volume_ratio,
 )
+from web.tabs.alpha.callbacks.backtest_state import is_pair_instrument as _is_pair_instrument
 from web.tabs.alpha.data.legs import fly_leg_dv01_ratios, fly_leg_durations, fly_leg_tenor_years, resolve_legs3
 
 
@@ -289,7 +290,7 @@ def build_risk_positions() -> dict:
                     leg1 = str(_sl1) if _has(_sl1) else _r1
                     leg2 = str(_sl2) if _has(_sl2) else _r2
                     leg3 = str(_sl3) if _has(_sl3) else (_r3 or '')
-                elif _has(_sl1) and _has(_sl2):
+                elif _has(_sl1) and _has(_sl2) and not _is_pair_instrument(stype, tid):
                     leg1, leg2 = str(_sl1), str(_sl2)
                 else:
                     leg1, leg2 = _resolve_legs(stype, tid, duration, _ld)

@@ -21,6 +21,7 @@ from settings.paths import DIR_INPUT
 from ._pickle_cache import load_pickle_cached
 from ._futures_figures import FUT_SPREADS, futures_bar_figure, futures_ts_figure
 from ._newissue_figures import newissue_ts_figure
+from ._pair_figures import pair_figure, is_pair_ticker
 from ._seasonal_callback import update_seasonal
 
 # Import plotting dependencies at module level to catch errors early
@@ -122,6 +123,18 @@ def _resolve_misc_or_tenor_spread_bar_data(stype, data_rt):
         except Exception:
             pass
     return data_rt
+
+
+def _pair_gate_text(stype, ticker) -> str:
+    """Why a pair instrument is not a candidate ('' if it is), from the live snapshot."""
+    try:
+        from web.tabs.alpha.data import load_spread_data
+        snap = load_spread_data(stype)
+        if isinstance(snap, pd.DataFrame) and ticker in snap.index and 'gate_reason' in snap.columns:
+            return str(snap.loc[ticker, 'gate_reason'] or '')
+    except Exception:
+        pass
+    return ''
 
 
 def register_spreads_callbacks(app) -> None:
@@ -290,6 +303,9 @@ def register_spreads_callbacks(app) -> None:
 
             if stype == 'BondNewIssue':
                 return _fit_to_frame(newissue_ts_figure(ticker))
+
+            if is_pair_ticker(stype, ticker):
+                return _fit_to_frame(pair_figure(stype, ticker, _pair_gate_text(stype, ticker)))
 
             # Handle empty/None ticker gracefully
             if not ticker:

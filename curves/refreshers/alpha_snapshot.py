@@ -433,12 +433,14 @@ def build_alpha_spreads_snapshot(dir_input: str | Path = DIR_INPUT) -> Dict[str,
 		rv_rows = _otr_ofr_rv_snapshot_rows(prefix)
 		if not rv_rows.empty:
 			df_bc = pd.concat([df_bc, rv_rows]) if not df_bc.empty else rv_rows
+			# The realtime file already carries these rows (with ttm/label/leg ids): keep that copy.
+			df_bc = df_bc[~df_bc.index.duplicated(keep='first')]
 		if isinstance(df_bc, pd.DataFrame) and not df_bc.empty:
 			df_bc = _normalize_index(df_bc)
 			# Defensive cleanup for realtime artifacts produced before the
 			# mature-RV builder rejected identical OTR/OFR identifiers.
 			_bc_idx = df_bc.index.astype(str)
-			_bc_parts = _bc_idx.to_series().str.split('|', n=1, expand=True)
+			_bc_parts = _bc_idx.to_series().str.split('|', n=1, expand=True).reindex(columns=[0, 1])
 			_bc_self_pair = (
 				_bc_idx.str.contains('|', regex=False)
 				& _bc_parts[0].eq(_bc_parts[1].fillna(''))
@@ -453,7 +455,10 @@ def build_alpha_spreads_snapshot(dir_input: str | Path = DIR_INPUT) -> Dict[str,
 			# 240210.IB from -1.1 to +1.8 sigma). The live level stays available as 'spread_rt' and
 			# via get_realtime_spread_bp (the card's realtime chip). OTR/OFR pair rows ('|' IDs)
 			# already come from close series and are left as they are.
-			_plain = ~df_bc.index.astype(str).str.contains("|", regex=False)
+			# Pair instruments (legacy 'a|b', Track A 'OFR{k}OTR-*', Track B '<bond>-HDG') carry their own close
+			# series; only single-bond rows are re-scored from the cvpx close spread.
+			from curves.refreshers.otr_ofr_rv import is_rv_instrument_id
+			_plain = np.array([not is_rv_instrument_id(i) for i in df_bc.index.astype(str)])
 			df_bc["spread_rt"] = df_bc["spread"] if "spread" in df_bc.columns else np.nan
 			_close = _bond_curve_close_spreads(paths.bond_cvpx(prefix))
 			_cs = pd.to_numeric(_close["close_spread"], errors="coerce").reindex(df_bc.index.astype(str))
@@ -473,6 +478,17 @@ def build_alpha_spreads_snapshot(dir_input: str | Path = DIR_INPUT) -> Dict[str,
 			_bc_spread = pd.to_numeric(df_bc.get("spread", pd.Series(np.nan, index=df_bc.index)), errors="coerce")
 			_bc_mean = pd.to_numeric(df_bc.get("mean", pd.Series(0.0, index=df_bc.index)), errors="coerce")
 			df_bc["Zscore"] = (_bc_spread - _bc_mean) / _bc_zvol.replace(0, np.nan)
+			# Candidate gate for pair instruments (full-history ADF, half-life, no-go buckets): a failing pair
+			# stays visible for charts but is marked non-stationary so MR scoring/candidates skip it.
+			from curves.refreshers.otr_ofr_rv import pair_gate_reason
+			_gr = pd.Series("", index=df_bc.index, dtype=object)
+			for _i in df_bc.index[~_plain]:
+				_gr.loc[_i] = pair_gate_reason(
+					prefix, str(_i), df_bc.at[_i, "stationary"] if "stationary" in df_bc.columns else None,
+					df_bc.at[_i, "halflife"] if "halflife" in df_bc.columns else np.nan)
+			df_bc["gate_reason"] = _gr
+			if "stationary" in df_bc.columns:
+				df_bc.loc[(~_plain) & (_gr != ""), "stationary"] = "NO"
 			spread_bp = _bc_spread * 100.0
 			borrow_cost_bp = pd.Series(
 				_BOND_CURVE_BORROW_COST_BP_ANNUAL * (_CARRY_BASIS_DAYS / _ANNUAL_CARRY_BASIS_DAYS),
@@ -483,6 +499,11 @@ def build_alpha_spreads_snapshot(dir_input: str | Path = DIR_INPUT) -> Dict[str,
 			df_bc["roll_bp"] = 0.0
 			df_bc["borrow_cost_bp"] = -borrow_cost_bp
 			df_bc["carry_roll"] = df_bc["carry_bp"] + df_bc["roll_bp"] + df_bc["borrow_cost_bp"]
+			# Pair instruments: the signal is the pair's own rich/cheap, not a yield pickup, and borrow cost is
+			# handled at portfolio level (plan, decision 9), so none of these three belong in carry_roll.  The
+			# pair backtest carries no carry/borrow either, so scanner and backtest agree.
+			for _c in ("carry_bp", "roll_bp", "borrow_cost_bp", "carry_roll"):
+				df_bc.loc[~_plain, _c] = 0.0
 			df_bc["carry_basis_days"] = _CARRY_BASIS_DAYS
 			df_bc["spread_type"] = f"{prefix}Curve"
 			df_bc["category"] = "Bond-Curve"

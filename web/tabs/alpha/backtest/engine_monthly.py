@@ -197,6 +197,7 @@ def mr_signals(
     mr_vol_span: int,
     cr_long: Optional[pd.Series],
     carry_z_weight: float,
+    min_sigma: Optional[float] = None,
 ) -> tuple[pd.Series, pd.Series, pd.Series]:
     """(zscore, composite_z, ewm_std): the MR signals ``run_monthly_style_backtest`` trades on.
 
@@ -206,6 +207,10 @@ def mr_signals(
     """
     rolling_mean = blended_mr_mean(s, ou_mean, lookback=int(mr_lookback))
     ewm_std = s.ewm(span=max(int(mr_vol_span), 2), min_periods=max(int(mr_vol_span), 2)).std()
+    if min_sigma is not None:
+        # Floor on the scale (same units as ``s``): a quiet spread would otherwise turn
+        # sub-noise moves into huge z-scores. Default None = unchanged behaviour.
+        ewm_std = ewm_std.clip(lower=float(min_sigma))
     zscore = (s - rolling_mean) / ewm_std.replace(0, np.nan)
     zscore = zscore.replace([np.inf, -np.inf], np.nan)
 
@@ -271,8 +276,29 @@ def run_monthly_style_backtest(
     carry_gate: Optional[bool] = None,
     txn_cost_bp: Any = 0.0,
     entry_allowed: Optional[pd.Series] = None,
+    pnl_ts: Optional[pd.Series] = None,
+    force_close: Optional[pd.Series] = None,
+    reopen_on_force_close: bool = True,
+    min_sigma: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Run a continuous backtest whose entry style is routed by month.
+
+    ``pnl_ts``: optional LEVEL series that prices the position, in the same sign convention as
+    ``spread_ts`` (position +1 gains when it rises). Signals (z-scores, trend state) always come from
+    ``spread_ts``; entry/exit/mark-to-market use ``pnl_ts`` when given. This separates the signal from the
+    tradable P&L, e.g. a regression residual as the signal and a cumulated DV01-weighted two-leg change on
+    the SAME bonds as the P&L (role-based instruments whose legs change, see
+    docs/dev/tbondcurve-cbondcurve-pair-signal-plan.md). Only differences of ``pnl_ts`` matter. Default None
+    prices on ``spread_ts`` (unchanged).
+
+    ``force_close``: optional date-indexed bool Series. On a True date an open position is closed at that
+    bar's ``pnl_ts`` level with ``exit_reason='leg_change'`` (no fill lag: the instrument itself changed),
+    paying the exit cost. With ``reopen_on_force_close`` it reopens the same direction on the same bar
+    (paying the entry cost, restarting the hold clock) if the signal has not yet reached the exit band.
+    Missing dates = False.
+
+    ``min_sigma``: optional floor on the EWMA scale of the MR z-score, in the units of ``spread_ts``.
+    One-way trading uses the existing ``allow_short=False`` on a sign-normalised series.
 
     ``txn_cost_bp``: execution cost charged on EACH side (entry and exit), in bp
     of spread yield already summed over the package's legs (half bid-offer x sum
@@ -391,7 +417,7 @@ def run_monthly_style_backtest(
     cr_sell = _align_to(carry_roll_sell_ts, s.index)
     cr_fallback = (carry_roll_bp or 0.0) / 100.0
     zscore, composite_z, ewm_std = mr_signals(s, ou_mean, int(mr_lookback), int(mr_vol_span),
-                                              cr_long, carry_z_weight)
+                                              cr_long, carry_z_weight, min_sigma)
 
     trend_state, z_mom, _sigma_ewm = _z_momentum_state(
         s, theta_z=float(theta_z), mom_window=int(mom_window), vol_window=int(vol_window)
@@ -433,6 +459,22 @@ def run_monthly_style_backtest(
         _since += 1
 
     price_arr = s.to_numpy(dtype=float)
+    if pnl_ts is not None:
+        # Level used for fills and marks; forward-filled onto the signal index. A leading gap is
+        # back-filled with the first value, which cannot change any P&L (only differences count).
+        _pl = _align_to(pnl_ts, s.index)
+        pnl_arr = _pl.ffill().bfill().to_numpy(dtype=float)
+    else:
+        pnl_arr = price_arr
+    if force_close is not None:
+        _fc = force_close.copy()
+        if not isinstance(_fc.index, pd.DatetimeIndex):
+            _fc.index = pd.to_datetime(_fc.index, errors='coerce')
+        if getattr(_fc.index, 'tz', None) is not None:
+            _fc.index = _fc.index.tz_localize(None)
+        force_arr = _fc.reindex(s.index).fillna(False).to_numpy(dtype=bool)
+    else:
+        force_arr = None
     idx_arr = s.index
     z_arr = zscore.to_numpy(dtype=float)
     cz_arr = composite_z.to_numpy(dtype=float)
@@ -590,7 +632,7 @@ def run_monthly_style_backtest(
     prev_style = None
     for i in range(start_i, len(s)):
         date = idx_arr[i]
-        px = float(price_arr[i])
+        px = float(pnl_arr[i])
         z = float(z_arr[i])
         cz = float(cz_arr[i])
         st = float(st_arr[i])
@@ -611,6 +653,20 @@ def run_monthly_style_backtest(
                 realized_pnl -= entry_cost_pct
                 realized_capital -= entry_cost_pct * 100.0
             pending_entry = None
+
+        # ---- Leg change (role-based instruments): the packages' bonds changed today, so close the
+        # old package at today's level and, if the thesis is still live, open the new one.
+        if force_arr is not None and force_arr[i] and position != 0:
+            _dir = position
+            _close(i, date, px, 'leg_change', z)
+            pending_exit = None
+            if (reopen_on_force_close and np.isfinite(cz) and _entry_ok(date)
+                    and ((_dir == -1 and allow_short and cz > exit_z) or (_dir == 1 and cz < -exit_z))):
+                position = _dir
+                entry_date, entry_price, entry_zscore, entry_style = date, px, z, 'mr'
+                entry_cost_pct = _cost_at(date)
+                realized_pnl -= entry_cost_pct
+                realized_capital -= entry_cost_pct * 100.0
 
         # ---- Monthly style change: close an open position that no longer
         # matches its month's assigned style.  A month with no tradeable style
@@ -764,7 +820,7 @@ def run_monthly_style_backtest(
     open_trade = None
     if position != 0 and entry_price is not None and equity_dates:
         last_date = equity_dates[-1]
-        last_price = float(price_arr[-1])
+        last_price = float(pnl_arr[-1])
         days_open = (last_date - entry_date).days if entry_date else 0
         # Net of the entry-side cost already booked in realized P&L (exit side is not paid yet).
         open_cap_bp = (last_price - entry_price) * position * duration_mult * 100.0 - entry_cost_pct * 100.0
@@ -795,10 +851,10 @@ def run_monthly_style_backtest(
         open_trade = {
             'entry_date': equity_dates[-1],
             'direction': _direction_label(_dir),
-            'entry_price': float(price_arr[-1]),
+            'entry_price': float(pnl_arr[-1]),
             'entry_z': _z,
             'current_date': equity_dates[-1],
-            'current_price': float(price_arr[-1]),
+            'current_price': float(pnl_arr[-1]),
             'days_held': 0,
             'capital_open': 0.0,
             'carry_open': 0.0,
@@ -825,6 +881,8 @@ def run_monthly_style_backtest(
         'trend_max_flip_age': int(trend_max_flip_age),
         'open_trade': open_trade,
     }
+    if pnl_ts is not None:
+        base['pnl_level_ts'] = pd.Series(pnl_arr, index=s.index, name='pnl_level')
     if start_date is not None:
         _t0 = idx_arr[start_i]
         for _k in ('spread_ts', 'zscore_ts', 'composite_signal_ts', 'trend_state_ts',

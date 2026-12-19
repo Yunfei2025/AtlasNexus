@@ -793,6 +793,8 @@ def display_key(spread_type: str, inst: str) -> str:
         # IDed as `<ofrk_id>|<ofr1_id>` -- only the OFRk leg (before the `|`)
         # names the traded bond; the OFR1 reference leg is looked up via the
         # REFERENCE BONDS table, not shown in the label.
+        if '|' not in str(inst) and (str(inst).startswith('OFR') or str(inst).endswith('-HDG')):
+            return str(inst)            # pair instruments (OFR{k}OTR-*, <bond>-HDG) already say what they are
         ofrk_id = inst.split('|', 1)[0]
         return f'{ofrk_id}-OTR'
     if spread_type in ('TBondSwap', 'CBondSwap'):

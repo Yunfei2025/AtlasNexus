@@ -268,12 +268,22 @@ def mr_exit_levels_bp(spread_type: str, instrument: str, direction: str) -> Opti
     """
     from ..backtest.engine_monthly import _clean_series, _align_to, mr_signals, MR_VOL_SPAN
     try:
-        spread_ts = load_spread_timeseries(spread_type)
-        if spread_ts is None or instrument not in spread_ts.columns:
-            return None
-        params, _short, carry_ts, _cbp, ou_mean = _instrument_inputs(spread_type, instrument)
         sign = -1.0 if spread_type in YIELD_BASED_SPREAD_TYPES else 1.0
-        s = _clean_series(sign * spread_ts[instrument])
+        _pair = pair_backtest_inputs(spread_type, instrument) if is_pair_instrument(spread_type, instrument) else None
+        if is_pair_instrument(spread_type, instrument) and _pair is None:
+            return None
+        if _pair is not None:
+            # Pair instruments trade the hedge-aware series (already engine-signed), no carry, no mean anchor,
+            # with the 1bp sigma floor -- the same inputs the pair backtest runs on.
+            params, _short, carry_ts, _cbp, ou_mean = _instrument_inputs(spread_type, instrument)
+            carry_ts, ou_mean = None, None
+            s = _clean_series(_pair['spread_ts'])
+        else:
+            spread_ts = load_spread_timeseries(spread_type)
+            if spread_ts is None or instrument not in spread_ts.columns:
+                return None
+            params, _short, carry_ts, _cbp, ou_mean = _instrument_inputs(spread_type, instrument)
+            s = _clean_series(sign * spread_ts[instrument])
         if len(s) < 60:
             return None
         nxt = s.index[-1] + pd.offsets.BDay(1)
@@ -284,11 +294,14 @@ def mr_exit_levels_bp(spread_type: str, instrument: str, direction: str) -> Opti
 
         def _z(x: float) -> tuple[float, float]:
             s_ext.iloc[-1] = x
-            z, cz, _ = mr_signals(s_ext, ou_mean, int(params['mr_lookback']), MR_VOL_SPAN, cr_long, cz_w)
+            z, cz, _ = mr_signals(s_ext, ou_mean, int(params['mr_lookback']), MR_VOL_SPAN, cr_long, cz_w,
+                                  min_sigma=0.01 if _pair is not None else None)
             return float(z.loc[last]), float(cz.loc[last])
 
         long_ = str(direction).strip().upper() == 'BUY'
         sd = float(s.ewm(span=MR_VOL_SPAN, min_periods=MR_VOL_SPAN).std().iloc[-1])
+        if _pair is not None:
+            sd = max(sd, 0.01)
         if not np.isfinite(sd) or sd <= 0:
             return None
         x0 = float(s.iloc[-1])
@@ -335,6 +348,25 @@ def mr_exit_levels_bp(spread_type: str, instrument: str, direction: str) -> Opti
         return None
 
 
+def is_pair_instrument(spread_type: str, instrument: str) -> bool:
+    """TBondCurve/CBondCurve role pairs (OFR{k}OTR-*) and fixed-bond-vs-hedge pairs (<bond>-HDG)."""
+    if spread_type not in ('TBondCurve', 'CBondCurve'):
+        return False
+    from curves.refreshers.otr_ofr_rv import is_rv_instrument_id
+    return '|' not in str(instrument) and is_rv_instrument_id(instrument)
+
+
+def pair_backtest_inputs(spread_type: str, instrument: str) -> Optional[dict]:
+    """Engine inputs for a pair instrument: signal = -e (engine LONG = long the first leg / short the hedge),
+    pnl_ts and force_close on the SAME bonds as the previous close, long-leg duration. See
+    curves/refreshers/otr_ofr_rv.py::ofrotr_backtest_inputs."""
+    from curves.refreshers.otr_ofr_rv import ofrotr_backtest_inputs
+    inp = ofrotr_backtest_inputs('TBond' if spread_type == 'TBondCurve' else 'CBond', str(instrument))
+    if not inp or len(inp['spread_ts'].dropna()) < 60:
+        return None
+    return inp
+
+
 def run_instrument_backtest(spread_type: str, instrument: str, period: int = _PERIOD,
                             start=None, end=None) -> Optional[dict]:
     """Run the Backtest tab's individual monthly-style backtest for one instrument
@@ -346,6 +378,8 @@ def run_instrument_backtest(spread_type: str, instrument: str, period: int = _PE
     up the signals."""
     from .backtest_tab import _run_monthly_style_switch_backtest, _allow_trend_style_for
     try:
+        if is_pair_instrument(spread_type, instrument):
+            return _run_pair_instrument_backtest(spread_type, instrument, period, start, end)
         spread_ts = load_spread_timeseries(spread_type)
         if spread_ts is None or instrument not in spread_ts.columns:
             return None
@@ -389,6 +423,95 @@ def run_instrument_backtest(spread_type: str, instrument: str, period: int = _PE
         return results if isinstance(results, dict) and 'error' not in results else None
     except Exception:
         return None
+
+
+_PAIR_BOOK_CACHE: dict = {}
+
+
+def pair_book_summary(spread_type: str, holdout_months: int = 12) -> Optional[dict]:
+    """Pooled book of every candidate-gated pair instrument of ``spread_type`` (Track A + Track B).
+
+    One instrument is ~10% of days in a position (about 3 trades in 3 years), so its own Sharpe is a noisy,
+    low number by construction; the book is what the strategy is judged on.  Daily P&L is the sum of the
+    instruments' duration-scaled equity changes (equal risk per name, no capital or margin limit).
+    Current gate-passing universe, so survivor-biased; the point-in-time check is in the plan, Phase 5.
+    """
+    from ..data import load_spread_data
+    snap = load_spread_data(spread_type)
+    if not isinstance(snap, pd.DataFrame) or snap.empty or 'gate_reason' not in snap.columns:
+        return None
+    ids = [i for i in snap.index if is_pair_instrument(spread_type, i) and not str(snap.at[i, 'gate_reason'] or '')]
+    key = (spread_type, tuple(ids), len(ids) and float(snap.loc[ids, 'spread'].astype(float).sum()))
+    if key in _PAIR_BOOK_CACHE:
+        return _PAIR_BOOK_CACHE[key]
+    cols = {}
+    for i in ids:
+        r = run_instrument_backtest(spread_type, i)
+        eq = r.get('equity_ts') if isinstance(r, dict) else None
+        if isinstance(eq, pd.Series) and len(eq):
+            eq = eq.copy()
+            eq.index = pd.to_datetime(eq.index)
+            cols[i] = eq.diff().fillna(0.0)
+    if len(cols) < 2:
+        return None
+    D = pd.DataFrame(cols).fillna(0.0)
+    book = D.sum(axis=1)
+    book = book.loc[book.ne(0).idxmax():] if book.ne(0).any() else book
+
+    def _sh(x):
+        return float(x.mean() / x.std() * np.sqrt(252)) if len(x) > 20 and x.std() > 0 else float('nan')
+
+    cut = book.index[-1] - pd.DateOffset(months=holdout_months)
+    act = D.loc[:, (D != 0).any()]
+    c = act.corr().values
+    out = {'n': len(cols), 'sharpe': _sh(book), 'sharpe_is': _sh(book[book.index < cut]), 'sharpe_ho': _sh(book[book.index >= cut]),
+           'pnl': float(book.sum()), 'avg_corr': float(np.nanmean(c[np.triu_indices_from(c, 1)])) if act.shape[1] > 2 else float('nan'),
+           'from': book.index[0], 'to': book.index[-1], 'cut': cut,
+           'in_market': float((D != 0).mean().mean()), 'equity': book.cumsum()}
+    _PAIR_BOOK_CACHE.clear()
+    _PAIR_BOOK_CACHE[key] = out
+    return out
+
+
+def _run_pair_instrument_backtest(spread_type, instrument, period, start, end) -> Optional[dict]:
+    """Pair instruments: one-way (long first leg / short hedge), no tuning, past-only signal, hedge changes
+    force-close the package, P&L on yesterday's bonds, T+1, 0.25bp per side, long-leg duration."""
+    from .backtest_tab import _run_monthly_style_switch_backtest
+    inp = pair_backtest_inputs(spread_type, instrument)
+    if inp is None:
+        return None
+    ts = inp['spread_ts'].copy()                      # already the engine series (-e)
+    ts.index = pd.to_datetime(ts.index)
+    custom = start is not None or end is not None
+    if custom:
+        if end is not None:
+            ts = ts.loc[:pd.Timestamp(end)]
+        win = ts.loc[pd.Timestamp(start):] if start is not None else ts
+        if len(win.dropna()) < 60:
+            return None
+    params = dict(_DEFAULT_PRESET)
+    saved = load_instrument_params(spread_type, instrument) or {}
+    for k in params:
+        if saved.get(k) is not None:
+            params[k] = saved[k]
+    results = _run_monthly_style_switch_backtest(
+        ts=ts, spread_type=spread_type,
+        entry_z=params['entry_z'], exit_z=params['exit_z'], stop_z=params['stop_z'],
+        min_hold=int(params['min_hold']), theta=float(params['theta']),
+        vol_window=int(params['vol_window']), trailing_mult=float(params['trailing_mult']),
+        carry_roll_ts=None, carry_roll_bp=0.0,
+        duration_mult=float(inp.get('duration') or 1.0),
+        borrow_cost_long_bp=0.0, borrow_cost_short_bp=0.0,       # borrow is handled at portfolio level (plan 9)
+        allow_short=False, carry_roll_sell_ts=None,
+        mom_window=int(params['mom_window']), ou_mean=None,      # full-sample mean would look ahead
+        carry_z_weight=0.0, mr_lookback=int(params['mr_lookback']),
+        allow_trend_style=False,
+        start_date=pd.Timestamp(start) if (custom and start is not None) else (None if custom else window_start(ts, period)),
+        txn_cost_bp=backtest_txn_cost_bp(spread_type, instrument), entry_allowed=None,
+        max_hold=BACKTEST_MAX_HOLD_DAYS, fill_lag=BACKTEST_FILL_LAG, confirm_days=BACKTEST_CONFIRM_DAYS,
+        pnl_ts=inp['pnl_ts'], force_close=inp['force_close'], min_sigma=0.01,
+    )
+    return results if isinstance(results, dict) and 'error' not in results else None
 
 
 def backtest_open_direction(spread_type: str, instrument: str) -> Optional[str]:

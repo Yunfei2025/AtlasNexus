@@ -436,3 +436,19 @@ class InstitutionConfig:
         '≦1Y', '1-3Y', '3-5Y', '5-7Y', '7-10Y', '10-15Y',
         '15-20Y', '20-30Y', '>30Y', '合计'
     ]
+
+
+class OfrOtrConfig:
+    """Track A: role-based OFR{k}OTR-{bucket} instruments in TBondCurve/CBondCurve
+    (docs/dev/tbondcurve-cbondcurve-pair-signal-plan.md).  Roles come from the
+    issue-order ladder ({asset_class}-newissue.pkl)."""
+    RANKS = (1, 2)
+    # Signal per bucket (Phase 5, 2026-12-19): regression dropped (did not beat the raw spread);
+    # 5Y/10Y use the curve-adjusted spread r1 - r2, 30Y (outside the curve's range) the raw y1 - y2.
+    SIGNAL_BY_BUCKET = {'5Y': 'curve', '10Y': 'curve', '30Y': 'raw'}
+    ONE_WAY = True            # long OFRk / short OTR only
+    # Candidate gate for pair instruments (Phase 5, 2026-12-19): full-history ADF 'YES' (OU_calibrate runs on the
+    # whole series), half-life <= GATE_MAX_HALFLIFE days, and the bucket not in GATE_NO_GO (net-negative in sample).
+    GATE_MAX_HALFLIFE = 30.0
+    GATE_NO_GO = (('TBond', '5Y'), ('CBond', '5Y'))
+    ID_FMT = "OFR{k}OTR-{bucket}"

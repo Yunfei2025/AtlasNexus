@@ -56,8 +56,8 @@ from typing import Dict, Optional
 import numpy as np
 import pandas as pd
 
-from settings.paths import DIR_INPUT
-from settings.fixed_income import NewIssueConfig
+from settings.paths import DIR_INPUT, DIR_DATA
+from settings.fixed_income import NewIssueConfig, OfrOtrConfig
 from curves.calibration.stat import OU_calibrate
 from curves.utils.loader import loadInstrumentDefinition
 from curves.utils.file import loadPKL, updatePKL, pkl_lock
@@ -246,24 +246,271 @@ def _episode_rows_to_pair_frames(df: pd.DataFrame, residuals: Optional[pd.DataFr
 # web/tabs/alpha/data/loaders.py's OFR{k}OFR1 label support) per the
 # 2026-09-06 decision -- the OFR ladder gets its own home there rather than
 # living alongside ordinary bond-vs-curve spreads under TBondCurve.
-_EXCLUDED_BUCKETS = {('TBond', '30Y')}
+_EXCLUDED_BUCKETS: set = set()  # legacy name; Track A covers every active bucket (incl. TBond 30Y)
+
+import re as _re
+_ROLE_ID_RE = _re.compile(r'^OFR\d+OTR-')
+HEDGE_SUFFIX = '-HDG'
+_HEDGE_ID_RE = _re.compile(r'^\d+\.[A-Z]+-HDG$')   # Track B: <bond>-HDG (bond vs its liquid hedge)
+_LEGACY_HEDGE_ID_RE = _re.compile(r'^\d+\.[A-Z]+-L$')   # pre-2026-12-19 name, only so a refresh drops old rows
+
+
+def is_rv_instrument_id(x) -> bool:
+    """True for ids this module owns: legacy ``a|b`` pairs and ``OFR{k}OTR-{bucket}``."""
+    t = str(x)
+    return '|' in t or bool(_ROLE_ID_RE.match(t)) or bool(_HEDGE_ID_RE.match(t)) or bool(_LEGACY_HEDGE_ID_RE.match(t))
+
+
+def pair_gate_reason(asset_class: str, instrument_id: str, stationary, halflife) -> str:
+    """'' when a pair instrument may be a candidate, else why not (see OfrOtrConfig.GATE_*)."""
+    iid = str(instrument_id)
+    m = _re.match(r'^OFR\d+OTR-(.+)$', iid)
+    if m and (asset_class, m.group(1)) in OfrOtrConfig.GATE_NO_GO:
+        return f"{asset_class} {m.group(1)} OFRkOTR: no-go bucket (net-negative in sample)"
+    if m:
+        # Track A is gated by bucket only: the validated go buckets include CBond 10Y, whose series fail the
+        # ADF / half-life test (35d, p>0.05) yet earned the most (Phase 5), so the statistical gate would remove
+        # the best names.  Track B keeps the ADF + half-life gate below.
+        return ""
+    if str(stationary).strip().upper() != 'YES':
+        return "not stationary (full-history ADF p > 0.05)"
+    hl = pd.to_numeric(halflife, errors='coerce')
+    if not np.isfinite(hl) or hl > OfrOtrConfig.GATE_MAX_HALFLIFE:
+        return f"half-life {hl:.0f}d > {OfrOtrConfig.GATE_MAX_HALFLIFE:.0f}d" if np.isfinite(hl) else "half-life unavailable"
+    return ""
+
+
+def _load_close_panel(asset_class: str) -> pd.DataFrame:
+    """Per-bond close-yield panel (%), ``{asset_class}-px.pkl['Close']`` under DIR_DATA."""
+    from curves.utils.loader import _read_pickle_compat
+    px = _read_pickle_compat(os.path.join(str(DIR_DATA), f'{asset_class}-px.pkl'), f'{asset_class}-px.pkl')
+    return px['Close'].apply(pd.to_numeric, errors='coerce')
+
+
+def _role_lookup(close: pd.DataFrame, ids: pd.Series) -> pd.Series:
+    """close[ids[t], t] for every date (NaN when the id is missing)."""
+    ids = ids.reindex(close.index)
+    cols = {c: i for i, c in enumerate(close.columns)}
+    arr = close.to_numpy(dtype=float)
+    out = np.full(len(close), np.nan)
+    for r, bid in enumerate(ids.to_numpy()):
+        j = cols.get(bid)
+        if j is not None:
+            out[r] = arr[r, j]
+    return pd.Series(out, index=close.index)
+
+
+def build_role_series(ladder: pd.DataFrame, yld: pd.DataFrame, k: int,
+                      resid: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """Role series for OFR{k}-vs-OTR from the issue-order ladder.
+
+    Signal e (2026-12-19 Phase 5: the regression did not beat the raw spread, so it is dropped):
+      * ``resid`` given -> curve-adjusted spread e = r1 - r2 (affine-curve residuals of the two legs).
+      * ``resid`` None  -> raw yield spread e = y1 - y2.
+    Hedge ratio 1 (yield-neutral, which is DV01-neutral after the long-leg duration scaling).
+
+    Columns: y1, y2 (yields, %), id1, id2, leg_change (bool), fit (= y1 - e, so close - curve = e),
+    e, pnl_step (one-day P&L of the package held from the previous close, long OFRk / short OTR, in
+    yield-% units: positive when the long leg's yield falls relative to the hedge), dy1, dy2.
+    """
+    lad = ladder[~ladder.index.duplicated(keep='last')].sort_index()
+    lad = lad.reindex(lad.index.intersection(yld.index))
+    id1, id2 = lad[f'ofr{k}_id'], lad['otr_id']
+    y1 = _role_lookup(yld, id1)
+    y2 = _role_lookup(yld, id2)
+    ok = id1.notna() & id2.notna()
+    y1, y2 = y1.where(ok), y2.where(ok)
+    if resid is not None:
+        e = (_role_lookup(resid, id1) - _role_lookup(resid, id2)).where(ok)
+    else:
+        e = y1 - y2
+    fit = y1 - e
+    # A role change = both legs known on both days and at least one id differs (a NaN rung is a data gap,
+    # not a change).
+    both = id1.notna() & id2.notna() & id1.shift(1).notna() & id2.shift(1).notna()
+    chg = both & ((id1 != id1.shift(1)) | (id2 != id2.shift(1)))
+    # package P&L from the previous close: same bonds as yesterday, today's move
+    dy1 = _role_lookup(yld, id1.shift(1)) - y1.shift(1)
+    dy2 = _role_lookup(yld, id2.shift(1)) - y2.shift(1)
+    return pd.DataFrame({'y1': y1, 'y2': y2, 'id1': id1, 'id2': id2, 'leg_change': chg,
+                         'fit': fit, 'e': e, 'pnl_step': -dy1 + dy2, 'dy1': dy1, 'dy2': dy2})
+
+
+def _role_series_for(asset_class: str, df: pd.DataFrame, k: int, bucket: str) -> pd.DataFrame:
+    panels = _cached_panels(asset_class)
+    use_curve = OfrOtrConfig.SIGNAL_BY_BUCKET.get(bucket, 'raw') == 'curve'
+    return build_role_series(df, panels['yld'], k, panels['resid'] if use_curve else None)
+
+
+_ROWS_CACHE: dict = {}
 
 
 def build_otr_ofr_rv_rows(asset_class: str) -> Dict[str, Dict[str, pd.Series]]:
-    """Collect mature OFR-ladder pair rows across all active tenor buckets for one asset_class."""
-    out_file = os.path.join(DIR_INPUT, f'{asset_class}-newissue.pkl')
-    data = loadPKL(out_file)
+    """All pair rows for one asset class (Track A + Track B), cached on the input files' mtimes.
+
+    This is a daily strategy built from closes: the intraday refresh calls it several times a day, and
+    the inputs (cvpx close panel, px database, newissue ladder) only change once a day, so a repeat call
+    with unchanged files returns the cached rows instead of rebuilding ~100 series.
+    """
+    files = (os.path.join(DIR_INPUT, f'{asset_class}-cvpx.pkl'), os.path.join(str(DIR_DATA), f'{asset_class}-px.pkl'),
+             os.path.join(DIR_INPUT, f'{asset_class}-newissue.pkl'))
+    key = (asset_class,) + tuple(os.path.getmtime(f) if os.path.exists(f) else 0 for f in files)
+    if key not in _ROWS_CACHE:
+        _ROWS_CACHE.pop(next((k for k in _ROWS_CACHE if k[0] == asset_class), None), None)
+        _ROWS_CACHE[key] = _build_otr_ofr_rv_rows(asset_class)
+    return _ROWS_CACHE[key]
+
+
+def _build_otr_ofr_rv_rows(asset_class: str) -> Dict[str, Dict[str, pd.Series]]:
+    """Track A rows: one ``OFR{k}OTR-{bucket}`` instrument per (rank, active bucket)."""
+    data = loadPKL(os.path.join(DIR_INPUT, f'{asset_class}-newissue.pkl'))
+    try:
+        _cached_panels(asset_class)
+    except Exception as exc:
+        logger.warning("Track A: panels unavailable for %s: %s", asset_class, exc)
+        return {}
     merged: Dict[str, Dict[str, pd.Series]] = {}
-    residuals = _load_residual_panel(asset_class)
-    for tenor_bucket in NewIssueConfig.active_tenor_buckets(asset_class):
-        if (asset_class, tenor_bucket) in _EXCLUDED_BUCKETS:
+    for bucket in NewIssueConfig.active_tenor_buckets(asset_class):
+        df = data.get(bucket)
+        if not isinstance(df, pd.DataFrame) or df.empty or 'otr_id' not in df.columns:
             continue
-        df = data.get(tenor_bucket)
-        if not isinstance(df, pd.DataFrame) or df.empty:
-            continue
-        merged.update(_episode_rows_to_pair_frames(df, residuals))
+        for k in OfrOtrConfig.RANKS:
+            if f'ofr{k}_id' not in df.columns:
+                continue
+            rs = _role_series_for(asset_class, df, k, bucket)
+            e = rs['e'].dropna()
+            if len(e) < MIN_EPISODE_ROWS:
+                continue
+            iid = OfrOtrConfig.ID_FMT.format(k=k, bucket=bucket)
+            merged[iid] = {
+                'Spread': e, 'CalibrationSpread': e,
+                'CloseYield': rs['y1'].reindex(e.index), 'CurveYield': rs['fit'].reindex(e.index),
+                'leg2_id': str(rs['id2'].dropna().iloc[-1]), 'ofrk_id': iid,
+                'leg1_id': str(rs['id1'].dropna().iloc[-1]),
+            }
+    merged.update(_build_hedge_rows(asset_class, data))
     return merged
 
+
+_PANEL_CACHE: dict = {}
+
+
+def _cached_panels(asset_class: str):
+    from curves.refreshers.bond_hedge_pairs import load_panels
+    key = (asset_class,) + tuple(
+        os.path.getmtime(f) if os.path.exists(f) else 0
+        for f in (os.path.join(DIR_INPUT, f'{asset_class}-cvpx.pkl'), os.path.join(str(DIR_DATA), f'{asset_class}-px.pkl')))
+    if key not in _PANEL_CACHE:
+        _PANEL_CACHE.clear()
+        _PANEL_CACHE[key] = load_panels(asset_class)
+    return _PANEL_CACHE[key]
+
+
+def _role_ids(data: dict) -> set:
+    """Latest NIB/OTR/OFR1/OFR2 per bucket -- kept out of Track B as X (dedupe with Track A)."""
+    out = set()
+    for df in data.values():
+        if isinstance(df, pd.DataFrame) and not df.empty and 'otr_id' in df.columns:
+            dd = df.dropna(subset=['otr_id'])
+            if not dd.empty:
+                r = dd.iloc[-1]
+                out |= {r.get(c) for c in ('nib_id', 'otr_id', 'ofr1_id', 'ofr2_id')}
+    return {x for x in out if isinstance(x, str)}
+
+
+def hedge_universe(asset_class: str, panels, data: dict) -> list:
+    """Track B X universe: live bonds 2-10.5y with a residual on the last date, not an OTR/OFR1/OFR2/NIB role."""
+    df_def = loadInstrumentDefinition(asset_class)['Def']
+    last = panels['resid'].iloc[-1]
+    mat = panels['mat'].iloc[-1]
+    roles = _role_ids(data)
+    return [b for b in panels['resid'].columns
+            if b not in roles and pd.notna(last.get(b)) and 2.0 <= float(mat.get(b, np.nan)) <= 10.5
+            and b in df_def.index]
+
+
+def _build_hedge_rows(asset_class: str, data: dict) -> Dict[str, Dict[str, pd.Series]]:
+    from curves.refreshers.bond_hedge_pairs import build_pair
+    try:
+        panels = _cached_panels(asset_class)
+    except Exception as exc:
+        logger.warning("Track B: panels unavailable for %s: %s", asset_class, exc)
+        return {}
+    out: Dict[str, Dict[str, pd.Series]] = {}
+    for x in hedge_universe(asset_class, panels, data):
+        d = build_pair(x, panels)
+        e = d['e'].dropna()
+        if len(e) < 250 or not isinstance(d['L'].dropna().iloc[-1:].squeeze(), str):
+            continue
+        iid = f'{x}{HEDGE_SUFFIX}'
+        out[iid] = {'Spread': e, 'CalibrationSpread': e,
+                    'CloseYield': d['y1'].reindex(e.index), 'CurveYield': (d['y1'] - d['e']).reindex(e.index),
+                    'leg1_id': x, 'leg2_id': str(d['L'].dropna().iloc[-1]), 'ofrk_id': iid}
+    return out
+
+
+def role_instrument_legs(asset_class: str, instrument_id: str):
+    """(leg1, leg2) = (OFRk id, OTR id) on the latest ladder row, or ('', '')."""
+    if _HEDGE_ID_RE.match(str(instrument_id)):
+        try:
+            si = loadPKL(os.path.join(DIR_INPUT, f'{asset_class}-spds.pkl'))['BondCurve']['StatInfo']
+            r = si.loc[str(instrument_id)]
+            return (str(r['leg1_id']), str(r['leg2_id']))
+        except Exception:
+            return ('', '')
+    m = _ROLE_ID_RE.match(str(instrument_id))
+    mm = _re.match(r'^OFR(\d+)OTR-(.+)$', str(instrument_id))
+    if not m or not mm:
+        return ('', '')
+    try:
+        df = loadPKL(os.path.join(DIR_INPUT, f'{asset_class}-newissue.pkl')).get(mm.group(2))
+        row = df.dropna(subset=['otr_id', f'ofr{mm.group(1)}_id']).iloc[-1]
+        return (str(row[f'ofr{mm.group(1)}_id']), str(row['otr_id']))
+    except Exception:
+        return ('', '')
+
+
+def _leg_duration(asset_class: str, bond_id: str) -> float:
+    """Modified duration of the long leg. A yield-neutral (b=1) package hedged DV01-flat has
+    price P&L = D_long x yield P&L, so this is the engine's ``duration_mult``."""
+    try:
+        d = loadInstrumentDefinition(asset_class)['Def'].loc[bond_id, '修正久期']
+        return float(d) if pd.notna(d) and float(d) > 0 else 1.0
+    except Exception:
+        return 1.0
+
+
+def ofrotr_backtest_inputs(asset_class: str, instrument_id: str) -> Optional[Dict[str, pd.Series]]:
+    """Inputs for ``run_monthly_style_backtest`` for one ``OFR{k}OTR-{bucket}`` id.
+
+    ``spread_ts = -e`` (long OFRk / short OTR when e is high -> engine long),
+    ``pnl_ts`` = cumulative package P&L on the same bonds as the previous
+    close, ``force_close`` = role-change dates.
+    """
+    if _HEDGE_ID_RE.match(str(instrument_id)):
+        from curves.refreshers.bond_hedge_pairs import build_pair
+        d = build_pair(str(instrument_id)[:-len(HEDGE_SUFFIX)], _cached_panels(asset_class))
+        e = d['e'].dropna()
+        return {'spread_ts': -e, 'pnl_ts': d['pnl_step'].reindex(e.index).fillna(0.0).cumsum(),
+                'force_close': d['leg_change'].reindex(e.index).fillna(False), 'roles': d,
+                'duration': _leg_duration(asset_class, str(instrument_id)[:-len(HEDGE_SUFFIX)])}
+    m = _re.match(r'^OFR(\d+)OTR-(.+)$', str(instrument_id))
+    if not m:
+        return None
+    k, bucket = int(m.group(1)), m.group(2)
+    data = loadPKL(os.path.join(DIR_INPUT, f'{asset_class}-newissue.pkl'))
+    df = data.get(bucket)
+    if not isinstance(df, pd.DataFrame) or df.empty:
+        return None
+    rs = _role_series_for(asset_class, df, k, bucket)
+    e = rs['e'].dropna()
+    return {
+        'spread_ts': -e,
+        'pnl_ts': rs['pnl_step'].fillna(0.0).cumsum(),
+        'force_close': rs['leg_change'],
+        'roles': rs,
+        'duration': _leg_duration(asset_class, str(rs['id1'].dropna().iloc[-1])),
+    }
 
 
 def refresh_otr_ofr_rv_spreads(asset_class: str, update: bool = True) -> Dict[str, pd.DataFrame]:
@@ -296,10 +543,10 @@ def refresh_otr_ofr_rv_spreads(asset_class: str, update: bool = True) -> Dict[st
             spread = pd.DataFrame()
 
         # Drop stale pair rows/columns from a previous merge before rebuilding.
-        stat_info = stat_info.loc[[i for i in stat_info.index if '|' not in str(i)]] if not stat_info.empty else stat_info
-        close_yield = close_yield.loc[:, [c for c in close_yield.columns if '|' not in str(c)]] if not close_yield.empty else close_yield
-        curve_yield = curve_yield.loc[:, [c for c in curve_yield.columns if '|' not in str(c)]] if not curve_yield.empty else curve_yield
-        spread = spread.loc[:, [c for c in spread.columns if '|' not in str(c)]] if not spread.empty else spread
+        stat_info = stat_info.loc[[i for i in stat_info.index if not is_rv_instrument_id(i)]] if not stat_info.empty else stat_info
+        close_yield = close_yield.loc[:, [c for c in close_yield.columns if not is_rv_instrument_id(c)]] if not close_yield.empty else close_yield
+        curve_yield = curve_yield.loc[:, [c for c in curve_yield.columns if not is_rv_instrument_id(c)]] if not curve_yield.empty else curve_yield
+        spread = spread.loc[:, [c for c in spread.columns if not is_rv_instrument_id(c)]] if not spread.empty else spread
 
         if not pairs:
             bond_curve['StatInfo'] = stat_info
@@ -326,14 +573,20 @@ def refresh_otr_ofr_rv_spreads(asset_class: str, update: bool = True) -> Dict[st
             row = stat.loc[pair_id].to_dict() if pair_id in stat.index else {}
             leg2_id = series['leg2_id']
             ttm = np.nan
-            if leg2_id in df_def.index:
-                ttm = pd.to_numeric(df_def.loc[leg2_id].get('剩余期限'), errors='coerce')
+            # Sizing duration follows the LONG leg (X / OFRk): the package is DV01-sized off it.
+            _ttm_leg = series.get('leg1_id', series['ofrk_id'])
+            if _ttm_leg not in df_def.index:
+                _ttm_leg = leg2_id
+            if _ttm_leg in df_def.index:
+                ttm = pd.to_numeric(df_def.loc[_ttm_leg].get('剩余期限'), errors='coerce')
             row['ttm'] = float(ttm) if pd.notna(ttm) else np.nan
             # Display label omits the fixed OTR reference leg (implied for every
             # row in this ladder); pair_id itself (ofrk_id|otr_id) remains the
             # real lookup key everywhere else (StatInfo index, click handler
             # customdata, backtest/portfolio instrument IDs).
             row['label'] = series['ofrk_id']
+            row['leg1_id'] = series.get('leg1_id', series['ofrk_id'])
+            row['leg2_id'] = leg2_id
             row['vol_ratio'] = np.nan
             row['close'] = float(series['CurveYield'].iloc[-1] + row.get('mean', np.nan)) if pd.notna(row.get('mean', np.nan)) else np.nan
             new_stat_rows[pair_id] = row
@@ -375,7 +628,7 @@ def refresh_otr_ofr_rv_realtime(asset_class: str, update: bool = True) -> pd.Dat
             logger.warning("%s missing BondCurve; skipping otr_ofr_rv realtime merge for %s.", rt_file, asset_class)
             return pd.DataFrame()
 
-        df_bc = df_bc.loc[[i for i in df_bc.index if '|' not in str(i)]] if not df_bc.empty else df_bc
+        df_bc = df_bc.loc[[i for i in df_bc.index if not is_rv_instrument_id(i)]] if not df_bc.empty else df_bc
         if not pairs:
             rt['BondCurve'] = df_bc
             if update:
@@ -392,13 +645,18 @@ def refresh_otr_ofr_rv_realtime(asset_class: str, update: bool = True) -> pd.Dat
             stat = OU_calibrate(pd.DataFrame({pair_id: calibration_spread}))
             row = stat.loc[pair_id].to_dict() if pair_id in stat.index else {}
             leg2_id = series['leg2_id']
-            ttm = pd.to_numeric(df_def.loc[leg2_id].get('剩余期限'), errors='coerce') if leg2_id in df_def.index else np.nan
+            _ttm_leg = series.get('leg1_id', series['ofrk_id'])
+            if _ttm_leg not in df_def.index:
+                _ttm_leg = leg2_id
+            ttm = pd.to_numeric(df_def.loc[_ttm_leg].get('剩余期限'), errors='coerce') if _ttm_leg in df_def.index else np.nan
             row['ttm'] = float(ttm) if pd.notna(ttm) else np.nan
             # Display label omits the fixed OTR reference leg (implied for every
             # row in this ladder); pair_id itself (ofrk_id|otr_id) remains the
             # real lookup key everywhere else (StatInfo index, click handler
             # customdata, backtest/portfolio instrument IDs).
             row['label'] = series['ofrk_id']
+            row['leg1_id'] = series.get('leg1_id', series['ofrk_id'])
+            row['leg2_id'] = leg2_id
             row['CloseYield'] = float(series['CloseYield'].iloc[-1])
             row['CurveYield'] = float(series['CurveYield'].iloc[-1])
             row['spread'] = float(sp.iloc[-1])
