@@ -499,7 +499,7 @@ def _run_pair_instrument_backtest(spread_type, instrument, period, start, end) -
         entry_z=params['entry_z'], exit_z=params['exit_z'], stop_z=params['stop_z'],
         min_hold=int(params['min_hold']), theta=float(params['theta']),
         vol_window=int(params['vol_window']), trailing_mult=float(params['trailing_mult']),
-        carry_roll_ts=None, carry_roll_bp=0.0,
+        carry_roll_ts=inp.get('carry_roll_ts'), carry_roll_bp=0.0,
         duration_mult=float(inp.get('duration') or 1.0),
         borrow_cost_long_bp=0.0, borrow_cost_short_bp=0.0,       # borrow is handled at portfolio level (plan 9)
         allow_short=False, carry_roll_sell_ts=None,

@@ -93,6 +93,17 @@ def pair_figure(stype: str, ticker: str, gate_text: str = ''):
     last1 = s['ids1'].dropna().iloc[-1] if s['ids1'].notna().any() else ''
     last2 = s['ids2'].dropna().iloc[-1] if s['ids2'].notna().any() else ''
     z = (bp.iloc[-1] - mean) / vol if vol > 0 else float('nan')
+    try:
+        import os
+        from curves.utils.file import loadPKL
+        from settings.paths import DIR_INPUT
+        for _b, _df in loadPKL(os.path.join(DIR_INPUT, f"{s['ac']}-newissue.pkl")).items():
+            if isinstance(_df, pd.DataFrame) and 'otr_id' in _df.columns and _df['otr_id'].dropna().size \
+                    and _df['otr_id'].dropna().iloc[-1] == last2:
+                last2 = f"{last2} (OTR {_b})"
+                break
+    except Exception:
+        pass
     head = f"{ticker}: long {last1} / short {last2} · signal {bp.iloc[-1]:.1f}bp · z {z:+.2f} · {len(s['chg'])} hedge changes"
     if gate_text:
         head += f" · NOT A CANDIDATE: {gate_text}"

@@ -927,7 +927,7 @@ def register_backtest_callbacks(app) -> None:
                 if _pair_inp is not None:
                     _bt_kwargs.update(
                         ts=_pair_inp['spread_ts'], pnl_ts=_pair_inp['pnl_ts'], force_close=_pair_inp['force_close'],
-                        min_sigma=0.01, allow_short=False, ou_mean=None, carry_roll_ts=None, carry_roll_bp=0.0,
+                        min_sigma=0.01, allow_short=False, ou_mean=None, carry_roll_ts=_pair_inp.get('carry_roll_ts'), carry_roll_bp=0.0,
                         carry_z_weight=0.0, duration_mult=float(_pair_inp.get('duration') or 1.0),
                         borrow_cost_long_bp=0.0, borrow_cost_short_bp=0.0, allow_trend_style=False)
             results = _run_monthly_style_switch_backtest(**_bt_kwargs)

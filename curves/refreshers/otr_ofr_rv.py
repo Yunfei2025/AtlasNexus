@@ -57,7 +57,7 @@ import numpy as np
 import pandas as pd
 
 from settings.paths import DIR_INPUT, DIR_DATA
-from settings.fixed_income import NewIssueConfig, OfrOtrConfig
+from settings.fixed_income import NewIssueConfig, OfrOtrConfig, BondHedgeConfig
 from curves.calibration.stat import OU_calibrate
 from curves.utils.loader import loadInstrumentDefinition
 from curves.utils.file import loadPKL, updatePKL, pkl_lock
@@ -250,7 +250,7 @@ _EXCLUDED_BUCKETS: set = set()  # legacy name; Track A covers every active bucke
 
 import re as _re
 _ROLE_ID_RE = _re.compile(r'^OFR\d+OTR-')
-HEDGE_SUFFIX = '-HDG'
+HEDGE_SUFFIX = BondHedgeConfig.SUFFIX
 _HEDGE_ID_RE = _re.compile(r'^\d+\.[A-Z]+-HDG$')   # Track B: <bond>-HDG (bond vs its liquid hedge)
 _LEGACY_HEDGE_ID_RE = _re.compile(r'^\d+\.[A-Z]+-L$')   # pre-2026-12-19 name, only so a refresh drops old rows
 
@@ -361,6 +361,18 @@ def build_otr_ofr_rv_rows(asset_class: str) -> Dict[str, Dict[str, pd.Series]]:
     return _ROWS_CACHE[key]
 
 
+def _last_change(flag: pd.Series):
+    """Date of the most recent hedge/role change (NaT if none in the history)."""
+    hit = flag[flag.fillna(False).astype(bool)]
+    return hit.index[-1] if len(hit) else pd.NaT
+
+
+def _family(instrument_id) -> str:
+    """'A' = role-based OFR{k}OTR-*, 'B' = bond vs its hedge, '' otherwise."""
+    t = str(instrument_id)
+    return 'A' if _ROLE_ID_RE.match(t) else ('B' if _HEDGE_ID_RE.match(t) else '')
+
+
 def _build_otr_ofr_rv_rows(asset_class: str) -> Dict[str, Dict[str, pd.Series]]:
     """Track A rows: one ``OFR{k}OTR-{bucket}`` instrument per (rank, active bucket)."""
     data = loadPKL(os.path.join(DIR_INPUT, f'{asset_class}-newissue.pkl'))
@@ -387,6 +399,7 @@ def _build_otr_ofr_rv_rows(asset_class: str) -> Dict[str, Dict[str, pd.Series]]:
                 'CloseYield': rs['y1'].reindex(e.index), 'CurveYield': rs['fit'].reindex(e.index),
                 'leg2_id': str(rs['id2'].dropna().iloc[-1]), 'ofrk_id': iid,
                 'leg1_id': str(rs['id1'].dropna().iloc[-1]),
+                'last_change': _last_change(rs['leg_change']),
             }
     merged.update(_build_hedge_rows(asset_class, data))
     return merged
@@ -425,7 +438,7 @@ def hedge_universe(asset_class: str, panels, data: dict) -> list:
     mat = panels['mat'].iloc[-1]
     roles = _role_ids(data)
     return [b for b in panels['resid'].columns
-            if b not in roles and pd.notna(last.get(b)) and 2.0 <= float(mat.get(b, np.nan)) <= 10.5
+            if b not in roles and pd.notna(last.get(b)) and BondHedgeConfig.X_MIN_TTM <= float(mat.get(b, np.nan)) <= BondHedgeConfig.X_MAX_TTM
             and b in df_def.index]
 
 
@@ -440,13 +453,22 @@ def _build_hedge_rows(asset_class: str, data: dict) -> Dict[str, Dict[str, pd.Se
     for x in hedge_universe(asset_class, panels, data):
         d = build_pair(x, panels)
         e = d['e'].dropna()
-        if len(e) < 250 or not isinstance(d['L'].dropna().iloc[-1:].squeeze(), str):
+        if len(e) < BondHedgeConfig.MIN_HISTORY_DAYS or not isinstance(d['L'].dropna().iloc[-1:].squeeze(), str):
             continue
         iid = f'{x}{HEDGE_SUFFIX}'
         out[iid] = {'Spread': e, 'CalibrationSpread': e,
                     'CloseYield': d['y1'].reindex(e.index), 'CurveYield': (d['y1'] - d['e']).reindex(e.index),
-                    'leg1_id': x, 'leg2_id': str(d['L'].dropna().iloc[-1]), 'ofrk_id': iid}
+                    'leg1_id': x, 'leg2_id': str(d['L'].dropna().iloc[-1]), 'ofrk_id': iid,
+                    'last_change': _last_change(d['leg_change'])}
     return out
+
+
+def _pickup_ts(y_long: pd.Series, y_hedge: pd.Series) -> pd.Series:
+    """Daily 3-month carry (%, the engine's convention) of long-leg / short-hedge: the yield pickup
+    y_long - y_hedge x 90/360, accrued while the position is open.  The hedge is sized DV01-flat, so the
+    pickup per unit notional of the long leg is about y_long - y_hedge.  Borrow cost is not included
+    (portfolio level, plan decision 9)."""
+    return ((y_long - y_hedge) * (90.0 / 360.0)).dropna()
 
 
 def role_instrument_legs(asset_class: str, instrument_id: str):
@@ -493,6 +515,7 @@ def ofrotr_backtest_inputs(asset_class: str, instrument_id: str) -> Optional[Dic
         e = d['e'].dropna()
         return {'spread_ts': -e, 'pnl_ts': d['pnl_step'].reindex(e.index).fillna(0.0).cumsum(),
                 'force_close': d['leg_change'].reindex(e.index).fillna(False), 'roles': d,
+                'carry_roll_ts': _pickup_ts(d['y1'], d['y2']).reindex(e.index),
                 'duration': _leg_duration(asset_class, str(instrument_id)[:-len(HEDGE_SUFFIX)])}
     m = _re.match(r'^OFR(\d+)OTR-(.+)$', str(instrument_id))
     if not m:
@@ -509,6 +532,7 @@ def ofrotr_backtest_inputs(asset_class: str, instrument_id: str) -> Optional[Dic
         'pnl_ts': rs['pnl_step'].fillna(0.0).cumsum(),
         'force_close': rs['leg_change'],
         'roles': rs,
+        'carry_roll_ts': _pickup_ts(rs['y1'], rs['y2']).reindex(e.index),
         'duration': _leg_duration(asset_class, str(rs['id1'].dropna().iloc[-1])),
     }
 
@@ -587,6 +611,8 @@ def refresh_otr_ofr_rv_spreads(asset_class: str, update: bool = True) -> Dict[st
             row['label'] = series['ofrk_id']
             row['leg1_id'] = series.get('leg1_id', series['ofrk_id'])
             row['leg2_id'] = leg2_id
+            row['family'] = _family(pair_id)
+            row['last_leg_change'] = series.get('last_change', pd.NaT)
             row['vol_ratio'] = np.nan
             row['close'] = float(series['CurveYield'].iloc[-1] + row.get('mean', np.nan)) if pd.notna(row.get('mean', np.nan)) else np.nan
             new_stat_rows[pair_id] = row
@@ -657,6 +683,8 @@ def refresh_otr_ofr_rv_realtime(asset_class: str, update: bool = True) -> pd.Dat
             row['label'] = series['ofrk_id']
             row['leg1_id'] = series.get('leg1_id', series['ofrk_id'])
             row['leg2_id'] = leg2_id
+            row['family'] = _family(pair_id)
+            row['last_leg_change'] = series.get('last_change', pd.NaT)
             row['CloseYield'] = float(series['CloseYield'].iloc[-1])
             row['CurveYield'] = float(series['CurveYield'].iloc[-1])
             row['spread'] = float(sp.iloc[-1])

@@ -487,6 +487,13 @@ def build_alpha_spreads_snapshot(dir_input: str | Path = DIR_INPUT) -> Dict[str,
 					prefix, str(_i), df_bc.at[_i, "stationary"] if "stationary" in df_bc.columns else None,
 					df_bc.at[_i, "halflife"] if "halflife" in df_bc.columns else np.nan)
 			df_bc["gate_reason"] = _gr
+			# Candidate-table extras for pair instruments: track (A role-based / B bond vs hedge) and days since
+			# the hedge (Track B) or the OFRk/OTR roles (Track A) last changed.
+			from curves.refreshers.otr_ofr_rv import _family
+			df_bc["family"] = [_family(i) for i in df_bc.index.astype(str)]
+			if "last_leg_change" in df_bc.columns:
+				_lc = pd.to_datetime(df_bc["last_leg_change"], errors="coerce")
+				df_bc["hedge_age_d"] = (pd.Timestamp.today().normalize() - _lc).dt.days.where(~_plain)
 			if "stationary" in df_bc.columns:
 				df_bc.loc[(~_plain) & (_gr != ""), "stationary"] = "NO"
 			spread_bp = _bc_spread * 100.0

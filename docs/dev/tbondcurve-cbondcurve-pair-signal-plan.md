@@ -647,14 +647,19 @@ No variant improves both asset classes in both periods by more than noise (entry
 **Naming (2026-12-19):** Track B instruments are `<bond>-HDG` (bond vs its liquid hedge, usually the OTR); the earlier `-L` is retired.
 
 
+## Remaining reports and decisions (2026-12-19, later the same day)
+
+Point-in-time Track B book and Track A go buckets, default preset, 0.25bp per side, T+1 (units: duration-scaled yield bp):
+
+- **Hedge = OTR vs other (Track B):** 25 of 282 trades (9 TBond, 16 CBond) were hedged against an OTR; the rest against another liquid bond. Net P&L: TBond 44 (OTR) vs 567 (other), CBond 19 vs 714. So the OTR short is a small part of the book and borrow concentration on it is limited today.
+- **Price / carry / cost:** TBond net 612 = price 914 minus cost 302; CBond net 733 = price 1096 minus cost 363. Cost takes about a third of the price P&L. Package carry (yield pickup of the long bond over the hedge, quarter-year, as % of notional, not duration-scaled) is now built into the pair backtest through `carry_roll_ts`. The earlier estimate of +5% / +16% of net multiplied by duration and was too high; the corrected size is about +1% (TBond) and +4% (CBond). Pair rows in the scanner still show carry/roll as 0.
+- **Does k = 2 add (Track A, go buckets)?** TBond Sharpe 0.40 (k=1) to 0.69 (k=1+2), P&L 158 to 429; CBond Sharpe unchanged 1.11, P&L 114 to 229 (k1/k2 correlation 0.44 and 0.78). Keep k = 2.
+- **30Y OTR-age profile (TBond):** 11 trades; the P&L is earned early in the OTR's life (0-30d: 5 trades, +179; 30-60d: 3, +50; 60-90d: 1, +117; 90d+: 2, -28). Too few trades to act on.
+- **Caps on the OTR short and on pairs per hedge bond:** not built; with 25 of 282 trades on an OTR hedge there is nothing to cap yet. Revisit if the OTR-hedged share grows.
+- **No Track A/B risk split** (decided): one book, same sizing.
+
 ## Remaining (2026-12-19)
 
-1. Commit (code repo and `../input` spds/spdsrt/newissue pkl).
-2. Decision-log entry; rerun the saved Alpha book so Candidates/Books pick up the pair instruments.
-3. **Decided 2026-12-19: no risk split.** Track A and Track B are one book (same preset, same sizing, equal risk per name); positions net by bond ID at book level. Still open and optional: caps on the net OTR short against the beta-book holding and on open pairs per hedge bond (§8b).
-4. Reports not yet produced: P&L split L = OTR vs other, 30Y OTR-age profile, price/carry/cost split, whether k = 2 adds at book level.
-5. Carry/roll for pairs (`_carry.py`), currently zero in the backtest and the scanner.
-6. Track B constants (+-1y, 20-day turnover, top 3, 300-day minimum run) moved to `settings/fixed_income.py`; turnover panel `{btype}-turnover.pkl` (Track B reads Volume and balance snapshots from the database `px.pkl` and `bondpool` files, so a machine without them gets no Track B rows).
-7. Tests: Track B look-ahead test, NIB-exclusion test, old `|` rows removed, CBond 30Y empty.
-8. UI polish: 'family' sub-groups (A/B) and the candidate-table columns (days since last hedge change) from Phase 3; hedge shown as "L = <bond> (OTR <bucket>)".
-9. Data check: role start date against your own issue/listing records (open item 1); open item 2 (dedupe) stays as built.
+1. Commit the second batch (settings class `BondHedgeConfig`, tests, `family` / `hedge_age_d` columns, chart header "(OTR 5Y)") and the `../input` pair rows, which EOD regenerates.
+2. Role start date against your own issue/listing records (data check).
+3. Optional: daily turnover panel `{btype}-turnover.pkl` (only needed on a machine without the database `px.pkl` and bondpool files).

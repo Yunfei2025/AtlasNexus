@@ -20,9 +20,11 @@ import pandas as pd
 
 from settings.paths import DIR_INPUT, DIR_DATA
 
-MAT_WINDOW_Y = 1.0
-TURNOVER_WINDOW = 20
-TOP_N = 3
+from settings.fixed_income import BondHedgeConfig as _C
+
+MAT_WINDOW_Y = _C.MAT_WINDOW_Y
+TURNOVER_WINDOW = _C.TURNOVER_WINDOW
+TOP_N = _C.TOP_N
 
 
 def load_panels(asset_class: str) -> Dict[str, pd.DataFrame]:

@@ -452,3 +452,13 @@ class OfrOtrConfig:
     GATE_MAX_HALFLIFE = 30.0
     GATE_NO_GO = (('TBond', '5Y'), ('CBond', '5Y'))
     ID_FMT = "OFR{k}OTR-{bucket}"
+
+
+class BondHedgeConfig:
+    """Track B: <bond>-HDG instruments (bond vs its liquid hedge). See docs/dev/tbondcurve-cbondcurve-pair-signal-plan.md section 8b."""
+    MAT_WINDOW_Y = 1.0        # hedge maturity within +-this many years of the bond
+    TURNOVER_WINDOW = 20      # days; liquidity = mean(volume / balance)
+    TOP_N = 3                 # shortlist of most liquid candidates; the nearest in maturity wins
+    X_MIN_TTM, X_MAX_TTM = 2.0, 10.5   # universe of traded bonds (years to maturity)
+    MIN_HISTORY_DAYS = 250    # a pair needs this many days of signal before it is listed
+    SUFFIX = "-HDG"
