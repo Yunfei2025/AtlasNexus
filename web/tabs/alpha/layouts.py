@@ -853,6 +853,8 @@ def build_portfolio_backtest_panel(saved_selection: dict | None = None) -> html.
                                 {'label': "Client Portfolio (from Portfolio tab)", 'value': 'client'},
                                 {'label': "Default: Curve & Cross-Asset (Core)", 'value': 'default_tenor_spread'},
                                 {'label': "Default: Swap Spread book", 'value': 'default_swap_spread'},
+                                {'label': "Default: Bond-Curve book (pairs)", 'value': 'default_bond_curve'},
+                                {'label': "Default: New-Issue Event book (OTRNIB)", 'value': 'default_new_issue'},
                             ],
                             value=saved_selection.get('portfolio_source') or 'client', clearable=False,
                             style={'fontSize': '13px'},

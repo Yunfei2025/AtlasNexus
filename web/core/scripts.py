@@ -472,6 +472,18 @@ def autoruns2(interval, status_text):
     Output("realtime-data", "data"),
     Input("data-refresh", "n_intervals"),
 )
+def _json_default(o):
+    """Datetime-like cells (e.g. the pair rows' last_leg_change) and numpy scalars are not JSON native; one such
+    cell used to make the whole payload fail and every spread type show 'Waiting for data'."""
+    if o is pd.NaT:
+        return None
+    if isinstance(o, (pd.Timestamp, datetime.datetime, datetime.date)):
+        return o.strftime('%Y-%m-%d')
+    if hasattr(o, 'item'):
+        return o.item()
+    return str(o)
+
+
 def refresh(interval):
     data_rt: dict[str, Any] = {}
     for btype in ["TBond", "CBond"]:
@@ -677,4 +689,4 @@ def refresh(interval):
             }
         else:
             out_dict[key] = value
-    return json.dumps(out_dict)
+    return json.dumps(out_dict, default=_json_default)

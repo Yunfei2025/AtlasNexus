@@ -59,6 +59,8 @@ def _result_path():
 _COMPONENT_FILES = {
     'default_tenor_spread': 'alpha_portfolio_backtest_core.pkl',
     'default_swap_spread': 'alpha_portfolio_backtest_swap.pkl',
+    # Own file so saving a Bond-Curve run never overwrites the legacy file; not part of the Core+Swap combination.
+    'default_bond_curve': 'alpha_portfolio_backtest_bondcurve.pkl',
 }
 
 

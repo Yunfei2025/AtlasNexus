@@ -373,7 +373,8 @@ class PricingEngine:
         """Get the pricing period based on available curves."""
         start, end = self._parse_date_range(price_range)
         period = pd.Series(list(dict_curve.keys()))
-        return period[(period >= start) & (period <= end)]
+        ts = pd.to_datetime(period)
+        return period[(ts >= pd.Timestamp(start)) & (ts <= pd.Timestamp(end))]
     
     def _parse_date_range(self, price_range: List) -> Tuple[datetime.date, datetime.date]:
         """Parse date range from various input formats."""
@@ -468,7 +469,7 @@ class PricingEngine:
                                   info_pool: pd.DataFrame,
                                   config: BacktestConfig) -> pd.Index:
         """Filter bonds by maturity criteria."""
-        ttm = env['Def']['到期日期'] - date
+        ttm = pd.to_datetime(env['Def']['到期日期']) - pd.Timestamp(date)
         ttm_years = pd.Series([t.days / 365 for t in ttm], index=ttm.index)
 
         valid_bonds = ttm_years[
@@ -479,7 +480,7 @@ class PricingEngine:
         env['Def'] = info_pool.loc[valid_bonds]
 
         # Calculate remaining maturity
-        maturity = env['Def']['到期日期'] - date
+        maturity = pd.to_datetime(env['Def']['到期日期']) - pd.Timestamp(date)
         env['Def']['剩余期限'] = [m.days / 365 for m in maturity]
 
         return env['Def'][

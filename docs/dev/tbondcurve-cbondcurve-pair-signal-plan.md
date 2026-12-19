@@ -665,3 +665,15 @@ Everything in the plan is built. Left:
 2. Set the short-cap levels (placeholders) and decide whether the share rule is per tenor.
 3. Known small gaps: scanner rows show carry/roll 0 for pair instruments (the backtest includes carry); the candidate table has no `b` column because Track A has no regression (hedge ratio 1); `{btype}-turnover.pkl` is written by the pair builder when the database is present, not by `calibrate_otr_ofr`; k = 3 not built (decided).
 4. Commit: second batch and carry are pushed (0d41009); turnover panel and short caps are not yet. The `../input` pair rows were refreshed by EOD on 2026-12-19.
+
+## New-Issue Event book (2026-12-19)
+
+Backtest tab > Portfolio > `Default: New-Issue Event book (OTRNIB)` (`web/tabs/alpha/backtest/new_issue_book.py`). OTRNIB is a calendar event, so the original data-dependent rules (cohort percentile <= 60, lag gate, T+1) were anti-selective: they skipped the first days and entered after the premium (80 episodes, 16 trades, gross -12bp, net -20bp, t = -2.9). Results over 80 episodes, 0.25bp per side:
+
+| Rule | Net bp | Avg bp | Win | t | Avg first / second half |
+|---|---|---|---|---|---|
+| Event day: fill at the first quoted close, hold 5d (headline) | +74 | 0.93 | 74% | 3.9 | 1.55 / 0.31 |
+| Event day, T+1 fill, hold 5d | +7 | 0.09 | 40% | 0.8 | 0.06 / 0.12 |
+| Original gated T+1, hold to day 90 | -20 | -1.25 | 25% | -2.9 | -0.55 / -1.95 |
+
+Gross per trade is 1.43bp with a same-day fill, so break-even is 0.72bp per side. Gross is flat from a 5-day to a 90-day hold; exits of 1-3 days are worse. By bucket all five go positive (0.8-1.2bp); the edge is concentrated in 2022-24 (t 5.8 in the first 40 trades, t 0.8 in the last 40; 2025 is -0.2bp). It depends on one assumption: that the first quoted close is executable. Not tested (no intraday or when-issued data).

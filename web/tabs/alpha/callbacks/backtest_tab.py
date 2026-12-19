@@ -25,7 +25,7 @@ from ..data import (
     has_saved_state, save_portfolio_backtest_result, estimate_margin_mm,
 )
 from .portfolio import _SUMMARY_ALPHA_PARQUET
-from .backtest_state import is_pair_instrument, pair_backtest_inputs, pair_book_summary, BACKTEST_CAPACITY_CAP, CAPACITY_K, backtest_borrow_cost_bp, backtest_txn_cost_bp, carry_needs_negate, latest_position, run_instrument_backtest, short_allowed, window_start
+from .backtest_state import build_bond_curve_book, is_pair_instrument, pair_backtest_inputs, pair_book_summary, BACKTEST_CAPACITY_CAP, CAPACITY_K, backtest_borrow_cost_bp, backtest_txn_cost_bp, carry_needs_negate, latest_position, run_instrument_backtest, short_allowed, window_start
 from ..layouts import build_individual_backtest_panel, build_portfolio_backtest_panel
 from ..backtest import (
     run_spread_backtest, run_trend_backtest_dc,
@@ -45,6 +45,11 @@ _DEFAULT_PORTFOLIO_SPREAD_TYPE = {
     'default_tenor_spread': 'TenorSpread',
     'default_swap_spread': 'SwapSpread',
 }
+
+# Sources built by their own record builders (not build_default_category_portfolio).
+_BOND_CURVE_SOURCE = 'default_bond_curve'     # gated TBondCurve/CBondCurve pair instruments, equal weight
+_NEW_ISSUE_SOURCE = 'default_new_issue'       # OTRNIB event book, one instrument per (asset class, bucket)
+_BOOK_SOURCES = (_BOND_CURVE_SOURCE, _NEW_ISSUE_SOURCE)
 
 # SwapSpread history starts 2022-02 (~1150 rows), so the 1200-row default would drop every name.
 _DEFAULT_PORTFOLIO_MIN_HISTORY = {'SwapSpread': 700}
@@ -339,6 +344,78 @@ def _instrument_param_preset(spread_type, instrument) -> dict:
 _STD_WINDOWS = (('Full history', None), ('Last 5Y', 1260), ('Last 3Y', 756), ('Last 1Y', 252), ('Year to date', 'ytd'))
 
 
+def _new_issue_compare_table(books: dict):
+    """One row per entry rule: trades, net bp, t-stat and the first/second-half average (is the edge fading?)."""
+    from web.tabs.alpha.backtest.new_issue_book import MODE_LABELS
+    rows = []
+    for m, b in books.items():
+        k = b['kpi']
+        rows.append({'Rule': MODE_LABELS.get(m, m), 'Trades': k['n_trades'], 'Net bp': round(k['net_bp'], 1),
+                     'Avg bp': round(k['avg_bp'], 2), 'Win rate': f"{k['win_rate']:.0f}%", 't-stat': round(k['t_stat'], 1),
+                     'Avg, first half': round(k['first_half']['avg_bp'], 2), 'Avg, second half': round(k['second_half']['avg_bp'], 2)})
+    return dash_table.DataTable(data=rows, columns=[{'name': c, 'id': c} for c in rows[0]], style_header={'fontWeight': 600},
+                                style_cell={'fontSize': '12px', 'textAlign': 'left', 'whiteSpace': 'normal'})
+
+
+def _new_issue_display(book: dict, only: Optional[str] = None, title: str = "New-Issue Event book (OTRNIB)",
+                       compare: Optional[dict] = None):
+    """KPIs, per-bucket table, step equity and per-trade table of the OTRNIB event backtest.
+    ``only`` limits the trade list and chart to one instrument label such as 'TBond 10Y OTRNIB'."""
+    k = book['kpi']
+    closed = [t for t in book['closed'] if only is None or f"{t['asset_class']} {t['bucket']} OTRNIB" == only]
+    pnl = [t['pnl_bp'] for t in closed]
+    cum, run = [], 0.0
+    for v in pnl:
+        run += v
+        cum.append(run)
+    fig = go.Figure(go.Scatter(x=[pd.Timestamp(t['exit_date']) for t in closed], y=cum, mode='lines+markers',
+                               line={'shape': 'hv', 'color': THEME['accent']}, name='cumulative net bp'))
+    fig.update_layout(height=300, margin={'l': 40, 'r': 10, 't': 10, 'b': 30}, paper_bgcolor='rgba(0,0,0,0)',
+                      plot_bgcolor='rgba(0,0,0,0)', font={'color': THEME['text_main'], 'size': 11},
+                      yaxis_title='bp (yield, one unit per leg)', showlegend=False)
+    rows = [{'Instrument': f"{t['asset_class']} {t['bucket']} OTRNIB", 'NIB': t['episode_id'],
+             'Signal': f"{pd.Timestamp(t['signal_date']):%Y-%m-%d}", 'Entry': f"{pd.Timestamp(t['entry_date']):%Y-%m-%d}",
+             'Exit': f"{pd.Timestamp(t['exit_date']):%Y-%m-%d}", 'Entry age (d)': t['entry_age_days'],
+             'Gross bp': round(t['gross_bp'], 2), 'Net bp': round(t['pnl_bp'], 2)}
+            for t in sorted(closed, key=lambda t: pd.Timestamp(t['entry_date']))]
+    skipped = [t for t in book['trades'] if t.get('status') != 'closed'
+               and (only is None or f"{t['asset_class']} {t['bucket']} OTRNIB" == only)]
+    why = {}
+    for t in skipped:
+        why[t.get('reason', '?')] = why.get(t.get('reason', '?'), 0) + 1
+    pn = np.array(pnl) if pnl else np.array([])
+    kp = [{'label': 'Trades', 'value': f"{len(pn)}", 'sub': f"of {len(pn) + len(skipped)} episodes"},
+          {'label': 'Net bp', 'value': f"{pn.sum():.1f}" if len(pn) else '-', 'sub': 'after 0.25bp per side, T+1'},
+          {'label': 'Avg bp / trade', 'value': f"{pn.mean():.2f}" if len(pn) else '-'},
+          {'label': 'Win rate', 'value': f"{100 * (pn > 0).mean():.0f}%" if len(pn) else '-'},
+          {'label': 't-stat', 'value': f"{k['t_stat']:.1f}" if only is None and np.isfinite(k['t_stat']) else '-',
+           'sub': 'mean / s.e. over trades'}]
+    per = [{**p, 'Win rate': None if pd.isna(p['Win rate']) else round(p['Win rate'], 0),
+            'Net bp': round(p['Net bp'], 1), 'Avg bp': None if pd.isna(p['Avg bp']) else round(p['Avg bp'], 2)}
+           for p in book['per_bucket'] if only is None or p['Instrument'] == only]
+    cols = lambda r: [{'name': c, 'id': c} for c in r[0].keys()] if r else []
+    return html.Div([
+        html.Div(title, style={'fontWeight': 600, 'fontSize': '13px', 'marginBottom': '6px'}),
+        kpi_row(kp),
+        html.Div("Long NIB / short OTR, one trade per issue episode, 0.25bp per side; units are yield bp of the NIB-OTR spread. "
+                 "The listing is a calendar event, so the headline rule enters at the first quoted close (no signal, no gates) "
+                 "and holds 5 trading days. The premium is a first-day effect: it needs the first close to be executable "
+                 "(the T+1 row below earns almost nothing), and it is weaker in the second half of the sample. "
+                 + (f"Not traded: {', '.join(f'{v} {k_}' for k_, v in why.items())}." if why else ''),
+                 style={'color': THEME['text_sub'], 'fontSize': '11px', 'padding': '4px 0 10px'}),
+        *([html.H6("Entry rules compared", style={'color': THEME['text_main'], 'margin': '4px 0 6px'}),
+           _new_issue_compare_table(compare), html.Div(style={'height': '10px'})] if compare and only is None else []),
+        chart_card('Cumulative net P&L (steps at each exit)', dcc.Graph(figure=fig, config={'displayModeBar': False})),
+        *([html.H6("By bucket", style={'color': THEME['text_main'], 'margin': '14px 0 6px'}),
+           dash_table.DataTable(data=per, columns=cols(per), style_header={'fontWeight': 600},
+                                style_cell={'fontSize': '12px', 'textAlign': 'left'})] if per else []),
+        html.H6("Trades", style={'color': THEME['text_main'], 'margin': '14px 0 6px'}),
+        dash_table.DataTable(data=rows, columns=cols(rows), page_size=20, style_header={'fontWeight': 600},
+                             style_cell={'fontSize': '12px', 'textAlign': 'left'}) if rows
+        else html.Div("No closed trades.", style={'color': THEME['text_sub']}),
+    ])
+
+
 def _pair_book_strip(b: dict, spread_type: str):
     """One-line pooled-book summary shown above a pair instrument's own backtest."""
     return html.Div([
@@ -498,7 +575,7 @@ def register_backtest_callbacks(app) -> None:
         'bt-default-portfolio-store' data so it never depends on the
         Portfolio tab having been run.
         """
-        if source in _DEFAULT_PORTFOLIO_SPREAD_TYPE:
+        if source in _DEFAULT_PORTFOLIO_SPREAD_TYPE or source in _BOOK_SOURCES:
             return (default_portfolio_data or []), True
         return _load_portfolio_snapshot(optimized_data), False
 
@@ -510,6 +587,19 @@ def register_backtest_callbacks(app) -> None:
         Input('bt-portfolio-source', 'value'),
     )
     def build_default_portfolio_store(source):
+        if source == _BOND_CURVE_SOURCE:
+            try:
+                return build_bond_curve_book()
+            except Exception as e:
+                print(f"[bt-default-portfolio] failed to build Bond-Curve book: {e}")
+                return []
+        if source == _NEW_ISSUE_SOURCE:
+            try:
+                from web.tabs.alpha.backtest.new_issue_book import book_records
+                return book_records()
+            except Exception as e:
+                print(f"[bt-default-portfolio] failed to build New-Issue book: {e}")
+                return []
         spread_type = _DEFAULT_PORTFOLIO_SPREAD_TYPE.get(source)
         if not spread_type:
             return None
@@ -550,7 +640,8 @@ def register_backtest_callbacks(app) -> None:
     def update_backtest_mode_summary(mode, spread_type, instrument, source):
         if mode == 'portfolio':
             labels = {'client': 'Client Portfolio', 'default_tenor_spread': 'Core: Curve & Cross-Asset',
-                      'default_swap_spread': 'Swap Spread book'}
+                      'default_swap_spread': 'Swap Spread book',
+                      _BOND_CURVE_SOURCE: 'Bond-Curve book', _NEW_ISSUE_SOURCE: 'New-Issue Event book'}
             return f"Portfolio · {labels.get(source, source or '—')}"
         return f"{spread_type or '—'} · {instrument or 'select instrument'}"
 
@@ -775,6 +866,21 @@ def register_backtest_callbacks(app) -> None:
 
         if not spread_type or not instrument:
             return html.Div("Please select spread type and instrument.", style={'color': THEME['text_sub']}), ""
+
+        if spread_type == 'BondNewIssue':                      # event strategy: one backtest per (asset class, bucket)
+            try:
+                from web.tabs.alpha.backtest.new_issue_book import run_book
+                bucket = str(instrument).split(':', 1)[0]
+                snap = load_spread_data('BondNewIssue')
+                ac = str(snap.at[instrument, 'asset_class']) if snap is not None and instrument in snap.index else None
+                label = f"{ac} {bucket} OTRNIB" if ac else None
+                book = run_book()
+                if label is None or not any(p['Instrument'] == label for p in book['per_bucket']):
+                    return html.Div(f"No OTRNIB backtest for {instrument}.", style={'color': THEME['warning']}), ""
+                return (_new_issue_display(book, only=label, title=f"{label}: all past episodes (instrument {instrument} is the current one)"),
+                        f"Backtest completed at {datetime.now().strftime('%H:%M:%S')}")
+            except Exception as e:
+                return html.Div(f"Error executing OTRNIB backtest: {e}", style={'color': THEME['danger']}), ""
 
         ts = None
         display_instrument = instrument
@@ -1234,6 +1340,18 @@ def register_backtest_callbacks(app) -> None:
                 "No optimized portfolio data found. Please go to the 'Portfolio' tab and run 'Calculate Score & Allocation' first."
             )
             return html.Div(msg, style={'color': THEME['warning'], 'padding': '20px'}), "Waiting for portfolio data...", None
+
+        if source == _NEW_ISSUE_SOURCE:                        # event book: its own engine, no weights / margin
+            try:
+                from web.tabs.alpha.backtest.new_issue_book import run_book, MODES
+                allm = {m: run_book(m) for m in MODES}
+                book = allm['event_day']
+                return (_new_issue_display(book, compare=allm), f"Backtest completed at {datetime.now().strftime('%H:%M:%S')} - "
+                        f"{book['kpi']['n_trades']} trades", None)
+            except Exception as e:
+                import traceback
+                traceback.print_exc()
+                return html.Div(f"Error executing New-Issue book backtest: {e}", style={'color': THEME['danger']}), "Error", None
 
         try:
             # 'Max Margin (MM)' backtest setting: the netted-margin budget the

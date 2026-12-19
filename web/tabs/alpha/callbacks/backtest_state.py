@@ -519,3 +519,25 @@ def backtest_open_direction(spread_type: str, instrument: str) -> Optional[str]:
     'FLAT' if it is not, or None if the backtest could not be run."""
     results = run_instrument_backtest(spread_type, instrument)
     return None if results is None else latest_position(results)
+
+
+def build_bond_curve_book() -> list:
+    """Default Bond-Curve book: every candidate-gated pair instrument (Track A + Track B) of TBondCurve and
+    CBondCurve, equal weight, long the first leg (the pair backtest is one-way).  Same universe as
+    ``pair_book_summary``.  IDs are ``<spread_type>|<instrument>`` because the same role name exists in both."""
+    from ..data import load_spread_data
+    recs = []
+    for st in ('TBondCurve', 'CBondCurve'):
+        snap = load_spread_data(st)
+        if not isinstance(snap, pd.DataFrame) or snap.empty or 'gate_reason' not in snap.columns:
+            continue
+        for i in snap.index:
+            if is_pair_instrument(st, i) and not str(snap.at[i, 'gate_reason'] or ''):
+                z = pd.to_numeric(pd.Series([snap.at[i, 'Zscore']]), errors='coerce').iloc[0] if 'Zscore' in snap.columns else np.nan
+                recs.append({'ID': f'{st}|{i}', 'spread_type': st, 'direction': 'BUY', 'style': 'meanreversion',
+                             'Zscore': None if pd.isna(z) else float(z), 'family': snap.at[i, 'family'] if 'family' in snap.columns else ''})
+    n = len(recs)
+    for r in recs:
+        r['weight'] = 1.0 / n
+        r['score'] = 1.0
+    return recs
