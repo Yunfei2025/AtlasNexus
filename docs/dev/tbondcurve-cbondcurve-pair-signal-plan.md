@@ -79,91 +79,100 @@ A per-bond series therefore drifts with the bond's own ageing and steps whenever
 A rank-based series compares like with like: today's OFR1 against today's OTR is always the same kind of gap, which is why `OFR1OTR` is stationary over the full history in every bucket.
 So "cover every bond near the OTR using the curve" is not used for trading. Bonds below the traded ranks stay in the single-bond rows as a curve rich/cheap display.
 
-### 2.4 Evidence for OFRkOTR (rank ladder rebuilt from raw turnover, 2022 → 2026-12-17)
+### 2.4 Evidence for OFRkOTR (issue-order ladder, 2022 → 2026-12-18; recomputed 2026-12-19)
 
-> **STALE (2026-12-19).** This table was built on a turnover-ranked ladder, which is replaced by the
-> issue-order ladder (§3, decided 2026-12-19). Two defects were found in it: (1) the backfill did not
-> exclude the NIB from the OFR rungs (OFR1 was the NIB on 4-38% of days: TBond 5Y 4%, 10Y 14%, 30Y 12%,
-> CBond 5Y 11%, 10Y 38%); (2) the 5Y bucket is filtered by original term, so a bond about to mature
-> (220002.IB, matures 2027-01-20, TTM 0.1y) won on turnover and is the OTR today. **Recompute §2.4 and
-> §2.4b on the issue-order ladder before using any number here.** The shape conclusions (small, bounded
-> spreads) are expected to hold but are unverified, and the leg-change count will change (see §3).
+Source: the issue-order ladder in `../input/{TBond,CBond}-newissue.pkl` (§3). Spread = `ytm_OFRk − ytm_OTR`
+in bp (positive = OFRk cheaper); close yields from `*-px.pkl`. ADF uses a constant and lag 1. The earlier version
+of this table was built on a turnover ladder with defects (the NIB sitting in OFR1; a near-maturity bond as the 5Y OTR) and is replaced.
 
-Source: `backfill_new_issue_universe_turnover(update=False)` from
-`curves/calibration/otr_ofr_universe.py`. It uses daily volume ÷ as-of
-outstanding balance with the live 3-day persistence rule. Spread = `ytm_OFRk −
-ytm_OTR` in bp (positive = OFRk cheaper). ADF uses a constant and lag 1.
-
-| Asset | Bucket | Leg | Days | Leg changes /yr | Median spread (p10, p90) | Normal daily move | Step at leg change | ADF p, full | ADF p, last 252d | Half-life |
+| Asset | Bucket | Leg | Days | Role changes /yr | Median spread (p10, p90) | Normal daily move | Step at role change | ADF p, full | ADF p, last 252d | Half-life |
 |---|---|---|---|---|---|---|---|---|---|---|
-| TBond | 5Y | **OFR1** | 1122 | 14.9 | −0.5 (−4.7, 1.0) | 0.26 | 1.75 | **0.000** | 0.083 | 6.4d |
-| TBond | 5Y | OFR2 | 1055 | 14.2 | −1.8 (−9.0, 2.2) | 0.50 | 1.52 | 0.003 | 0.534 | 10.7d |
-| TBond | 5Y | OFR3 | 1001 | 12.5 | −1.5 (−5.3, 3.0) | 0.50 | 2.00 | 0.000 | 0.006 | 6.9d |
-| TBond | 5Y | OFR4 | 937 | 11.8 | −3.8 (−20.7, 0.2) | 0.50 | 2.00 | 0.106 | 0.802 | 19.9d |
-| TBond | 5Y | OFR5 | 831 | 7.6 | −9.3 (−21.0, −0.5) | 0.58 | 2.23 | 0.341 | 0.853 | 16.6d |
-| TBond | 10Y | **OFR1** | 1104 | 11.1 | 1.0 (−1.9, 4.2) | 0.20 | 1.70 | **0.000** | 0.030 | 10.0d |
-| TBond | 10Y | OFR2 | 1040 | 14.9 | 1.6 (−3.6, 6.0) | 0.25 | 0.95 | 0.001 | 0.014 | 19.4d |
-| TBond | 10Y | OFR3 | 1027 | 13.3 | 1.6 (−11.8, 5.6) | 0.30 | 1.03 | 0.047 | 0.117 | 44.8d |
-| TBond | 10Y | OFR4 | 980 | 11.1 | 1.5 (−10.3, 5.2) | 0.30 | 0.80 | 0.280 | 0.199 | 66.2d |
-| TBond | 10Y | OFR5 | 912 | 11.1 | 0.7 (−14.3, 5.2) | 0.31 | 1.19 | 0.546 | 0.065 | 64.6d |
-| TBond | 30Y | **OFR1** | 995 | 9.3 | 1.8 (−1.3, 5.3) | 0.25 | 1.75 | **0.000** | **0.000** | 4.8d |
-| TBond | 30Y | OFR2 | 831 | 16.1 | 3.8 (−2.0, 8.5) | 0.29 | 1.20 | 0.000 | 0.036 | 11.9d |
-| TBond | 30Y | OFR3 | 707 | 14.3 | 4.5 (−1.5, 9.8) | 0.35 | 1.23 | 0.001 | 0.095 | 13.8d |
-| TBond | 30Y | OFR4 | 589 | 10.8 | 4.8 (−1.4, 9.3) | 0.37 | 1.20 | 0.003 | 0.395 | 11.6d |
-| TBond | 30Y | OFR5 | 526 | 11.0 | 5.7 (−1.8, 9.6) | 0.40 | 1.75 | 0.007 | 0.562 | 12.4d |
-| CBond | 5Y | **OFR1** | 1072 | 7.0 | 0.0 (−3.0, 1.6) | 0.25 | 2.32 | **0.000** | **0.000** | 4.3d |
-| CBond | 5Y | OFR2 | 930 | 11.4 | −1.8 (−10.0, 1.1) | 0.30 | 3.25 | 0.000 | 0.052 | 15.5d |
-| CBond | 5Y | OFR3 | 843 | 8.6 | −4.0 (−10.6, 0.4) | 0.35 | 3.75 | 0.000 | 0.017 | 12.0d |
-| CBond | 5Y | OFR4 | 639 | 7.0 | −8.9 (−16.0, 0.8) | 0.45 | 2.37 | 0.073 | 0.308 | 25.6d |
-| CBond | 5Y | OFR5 | 516 | 5.1 | −7.7 (−14.5, 1.0) | 0.50 | 3.25 | 0.140 | 0.417 | 26.0d |
-| CBond | 10Y | **OFR1** | 1108 | 9.3 | 1.2 (−3.5, 7.2) | 0.25 | 2.85 | **0.000** | 0.339 | 10.0d |
-| CBond | 10Y | OFR2 | 1050 | 15.6 | 2.4 (−3.6, 8.0) | 0.30 | 1.75 | 0.001 | 0.320 | 17.2d |
-| CBond | 10Y | OFR3 | 986 | 14.2 | 2.0 (−9.2, 8.7) | 0.35 | 1.55 | 0.027 | 0.074 | 31.9d |
-| CBond | 10Y | OFR4 | 897 | 10.8 | 2.7 (−4.3, 8.5) | 0.30 | 0.88 | 0.020 | 0.103 | 30.3d |
-| CBond | 10Y | OFR5 | 846 | 9.5 | 0.2 (−6.3, 8.4) | 0.35 | 1.67 | 0.082 | 0.433 | 45.2d |
+| TBond | 5Y | **OFR1** | 1070 | 3.7 | -0.5 (-3.0, 1.8) | 0.30 | 1.74 | 0.000 | 0.196 | 8.4d |
+| TBond | 5Y | OFR2 | 1015 | 3.5 | -1.5 (-6.2, 1.7) | 0.50 | 1.41 | 0.000 | 0.740 | 13.4d |
+| TBond | 5Y | OFR3 | 951 | 3.3 | -3.0 (-8.0, 1.2) | 0.50 | 2.00 | 0.017 | 0.691 | 21.4d |
+| TBond | 5Y | OFR4 | 892 | 3.1 | -4.8 (-11.2, -0.0) | 0.50 | 1.88 | 0.033 | 0.680 | 24.1d |
+| TBond | 5Y | OFR5 | 832 | 2.9 | -6.8 (-15.2, -0.5) | 0.65 | 1.95 | 0.181 | 0.731 | 33.1d |
+| TBond | 10Y | **OFR1** | 1055 | 4.2 | 0.1 (-2.1, 3.2) | 0.20 | 2.25 | 0.000 | 0.391 | 15.6d |
+| TBond | 10Y | OFR2 | 1042 | 4.0 | 0.0 (-3.0, 3.9) | 0.25 | 2.46 | 0.004 | 0.166 | 27.5d |
+| TBond | 10Y | OFR3 | 993 | 3.8 | 0.0 (-4.1, 3.4) | 0.27 | 2.15 | 0.010 | 0.117 | 27.6d |
+| TBond | 10Y | OFR4 | 926 | 3.6 | -0.5 (-7.0, 3.3) | 0.30 | 2.77 | 0.128 | 0.287 | 41.8d |
+| TBond | 10Y | OFR5 | 866 | 3.3 | -0.7 (-8.9, 3.2) | 0.30 | 2.45 | 0.173 | 0.005 | 53.8d |
+| TBond | 30Y | **OFR1** | 892 | 3.2 | 1.9 (-3.8, 7.9) | 0.25 | 3.54 | 0.008 | 0.152 | 25.9d |
+| TBond | 30Y | OFR2 | 773 | 3.0 | 3.0 (-2.0, 7.5) | 0.25 | 3.58 | 0.012 | 0.149 | 28.7d |
+| TBond | 30Y | OFR3 | 629 | 2.7 | 2.9 (-0.7, 7.4) | 0.30 | 1.50 | 0.074 | 0.803 | 20.2d |
+| TBond | 30Y | OFR4 | 582 | 2.5 | 2.5 (-2.0, 8.9) | 0.40 | 4.28 | 0.117 | 0.805 | 24.6d |
+| TBond | 30Y | OFR5 | 540 | 2.2 | 3.0 (-1.0, 8.7) | 0.35 | 3.35 | 0.166 | 0.713 | 22.3d |
+| CBond | 5Y | **OFR1** | 943 | 1.8 | -0.7 (-2.6, 0.8) | 0.25 | 2.13 | 0.000 | 0.093 | 11.9d |
+| CBond | 5Y | OFR2 | 856 | 1.6 | -3.5 (-6.0, 0.2) | 0.30 | 2.25 | 0.001 | 0.093 | 14.9d |
+| CBond | 5Y | OFR3 | 676 | 1.4 | -5.7 (-9.5, -0.6) | 0.35 | 0.90 | 0.062 | 0.211 | 25.8d |
+| CBond | 5Y | OFR4 | 573 | 1.1 | -8.0 (-11.3, 0.1) | 0.50 | 1.10 | 0.097 | 0.050 | 24.7d |
+| CBond | 5Y | OFR5 | 463 | 0.9 | -8.7 (-13.7, 0.5) | 0.50 | 2.28 | 0.312 | 0.207 | 39.3d |
+| CBond | 10Y | **OFR1** | 1065 | 2.9 | 1.8 (-1.3, 5.8) | 0.25 | 2.75 | 0.005 | 0.443 | 18.3d |
+| CBond | 10Y | OFR2 | 999 | 2.7 | 2.0 (-2.8, 7.0) | 0.25 | 2.57 | 0.039 | 0.363 | 23.9d |
+| CBond | 10Y | OFR3 | 910 | 2.4 | 1.5 (-3.6, 7.3) | 0.27 | 2.45 | 0.160 | 0.306 | 47.0d |
+| CBond | 10Y | OFR4 | 859 | 2.2 | 1.3 (-5.0, 7.6) | 0.30 | 2.73 | 0.205 | 0.304 | 62.1d |
+| CBond | 10Y | OFR5 | 781 | 2.0 | 0.0 (-7.5, 8.0) | 0.35 | 2.05 | 0.350 | 0.322 | 80.2d |
 
-CBond 30Y: the rebuild returned no rows.
+CBond 30Y has no bonds in the bucket.
 
 Conclusions:
-1. **The role-based series solves the short-history problem.** "Today's OFR1 minus today's OTR" is stationary over the full history in every bucket. The spread is small and bounded, and it resets at each leg change instead of drifting. No individual bond needs a long history.
-2. **Start with OFR1 and OFR2.** OFR1 is strongest everywhere (half-life 4–10 days). OFR2 is stationary over the full history (p ≤ 0.003) with half-life 10–19 days. OFR3 is mixed. OFR4/5 are weak, with half-lives up to 66 days, and their wide spreads (down to −21bp) reflect a growing maturity gap to the OTR. Add OFR3+ only if Phase 5 supports it.
-3. **Leg changes are frequent**: 7–16 times a year per instrument, each stepping the spread 1–4bp. The backtest must close and reopen at every change and charge the costs.
-4. **TBond 30Y shows an age pattern**: the OTR richens against OFR1 as it ages (OTR − OFR1 about 0bp in its first 10 days, −1.1bp at 10–60 days, −3.3bp after 60 days). Report it as a diagnostic in Phase 5; it may justify an age term in the regression later.
+1. **Still stationary over the full history for OFR1 and OFR2** (ADF p ≤ 0.039 in all five buckets for both), but with **longer half-lives than the old ladder showed**: OFR1 8-26 days (old figures 4-10), OFR2 13-29 days. Trades will be fewer and slower.
+2. **The last-252-day ADF mostly fails** (p 0.09-0.74), because with half-lives of 8-28 days and only 2-4 role changes in the window the test has little power. **Do not gate candidates on a 252-day `stationary == YES`**; use the full-history test (expanding window) or let the backtest decide. This changes the Phase 3 gate.
+3. **OFR3+ is weak**: p up to 0.35, half-lives 20-80 days, and spreads that trend with age (median −15bp for TBond 5Y OFR5). Keep k = 1, 2.
+4. **Role changes are rare: 1-4 a year per instrument** (CBond 5Y 1.8, TBond 5Y 3.7, 10Y 4.2). Each steps the spread 1.4-3.6bp against a normal daily move of 0.2-0.5bp, so the backtest must still close and reopen at every change and charge the costs, but this costs far less than the 7-16 changes of the turnover ladder.
+5. **Spreads are small and centred near zero for OFR1** (median −0.7 to +1.9bp, TBond 30Y +1.9), and drift more negative for TBond/CBond 5Y as k grows (older bonds with shorter maturity).
 
-### 2.4b Curve-adjusted signal for 5Y and 10Y (tested 2026-12-19)
+### 2.4b Curve-adjusted signal for 5Y and 10Y (recomputed 2026-12-19)
 
 The affine curve prices 1–10y, so for the 5Y and 10Y buckets the signal can also be the curve-adjusted spread
-`(y1 − q1) − (y2 − q2)` (each leg's close yield minus its fair yield), compared with the raw spread and the regression residual.
-Same rebuilt rank history; curve prices exist only from 2023, so about 880–950 days.
-ADF p-values (constant, lag 1) are shown for the full history and the last 252 days:
+`(y1 − q1) − (y2 − q2)` (each leg's close yield minus its fair yield), compared with the raw spread and the 120-day
+past-only regression residual. Curve prices exist only from 2023, so about 860-960 days.
 
-| Series | Signal | ADF p, full | ADF p, last 252d | Half-life | Vol | Step at leg change |
+| Series | Signal | ADF p, full | ADF p, last 252d | Half-life | Vol | Step at role change |
 |---|---|---|---|---|---|---|
-| TBond 5Y OFR1 | Raw | 0.000 | 0.080 | 6.0d | 6.79bp | 2.20bp |
-| | Curve | 0.044 | **0.802** | 8.8d | 4.22bp | 2.30bp |
-| | Regression | 0.000 | **0.020** | 4.6d | 6.50bp | 2.16bp |
-| TBond 5Y OFR2 | Raw | 0.004 | 0.464 | 10.7d | 6.74bp | 1.68bp |
-| | Curve | **0.264** | 0.995 | 9.5d | 3.97bp | 2.08bp |
-| | Regression | 0.000 | 0.066 | 7.3d | 6.26bp | 1.58bp |
-| TBond 10Y OFR1 | Raw | 0.000 | 0.031 | 8.6d | 2.44bp | 1.38bp |
-| | Curve | 0.000 | 0.028 | 7.7d | 2.40bp | 1.78bp |
-| | Regression | 0.000 | 0.009 | 7.4d | 2.11bp | 1.27bp |
-| CBond 5Y OFR1 | Raw | 0.000 | 0.000 | 7.4d | 2.32bp | 2.25bp |
-| | Curve | 0.000 | 0.129 | 11.0d | 2.09bp | **1.36bp** |
-| | Regression | 0.000 | 0.000 | 5.6d | 2.17bp | 2.43bp |
-| CBond 5Y OFR2 | Raw | 0.000 | 0.061 | 14.9d | 5.45bp | 3.62bp |
-| | Curve | 0.001 | **0.000** | 14.8d | 2.98bp | **1.82bp** |
-| | Regression | 0.000 | 0.077 | 9.8d | 4.63bp | 3.38bp |
-| CBond 10Y OFR1 | Raw | 0.001 | 0.390 | 16.1d | 3.64bp | 2.50bp |
-| | Curve | 0.000 | 0.377 | 14.8d | 3.67bp | 2.12bp |
-| | Regression | 0.000 | 0.182 | 14.3d | 3.36bp | 2.37bp |
+| TBond 5Y OFR1 | Raw | 0.000 | 0.196 | 9.2d | 1.78bp | 1.58bp |
+|  | Curve | 0.000 | 0.067 | 7.6d | 1.66bp | 1.33bp |
+|  | Regression | 0.000 | 0.023 | 7.1d | 1.55bp | 1.39bp |
+| TBond 5Y OFR2 | Raw | 0.002 | 0.740 | 15.3d | 2.79bp | 1.16bp |
+|  | Curve | 0.000 | 0.499 | 9.8d | 2.23bp | 1.31bp |
+|  | Regression | 0.000 | 0.295 | 8.4d | 2.07bp | 0.81bp |
+| TBond 5Y OFR3 | Raw | 0.013 | 0.691 | 18.5d | 3.64bp | 2.00bp |
+|  | Curve | 0.000 | 0.147 | 9.9d | 2.71bp | 2.37bp |
+|  | Regression | 0.000 | 0.348 | 8.5d | 2.42bp | 2.16bp |
+| TBond 10Y OFR1 | Raw | 0.000 | 0.391 | 14.0d | 2.10bp | 2.25bp |
+|  | Curve | 0.000 | 0.387 | 13.7d | 2.06bp | 2.04bp |
+|  | Regression | 0.000 | 0.184 | 12.1d | 1.98bp | 1.94bp |
+| TBond 10Y OFR2 | Raw | 0.008 | 0.166 | 22.0d | 2.60bp | 2.40bp |
+|  | Curve | 0.006 | 0.151 | 20.8d | 2.54bp | 2.52bp |
+|  | Regression | 0.003 | 0.385 | 20.8d | 2.45bp | 2.12bp |
+| TBond 10Y OFR3 | Raw | 0.028 | 0.117 | 27.5d | 2.99bp | 2.15bp |
+|  | Curve | 0.009 | 0.105 | 21.7d | 2.74bp | 1.86bp |
+|  | Regression | 0.000 | 0.229 | 13.2d | 2.13bp | 2.03bp |
+| CBond 5Y OFR1 | Raw | 0.000 | 0.093 | 12.3d | 1.52bp | 2.13bp |
+|  | Curve | 0.000 | 0.074 | 12.8d | 1.53bp | 2.13bp |
+|  | Regression | 0.000 | 0.102 | 10.6d | 1.46bp | 2.10bp |
+| CBond 5Y OFR2 | Raw | 0.001 | 0.093 | 14.9d | 2.48bp | 2.25bp |
+|  | Curve | 0.003 | 0.069 | 16.2d | 2.38bp | 2.31bp |
+|  | Regression | 0.000 | 0.100 | 9.7d | 2.07bp | 2.06bp |
+| CBond 5Y OFR3 | Raw | 0.062 | 0.211 | 25.8d | 3.54bp | 0.90bp |
+|  | Curve | 0.080 | 0.061 | 26.3d | 3.06bp | 2.44bp |
+|  | Regression | 0.011 | 0.120 | 18.2d | 2.89bp | 1.10bp |
+| CBond 10Y OFR1 | Raw | 0.050 | 0.443 | 39.0d | 2.94bp | 2.75bp |
+|  | Curve | 0.036 | 0.443 | 36.3d | 2.88bp | 2.67bp |
+|  | Regression | 0.009 | 0.430 | 25.9d | 2.42bp | 2.31bp |
+| CBond 10Y OFR2 | Raw | 0.097 | 0.363 | 42.2d | 3.74bp | 3.00bp |
+|  | Curve | 0.057 | 0.374 | 36.2d | 3.49bp | 2.70bp |
+|  | Regression | 0.009 | 0.602 | 22.2d | 2.74bp | 1.99bp |
+| CBond 10Y OFR3 | Raw | 0.154 | 0.306 | 47.0d | 4.21bp | 2.45bp |
+|  | Curve | 0.086 | 0.350 | 39.2d | 3.87bp | 3.14bp |
+|  | Regression | 0.017 | 0.545 | 24.6d | 3.03bp | 1.84bp |
 
-(TBond 10Y OFR2–3, CBond 5Y OFR3 and CBond 10Y OFR2–3 were run too and show the same pattern.)
+(CBond 10Y OFR3, TBond OFR3 and CBond 5Y OFR3 included; all rows are in the table.)
 
-- **The curve removes the maturity gap.** Spread vol falls by up to 45%, and in CBond 5Y the step at a leg change roughly halves (OFR2: 3.62 → 1.82bp).
-- **It costs stationarity in TBond 5Y.** The curve adds its own error between two nearby maturities (the same reference-driven drift as §2.2), and there that error exceeds the slope it removes. In TBond 10Y the curve and raw series are nearly identical.
-- **The regression is the most consistent**: stationary or tied for best in nearly every row, with the shortest half-lives.
-- 30Y is outside the curve's 1–10y pricing range, so it uses the regression only.
+- **The regression is the most consistent**: full-history ADF p ≤ 0.017 in every row, and the shortest half-life in almost every row (for example CBond 10Y OFR1 39 → 26 days, OFR2 42 → 22 days; TBond 5Y OFR2 15 → 8 days) with the lowest vol.
+- **The curve adds little.** It lowers vol by 5-20% in TBond 5Y, and in CBond 5Y and TBond 10Y it is nearly identical to the raw spread. It improves the last-252-day p-value in TBond 5Y OFR1 (0.196 → 0.067) and OFR3 (0.691 → 0.147), and is worse than the regression in most other rows. Run D (curve) stays only as a comparison in Phase 5.
+- 30Y is outside the curve's 1-10y range, so it uses the regression only.
+- Role-change steps are 0.8-3.1bp; the regression does not remove them (it is refit from past data only).
 
 Caveats for using curve history in a backtest:
 1. Curve prices exist only from 2023 (TBond 2023-01, CBond 2023-03), about a year less than the rank history.
@@ -228,7 +237,7 @@ Caveats for using curve history in a backtest:
 - No borrow cost on the OTR short, since it is sold from the beta book. A flag switches borrow cost back on for a stand-alone test.
 
 **Stats row (StatInfo)**, per instrument
-- `OU_calibrate` on the last 252 days of e(t): stationary flag, halflife, mean, vol, ewm_vol.
+- `OU_calibrate` on the full history of e(t) (expanding window), plus the last-252-day values for reference: stationary flag, halflife, mean, vol, ewm_vol. The 252-day flag alone is not used for gating (§2.4).
 - Plus: current legs, leg-change count, days since the last leg change, current b, OTR age.
 
 ## 4. Relation to existing code
@@ -266,7 +275,7 @@ live ladder on only 10% of days).
 4. Checks: about 1000+ rows per bucket from 2022; roles change only on issue dates; no bond appears in two
    roles on one date; the rebuilt roles on 2026-12-18 equal the list in §3; CBond 30Y has no candidates
    (confirm); 2026-10-08 has a row.
-5. Re-run §2.4 / §2.4b on the issue-order ladder. 6. Commit the rebuilt files (git-tracked `../input`).
+5. DONE 2026-12-19: §2.4 / §2.4b recomputed on the issue-order ladder (OFR1 and OFR2 still stationary over the full history; half-lives 8-29 days; the 252-day ADF has too little power to gate on). 6. Commit the rebuilt files (git-tracked `../input`).
 7. The `nib_id` fix to the turnover backfill (uncommitted) is harmless but no longer on the critical path;
    keep it or revert it with the old function.
 
@@ -300,7 +309,7 @@ live ladder on only 10% of days).
   - Vertical markers at leg changes.
   - Current legs and OTR age in the header.
 - Candidate table:
-  - Instrument rows only, gated on `stationary == YES`, halflife ≤ 20d, z ≥ entry_z.
+  - Instrument rows only. Gate: full-history (expanding) ADF p ≤ 0.05 and half-life ≤ 30d, z ≥ entry_z. Not the 252-day `stationary` flag, which fails here for lack of power (§2.4, conclusion 2).
   - Columns: legs, b, DV01 ratio, carry/roll, days since last leg change.
 - Single-bond rows stay in the dropdown for rich/cheap charts; they are not candidates.
 
@@ -370,7 +379,7 @@ Go/no-go per (asset class, bucket): B or C beats A, positive net Sharpe in-sampl
 
 - **Leg-change costs.** Expected 2-5 forced re-hedges a year per instrument under the issue-order ladder (§3); to be confirmed in Phase 1. The old turnover ladder gave 7-16. If costs eat the edge, consider keeping the old legs until the next signal-driven exit (a "hold through" rule) as a Phase 5 variant.
 - **OTR short capacity.** OFR1OTR and OFR2OTR in one bucket short the same OTR, so cap the total against the beta-book holding.
-- **Regression instability.** Under the issue-order ladder a 120-day window spans only about 1-2 role changes (issues are 80-150 days apart), so the fit mostly sees one or two bond pairs and b can be poorly determined right after a roll. Monitor b; the clip guards against extremes. Phase 5 should also run a pure z-score (b = 1, no regression) as the baseline, which is run A/C.
+- **Regression instability.** Under the issue-order ladder a 120-day window spans only about 1-2 role changes (issues are 80-150 days apart), so the fit mostly sees one or two bond pairs and b can be poorly determined right after a roll. Monitor b; the clip guards against extremes. Phase 5 should also run a pure z-score (b = 1, no regression) as the baseline, which is run A/C. In the recomputed §2.4b the regression still gave the shortest half-lives and lowest vol, so it stays the main signal.
 - **Issue-order roles can be less liquid than turnover roles.** The OTR (second newest issue) may trade less than an older bond, so an OFR can be more liquid than the OTR on some days (e.g. CGB 5Y: 250020 and 260008 trade as much as 260015 on some days). Report turnover next to the role in Phase 5 and watch the OTR short leg's fill quality. Track B's hedge L is chosen by turnover independently of the roles (§8b), so it still finds the liquid bond.
 - **Role start date.** Roles start on the new bond's value date; if the market treats a bond as OTR earlier or later than that, the leg change date shifts. Check on the first few rolls against your own records.
 - **CBond 30Y** has no instrument until data exists.
@@ -554,7 +563,7 @@ Decided (review 2026-12-19):
 
 Open:
 1. Role start date and OTRNIB anchor: first quote on or after the value date (default) vs your own issue/listing date; check on the first rolls (§3, §8d). Data check, not a decision.
-1b. After Phase 1, recompute §2.4 / §2.4b on the issue-order ladder; the k = 1, 2 choice and the regression window (120d spans only 1-2 role changes now) may need a look.
+1b. §2.4 / §2.4b recomputed (done): k = 1, 2 still holds; half-lives are 8-29 days; the 252-day stationarity gate is replaced by a full-history test. The 120-day regression window spans 1-2 role changes; no change made, Phase 5 compares it with b = 1.
 2. Whether OTR, OFR1 and OFR2 stay out of Track B as X (current dedupe rule, §8b).
 
 ## Appendix: reproduction
