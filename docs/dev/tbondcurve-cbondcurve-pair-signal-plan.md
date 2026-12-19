@@ -11,7 +11,7 @@ secondary structural overlay on the rank ladder. "Primary" is a build and design
 share between the tracks is set by holdout net Sharpe at T+1 (Phase 5 / §8b runs), not in advance.
 
 **Build order (decided):** (1) shared engine work (Phase 4) and the Track B pair builder,
-on the Mac with current data; (2) Phase 1 ladder rebuild on Windows; (3) Track A builder
+on the Mac with current data; (2) Phase 1 ladder rebuild on issue order (from definitions, no volume or data pull); (3) Track A builder
 and validation; (4) OTRNIB backtest (§8d) on the rebuilt ladder; (5) rollout (Phase 6).
 
 ## 1. Decision
@@ -80,6 +80,14 @@ A rank-based series compares like with like: today's OFR1 against today's OTR is
 So "cover every bond near the OTR using the curve" is not used for trading. Bonds below the traded ranks stay in the single-bond rows as a curve rich/cheap display.
 
 ### 2.4 Evidence for OFRkOTR (rank ladder rebuilt from raw turnover, 2022 → 2026-12-17)
+
+> **STALE (2026-12-19).** This table was built on a turnover-ranked ladder, which is replaced by the
+> issue-order ladder (§3, decided 2026-12-19). Two defects were found in it: (1) the backfill did not
+> exclude the NIB from the OFR rungs (OFR1 was the NIB on 4-38% of days: TBond 5Y 4%, 10Y 14%, 30Y 12%,
+> CBond 5Y 11%, 10Y 38%); (2) the 5Y bucket is filtered by original term, so a bond about to mature
+> (220002.IB, matures 2027-01-20, TTM 0.1y) won on turnover and is the OTR today. **Recompute §2.4 and
+> §2.4b on the issue-order ladder before using any number here.** The shape conclusions (small, bounded
+> spreads) are expected to hold but are unverified, and the leg-change count will change (see §3).
 
 Source: `backfill_new_issue_universe_turnover(update=False)` from
 `curves/calibration/otr_ofr_universe.py`. It uses daily volume ÷ as-of
@@ -176,7 +184,10 @@ Caveats for using curve history in a backtest:
 ## 3. Definitions (point-in-time; only data available on date t)
 
 **Rank ladder**
-- Per (asset class, bucket, date): NIB, OTR and OFR1..OFRdepth from `{btype}-newissue.pkl`, as built by `otr_ofr_universe` with the 3-day persistence rule (`NewIssueConfig.OTR_RANK_PERSISTENCE_DAYS`).
+- **Roles follow issue order, not turnover (decided 2026-12-19, for stability).** Per (asset class, bucket, date): take the bucket's bonds (original term in `TENOR_BUCKETS`, outstanding), sort by value date (`起息日期`) newest first. **NIB = newest, OTR = second newest, OFR1 = third newest, ..., OFRk = (k+2)-th newest.** Roles start on the NIB's value date (`起息日期`; every role shifts at once, so all ranks share one start date and age); a bond is tradable from its first valid quote (`quote_ok_*`). A role changes only when a new bond is issued, so legs change 2-5 times a year per bucket (issues per year 2023-2026: TBond 5Y 3-5, 10Y 4-5, 30Y 2-5; CBond 5Y 2-3, 10Y 2-4), not 7-16.
+- On 2026-12-18 this gives CGB 5Y: NIB 260024, OTR 260015, OFR1 260008, OFR2 260003, OFR3 250020. CGB 10Y: NIB 260023, OTR 260016, OFR1 260010. CGB 30Y: NIB 260021, OTR 2600006, OFR1 2600004. CDB 5Y: NIB 260208, OTR 260203, OFR1 250218. CDB 10Y: NIB 260210, OTR 260205, OFR1 250220.
+- No volume, balance or persistence rule is used for the roles. Turnover stays as a diagnostic column and in the OTRNIB lag gate (§8d). `OTR_RANK_PERSISTENCE_DAYS` is no longer used for the ladder.
+- Not tradable on a date if either leg has no valid close yield (`quote_ok_*` false).
 - Buckets: `NewIssueConfig.TENOR_BUCKETS` (5Y [4,6], 10Y [8.5,10], 30Y [25,30]).
 
 **Instrument**
@@ -236,17 +247,28 @@ Caveats for using curve history in a backtest:
 
 ## 5. Phases
 
-### Phase 1: rebuild the rank history (prerequisite for both OFROTR and OTRNIB)
+### Phase 1: rebuild the rank history on issue order (prerequisite for both OFROTR and OTRNIB)
 
-1. On the **Windows machine** (current volume data; the Mac's `../database/*-px.pkl` volume ends 2026-09-30):
-   - Back up `../input/{TBond,CBond}-newissue.pkl`.
-   - Run `backfill_new_issue_universe_turnover(asset_class, update=True)` for TBond and CBond.
-2. Check:
-   - About 1000+ rows per bucket from 2022.
-   - No gap between the rebuilt rows and the live rows from 2026-10-09.
-   - OTR identities on the overlap days match the live ladder.
-   - CBond 30Y: confirm there is really no data (or why).
-3. Commit the rebuilt files (they are in the git-tracked `../input`).
+Replaces the turnover rebuild, which was dropped after the 2026-12-19 dry run (NIB in OFR1; a bond
+one month from maturity as the 5Y OTR; path-dependent identities, with TBond 5Y OTR matching the
+live ladder on only 10% of days).
+
+1. **BUILT 2026-12-19 (uncommitted), dry run done, not written.** `_issue_order_row` and `backfill_new_issue_universe_issue_order` in `curves/calibration/otr_ofr_universe.py`, switched by `NewIssueConfig.RANK_MODE = 'issue_order'` (default; `'turnover'` keeps the legacy ladder). The daily builder uses the same row function. Dry run: 2022 to 2026-12-18, 1008-1139 rows per bucket; role changes 3.4 (TBond 30Y), 4.4 (10Y), 3.9 (5Y), 3.0 (CBond 10Y), 2.0 (CBond 5Y) a year, **only on new-issue days**, no duplicate ids, the 2026-12-18 roles equal §3. Tests: 3 new issue-order tests, 2 turnover tests pinned to the legacy mode. **Until the rebuild is written, the next EOD run would append issue-order rows to the old turnover rows** (the daily builder already uses the new mode), so write the rebuild before the next EOD.
+   Original spec: new function in `curves/calibration/otr_ofr_universe.py` that builds the ladder from the definition
+   table only (value date, original term, maturity) plus the first-quote date per bond. Deterministic
+   and identical for history and live, so a daily append reproduces the rebuilt rows. No volume data is
+   needed for the ladder.
+2. Fill the existing columns (`nib_id`, `otr_id`, `ofr1_id`..`ofr5_id`, `*_since_date`, `*_rank_age_days`,
+   `ytm_*`, `otr_roll_flag`, `lag_gap`, `lag_exists`, `quote_ok_*`) so downstream code is unchanged. Keep the
+   turnover columns (from `*-px.pkl` Volume where available) for the OTRNIB lag gate.
+3. Back up `../input/{TBond,CBond}-newissue.pkl`, dry run (`update=False`), then write for TBond and CBond.
+   The 40 live rows (2026-10-09 to 12-17) are replaced by the deterministic rows.
+4. Checks: about 1000+ rows per bucket from 2022; roles change only on issue dates; no bond appears in two
+   roles on one date; the rebuilt roles on 2026-12-18 equal the list in §3; CBond 30Y has no candidates
+   (confirm); 2026-10-08 has a row.
+5. Re-run §2.4 / §2.4b on the issue-order ladder. 6. Commit the rebuilt files (git-tracked `../input`).
+7. The `nib_id` fix to the turnover backfill (uncommitted) is harmless but no longer on the critical path;
+   keep it or revert it with the old function.
 
 ### Phase 2: OFRkOTR builder (`otr_ofr_rv.py`)
 
@@ -333,23 +355,24 @@ Go/no-go per (asset class, bucket): B or C beats A, positive net Sharpe in-sampl
 |---|---|
 | `curves/refreshers/otr_ofr_rv.py` | Rewritten: role-based OFRkOTR series, rolling regression, StatInfo rows; realtime path retired |
 | `curves/generators/stat.py` / EOD pipeline step | Call the builder daily after BondCurve stats |
-| `curves/calibration/otr_ofr_universe.py` | No logic change; used for the Phase 1 rebuild |
+| `curves/calibration/otr_ofr_universe.py` | One-line fix: pass `nib_id` to `_rank_ladder_raw` in the turnover backfill (done, uncommitted); used for the Phase 1 rebuild |
 | `settings/fixed_income.py` | `OFROTR_*` and Track B settings (hedge rank/hysteresis, X universe) |
 | `web/tabs/alpha/data/loaders.py` | Instrument series and per-leg yield changes for the backtest |
 | `web/tabs/alpha/backtest/engine_mr.py` | Signal/P&L split, leg-change handling, one-way mode, two-leg costs |
 | `web/tabs/alpha/backtest/_carry.py` | Package carry/roll for OFRkOTR |
 | `web/tabs/alpha/backtest/engine_event.py` | OTRNIB (§8d): sign check, DV01 P&L, T+1, costs, close at OTR roll; wire into the Backtest tab. (`nib_otr`-only publishing already done in `newissue_spreads.py`) |
+| `curves/interface.py` (`calibrate_otr_ofr`) | Also append the daily all-bond turnover row to `{btype}-turnover.pkl` |
 | New Track B builder (e.g. `curves/refreshers/bond_pairs.py`) | Point-in-time hedge selection, pair series, StatInfo rows, EOD step after `curves` |
 | `web/tabs/alpha/callbacks/scan_callbacks.py`, `portfolio.py`, `layouts.py` | Dropdown, chart, candidate gating |
 | `tests/` | Builder, no-lookahead, leg-change P&L, one-way, OTRNIB stage tests |
 
 ## 7. Risks
 
-- **Leg-change costs.** 7–16 forced re-hedges a year per instrument. If costs eat the edge, consider keeping the old legs until the next signal-driven exit (a "hold through" rule) as a Phase 5 variant.
+- **Leg-change costs.** Expected 2-5 forced re-hedges a year per instrument under the issue-order ladder (§3); to be confirmed in Phase 1. The old turnover ladder gave 7-16. If costs eat the edge, consider keeping the old legs until the next signal-driven exit (a "hold through" rule) as a Phase 5 variant.
 - **OTR short capacity.** OFR1OTR and OFR2OTR in one bucket short the same OTR, so cap the total against the beta-book holding.
-- **Regression instability.** A 120-day window spans about 4–6 leg changes. Monitor b; the clip guards against extremes.
-- **Rank noise.** The 3-day persistence rule limits false rolls; Phase 1 checks should count leg changes reversed within 5 days.
-- **History quality.** The rebuild relies on balance snapshots (`{btype}-bondpool*.pkl`). Gaps there distort turnover ranks.
+- **Regression instability.** Under the issue-order ladder a 120-day window spans only about 1-2 role changes (issues are 80-150 days apart), so the fit mostly sees one or two bond pairs and b can be poorly determined right after a roll. Monitor b; the clip guards against extremes. Phase 5 should also run a pure z-score (b = 1, no regression) as the baseline, which is run A/C.
+- **Issue-order roles can be less liquid than turnover roles.** The OTR (second newest issue) may trade less than an older bond, so an OFR can be more liquid than the OTR on some days (e.g. CGB 5Y: 250020 and 260008 trade as much as 260015 on some days). Report turnover next to the role in Phase 5 and watch the OTR short leg's fill quality. Track B's hedge L is chosen by turnover independently of the roles (§8b), so it still finds the liquid bond.
+- **Role start date.** Roles start on the new bond's value date; if the market treats a bond as OTR earlier or later than that, the leg change date shifts. Check on the first few rolls against your own records.
 - **CBond 30Y** has no instrument until data exists.
 - **Track B ageing drift.** §2.3's argument applies to X: its liquidity premium drifts as it ages. The 120-day rolling z absorbs slow drift only partly; watch for one-sided P&L in older X bonds.
 - **Track B short leg (decided 2026-12-19).** No borrow cost in the strategy backtest; it is handled at the portfolio level. Still report P&L split by L = OTR vs L other so the exposure is visible.
@@ -412,8 +435,13 @@ BondCurve in the same registry.
 
 **Backtest.** Same engine work as Track A (Phase 4): signal_ts / pnl_ts split, leg-aware
 P&L, one-way mode, T+1, no per-instrument tuning. Track B adds only a hedge
-selection history (needs volume; the Mac copy ends 2026-09-30, so run on Windows or
-stop the test at that date).
+selection history, which needs per-bond turnover for **all** bonds (not only ladder roles).
+Daily source: add an append-only panel `../input/{btype}-turnover.pkl` (date x bond, volume / balance),
+written each EOD by the existing `otr_ofr` step from the same definition snapshot, so no new data
+retrieval. Seed it once from `*-px.pkl` Volume (to 2026-09-30 on the Mac); the 2026-10-08 to today
+stretch needs a one-time copy of the Windows `*-px.pkl` files (a file copy, not a Wind pull), or the Track B
+history starts after the gap. Fallback with no turnover panel: L restricted to the ladder roles (OTR,
+OFR1, OFR2...), at the cost of coverage (OTR within +-1y of only 13/42 TBond, 11/49 CBond bonds).
 
 Runs: B1 raw yield spread / DV01; B2 curve-adjusted / DV01 (main); B3 B2 with the
 most-liquid hedge only (to check the stable-neighbour rule). Holdout = last 12 months.
@@ -450,7 +478,7 @@ dropped because the type is not scanned. If BondSwap is ever scanned again, appl
 OTR it will replace, then converges as turnover migrates to it. The instrument is role-based
 per issuer and bucket: `NIBOTR-CGB5Y/10Y/30Y` and `NIBOTR-CDB5Y/10Y/30Y` (up to six). It is
 never a specific bond: each NIB bond is only one sample episode inside its bucket's series.
-Backtest results are reported per bucket and pooled, not per bond. Event clock = days since the NIB's start date (`nib_age_days`), not the calendar.
+Backtest results are reported per bucket and pooled, not per bond. Event clock = days since the NIB's role start (`nib_age_days`), not the calendar.
 
 **Signal (what exists in the code today, unchanged).**
 1. Existence-of-lag gate: OTR turnover minus NIB turnover above 0.01
@@ -462,11 +490,16 @@ Backtest results are reported per bucket and pooled, not per bond. Event clock =
    Enter on the first day in the window with percentile at or below 60.
 4. Exit at the end of the age window (day 90). The engine has no earlier exit today; closing at an OTR roll is one of the changes listed below.
 
-**Anchor date: issue date vs rank start.** Today the clock starts at `nib_start_date`,
-the date the bond first holds the NIB rank. Before building on it, check how far that is
-from the auction or listing date for each episode (expected: within a few days). If the lag
-is more than about 5 days, move the clock to the listing date and re-measure the
-cohort ages. This check is the first task of the backtest.
+**Roles under the issue-order ladder (§3).** The NIB is the newest issue and becomes the OTR only when the
+next bond is issued, so an OTRNIB episode lasts from the NIB's role start until the next issue (80-150
+days) or day 90, whichever comes first; the trade closes at the next issue (the roll). The turnover lag gate
+(item 1) is kept and still uses turnover, so it needs volume in the ladder rows (from `*-px.pkl` for
+history, the daily snapshot after that).
+
+**Anchor date.** The clock starts at the NIB's role start: the first quote on or after its value date.
+Check on the first rolls that this matches the date you regard as the issue/listing date (e.g. 260024.IB,
+value date 2026-11-25). If it differs by more than about 5 days, anchor on the date you use and re-measure
+the cohort ages. This is the first task of the backtest.
 
 **Backtest status.** `run_new_issue_backtest` exists but is not wired to the Backtest tab and
 has only run on the 40-day history. The rank ladder rebuild (Phase 1) gives about 12-16
@@ -516,10 +549,12 @@ Decided (review 2026-12-19):
 - Risk split between A and B is decided after the whole backtest.
 - Interim gap (OTR vs OFR1 in all buckets, TBond 30Y ladder) is accepted until Track A is live; it then returns as `OFR1OTR-*` / `OFR2OTR-*` in BondCurve, not in New-Issue Event.
 - Track B (§8b) is the primary track under BondCurve, Track A the secondary overlay. Build order: shared engine + Track B first, Track A after the ladder rebuild (see Status).
+- **Rank ladder follows issue order (decided 2026-12-19, for stability):** NIB newest, OTR second newest, OFRk the (k+2)-th newest; roles change only when a new bond is issued (§3). Turnover no longer ranks the roles.
 - BondSwap stays out of the scanner (§8c). New-Issue Event = OTRNIB only (§8d), done.
 
 Open:
-1. OTRNIB anchor: NIB rank start vs listing date, after the gap check on the rebuilt ladder (§8d). Data check, not a decision.
+1. Role start date and OTRNIB anchor: first quote on or after the value date (default) vs your own issue/listing date; check on the first rolls (§3, §8d). Data check, not a decision.
+1b. After Phase 1, recompute §2.4 / §2.4b on the issue-order ladder; the k = 1, 2 choice and the regression window (120d spans only 1-2 role changes now) may need a look.
 2. Whether OTR, OFR1 and OFR2 stay out of Track B as X (current dedupe rule, §8b).
 
 ## Appendix: reproduction

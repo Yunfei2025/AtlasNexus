@@ -303,6 +303,16 @@ def _select_otr_ofr_for_date(
     if len(candidates) < 2:
         return _empty_row(asset_class, tenor_bucket, 'insufficient_bucket_bonds')
 
+    if NewIssueConfig.RANK_MODE == 'issue_order':
+        turnover = pd.Series({b: _turnover_ratio(df_def, b) for b in candidates}).dropna()
+        prev_otr = history_df.iloc[-1].get('otr_id') if (history_df is not None and len(history_df) > 0) else None
+        return _issue_order_row(
+            df_def, asset_class, tenor_bucket, calc_date, candidates,
+            ytm_of=lambda b: _mid_yield(df_def, bond_rt, b),
+            quote_ok_of=lambda b: _quote_ok(df_def, bond_rt, b),
+            turnover=turnover, prev_otr_id=prev_otr,
+        )
+
     # NIB: newest issuance, independent of liquidity.
     start_dates = pd.to_datetime(df_def.loc[candidates, '起息日期'])
     issuance_ranked = start_dates.sort_values(ascending=False).index
@@ -386,6 +396,86 @@ def _safe_ratio(numerator: float, denominator: float) -> float:
     if pd.isna(numerator) or pd.isna(denominator) or denominator == 0:
         return np.nan
     return float(numerator / denominator)
+
+
+def _issue_order_ids(df_def: pd.DataFrame, candidates: pd.Index) -> List[Any]:
+    """Bucket bonds sorted newest value date first (ties by bond id, descending),
+    so the order is deterministic. [0] = NIB, [1] = OTR, [k+1] = OFRk."""
+    start = pd.to_datetime(df_def.loc[candidates, '起息日期'])
+    order = sorted(candidates, key=lambda b: (start.loc[b], str(b)), reverse=True)
+    return [_as_scalar_bond_id(b) for b in order]
+
+
+def _issue_order_row(
+    df_def: pd.DataFrame,
+    asset_class: str,
+    tenor_bucket: str,
+    calc_date: date,
+    candidates: pd.Index,
+    ytm_of,
+    quote_ok_of,
+    turnover: pd.Series,
+    prev_otr_id: Any = None,
+) -> Dict[str, Any]:
+    """One date's NIB / OTR / OFR-ladder row with roles assigned by issue order
+    (NewIssueConfig.RANK_MODE == 'issue_order'). Used by both the daily builder
+    and the historical rebuild, so a daily append reproduces the rebuilt rows.
+
+    All ranks share one role start: the value date of the current NIB (every
+    role shifts when a new bond is issued), so ``*_rank_age_days`` is the days
+    since the last issue. Turnover only fills diagnostic columns and the
+    lag gate; it never ranks the roles.
+    """
+    depth = NewIssueConfig.OFR_LADDER_DEPTH
+    ids = _issue_order_ids(df_def, candidates)
+    nib_id = ids[0]
+    ladder: Dict[int, Any] = {k: (ids[k + 1] if len(ids) > k + 1 else np.nan) for k in range(0, depth + 1)}
+    nib_start = pd.Timestamp(pd.to_datetime(df_def.loc[nib_id, '起息日期']))
+    age = int((pd.Timestamp(calc_date) - nib_start).days)
+
+    row: Dict[str, Any] = {
+        'asset_class': asset_class,
+        'issuer_class': NewIssueConfig.issuer_class(asset_class),
+        'tenor_bucket': tenor_bucket,
+        'nib_id': nib_id, 'nib_start_date': nib_start, 'nib_age_days': age,
+        'quote_ok_nib': bool(quote_ok_of(nib_id)), 'ytm_nib': ytm_of(nib_id),
+        'nib_turnover': turnover.get(nib_id, np.nan),
+        'rejection_reason': None,
+    }
+    for rank, bond_id in ladder.items():
+        name = _RANK_NAMES[rank]
+        has = pd.notna(bond_id)
+        row[f'{name}_raw_id'] = bond_id
+        row[f'{name}_id'] = bond_id
+        row[f'{name}_since_date'] = nib_start if has else pd.NaT
+        row[f'{name}_rank_age_days'] = age if has else np.nan
+        row[f'{name}_turnover'] = turnover.get(bond_id, np.nan) if has else np.nan
+        row[f'quote_ok_{name}'] = bool(quote_ok_of(bond_id)) if has else False
+        row[f'ytm_{name}'] = ytm_of(bond_id) if has else np.nan
+    otr_id = ladder[0]
+    row['otr_roll_flag'] = bool(
+        prev_otr_id is not None and pd.notna(prev_otr_id) and pd.notna(otr_id) and str(prev_otr_id) != str(otr_id)
+    )
+
+    otr_turnover, nib_turnover = row.get('otr_turnover', np.nan), row['nib_turnover']
+    lag_gap = (otr_turnover - nib_turnover) if (pd.notna(otr_turnover) and pd.notna(nib_turnover)) else np.nan
+    row['lag_gap'] = lag_gap
+    row['lag_exists'] = bool(pd.notna(lag_gap) and nib_id != otr_id and lag_gap > NewIssueConfig.LAG_TURNOVER_GAP_THRESHOLD)
+
+    ofr1_id = ladder.get(1, np.nan)
+    ytm_nib, ytm_otr, ytm_ofr1 = row['ytm_nib'], row.get('ytm_otr', np.nan), row.get('ytm_ofr1', np.nan)
+    row['dv01_ratio_otr_nib'] = _safe_ratio(_dv01_proxy(df_def, otr_id), _dv01_proxy(df_def, nib_id))
+    row['dv01_ratio_ofr1_otr'] = (
+        _safe_ratio(_dv01_proxy(df_def, ofr1_id), _dv01_proxy(df_def, otr_id)) if pd.notna(ofr1_id) else np.nan
+    )
+    row['spread_nib_otr'] = (ytm_nib - ytm_otr) if (pd.notna(ytm_nib) and pd.notna(ytm_otr)) else np.nan
+    row['spread_otr_ofr1'] = (ytm_otr - ytm_ofr1) if (pd.notna(ytm_otr) and pd.notna(ytm_ofr1)) else np.nan
+    row['instrument_id_nib_otr'] = instrument_id(tenor_bucket, 'nib_otr', nib_id, otr_id)
+    row['instrument_id_otr_ofr1'] = (
+        instrument_id(tenor_bucket, 'otr_ofr1', otr_id, ofr1_id) if pd.notna(ofr1_id) else np.nan
+    )
+    _add_ofr_ladder_spreads(row, ladder, tenor_bucket)
+    return row
 
 
 class OTROFRUniverseBuilder:
@@ -739,7 +829,9 @@ def backfill_new_issue_universe_turnover(
             nib_start = pd.Timestamp(start_dates.loc[nib_id])
             ytm_nib = float(close.loc[calc_date, nib_id]) if nib_id in close.columns else np.nan
 
-            raw_ladder = _rank_ladder_raw(turnover, depth)
+            # nib_id is required: the NIB must stay out of the OFR rungs, as in the live
+            # builder (_select_otr_ofr_for_date). Without it the NIB occupied OFR1 in the backfill.
+            raw_ladder = _rank_ladder_raw(turnover, depth, nib_id=nib_id)
             history_df = pd.DataFrame(recent_window) if recent_window else None
             prev_otr_id = recent_window[-1].get('otr_id') if recent_window else None
 
@@ -821,6 +913,88 @@ def backfill_new_issue_universe_turnover(
         merged = dict(existing_data) if isinstance(existing_data, dict) else {}
         merged.update(result)
         updatePKL(merged, out_file)
+
+    return result
+
+
+def backfill_new_issue_universe_issue_order(
+    asset_class: str,
+    tenor_buckets: Optional[List[str]] = None,
+    start: Optional[pd.Timestamp] = pd.Timestamp('2022-01-01'),
+    end: Optional[pd.Timestamp] = None,
+    update: bool = True,
+) -> Dict[str, pd.DataFrame]:
+    """Rebuild the NIB / OTR / OFR-ladder history with roles by issue order
+    (see ``_issue_order_row``). Needs only the definition table and the
+    ``{asset_class}-px.pkl`` Close panel (yields); Volume plus balance snapshots
+    fill the diagnostic turnover columns when available. With ``update=True``
+    each bucket's history is REPLACED (back up ``{asset_class}-newissue.pkl``
+    first); with ``update=False`` nothing is written."""
+    from curves.utils.loader import _read_pickle_compat
+
+    if tenor_buckets is None:
+        tenor_buckets = NewIssueConfig.active_tenor_buckets(asset_class)
+    else:
+        active = set(NewIssueConfig.active_tenor_buckets(asset_class))
+        tenor_buckets = [tb for tb in tenor_buckets if tb in active]
+    if not tenor_buckets:
+        return {}
+
+    df_def = loadInstrumentDefinition(asset_class)['Def']
+    px = _read_pickle_compat(os.path.join(str(DIR_DATA), f'{asset_class}-px.pkl'), f'{asset_class}-px.pkl')
+    close = px['Close']
+    close.index = pd.to_datetime(close.index)
+    volume = px.get('Volume')
+    if volume is not None:
+        volume.index = pd.to_datetime(volume.index)
+    balance_panel = _load_balance_history(asset_class)
+
+    dates = close.index.sort_values()
+    if start is not None:
+        dates = dates[dates >= pd.Timestamp(start)]
+    if end is not None:
+        dates = dates[dates <= pd.Timestamp(end)]
+
+    result: Dict[str, pd.DataFrame] = {}
+    for tenor_bucket in tenor_buckets:
+        rows: Dict[pd.Timestamp, Dict[str, Any]] = {}
+        prev_otr = None
+        for calc_date in dates:
+            candidates = _bucket_candidates(df_def, asset_class, tenor_bucket, calc_date.date())
+            if len(candidates) < 2:
+                continue
+            turnover = pd.Series(dtype=float)
+            if volume is not None and not balance_panel.empty and calc_date in volume.index:
+                cols = [c for c in candidates if c in volume.columns]
+                vol_row = pd.to_numeric(volume.loc[calc_date, cols], errors='coerce')
+                bal_row = _balance_asof(balance_panel, calc_date).reindex(vol_row.index)
+                turnover = (vol_row / pd.to_numeric(bal_row, errors='coerce') / 1e8).dropna()
+            close_row = close.loc[calc_date]
+
+            def _ytm(b, _r=close_row):
+                v = pd.to_numeric(_r.get(b), errors='coerce') if b in _r.index else np.nan
+                return float(v) if pd.notna(v) else np.nan
+
+            row = _issue_order_row(
+                df_def, asset_class, tenor_bucket, calc_date, candidates,
+                ytm_of=_ytm, quote_ok_of=lambda b, _y=_ytm: pd.notna(_y(b)),
+                turnover=turnover, prev_otr_id=prev_otr,
+            )
+            prev_otr = row['otr_id']
+            row['rejection_reason'] = 'backfilled_issue_order'
+            rows[calc_date] = row
+        if not rows:
+            continue
+        df = pd.DataFrame(rows).T
+        df.index.name = 'date'
+        result[tenor_bucket] = df.sort_index()
+
+    if update and result:
+        out_file = os.path.join(DIR_INPUT, f'{asset_class}-newissue.pkl')
+        existing = loadPKL(out_file)
+        merged = dict(existing) if isinstance(existing, dict) else {}
+        merged.update(result)
+        updatePKL(merged, out_file, rewrite=True)
 
     return result
 

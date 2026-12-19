@@ -19,6 +19,13 @@ from curves.calibration.otr_ofr_universe import (
 from curves.calibration.newissue_cohort import segment_episodes, cohort_percentile_causal
 from curves.calibration.newissue_state import evaluate_gates
 from web.tabs.alpha.data.legs import resolve_legs
+from settings.fixed_income import NewIssueConfig
+
+
+@pytest.fixture
+def turnover_mode(monkeypatch):
+    """Legacy turnover-ranked ladder (the default is issue order since 2026-12-19)."""
+    monkeypatch.setattr(NewIssueConfig, 'RANK_MODE', 'turnover')
 
 
 def _make_def(rows: dict) -> pd.DataFrame:
@@ -80,7 +87,7 @@ def test_select_otr_ofr_distinguishes_nib_from_turnover_based_otr():
     assert row['instrument_id_otr_ofr1'] == instrument_id('30Y', 'otr_ofr1', 'INCUMBENT', 'OFR2')
 
 
-def test_select_otr_ofr_no_lag_when_nib_already_leads_turnover():
+def test_select_otr_ofr_no_lag_when_nib_already_leads_turnover(turnover_mode):
     """If a new issue is absorbed into liquidity immediately, NIB and OTR
     coincide and there is no migration lag to trade (Stage 1's precondition)."""
     df_def = _make_def({
@@ -106,7 +113,7 @@ def _history_row(otr_raw_id, otr_id, since_date):
     }
 
 
-def test_otr_promotion_requires_persistent_turnover_leadership():
+def test_otr_promotion_requires_persistent_turnover_leadership(turnover_mode):
     """A one-day turnover spike must not immediately flip the confirmed OTR —
     the challenger must lead for OTR_RANK_PERSISTENCE_DAYS consecutive rows."""
     df_def = _make_def({
@@ -421,3 +428,52 @@ def test_load_newissue_current_episode_skips_self_match():
     s, pair_label = result
     assert pair_label == 'A.IB|B.IB'
     assert len(s) == 4
+
+
+# --- Issue-order ladder (NewIssueConfig.RANK_MODE == 'issue_order', default) ---
+
+def _issue_order_def():
+    # Five 5Y bonds; 'OLD' is about to mature and has by far the highest turnover.
+    df_def = _make_def({
+        'N': ('2026-11-25', '2031-11-25', 5, '国债N', 50.0),     # newest = NIB
+        'O': ('2026-07-25', '2031-07-25', 5, '国债O', 20.0),     # 2nd newest = OTR
+        'F1': ('2026-04-15', '2031-04-15', 5, '国债F1', 90.0),   # 3rd = OFR1
+        'F2': ('2026-01-25', '2031-01-25', 5, '国债F2', 10.0),   # 4th = OFR2
+        'OLD': ('2022-01-20', '2027-01-20', 5, '国债OLD', 99999.0),
+    })
+    return df_def
+
+
+def test_issue_order_roles_ignore_turnover_and_old_bonds():
+    row = _select_otr_ofr_for_date(_issue_order_def(), None, 'TBond', '5Y', pd.Timestamp('2026-12-18').date())
+    assert row['nib_id'] == 'N'
+    assert row['otr_id'] == 'O'
+    assert row['ofr1_id'] == 'F1'
+    assert row['ofr2_id'] == 'F2'
+    # the near-maturity, hugely traded bond is only the oldest rung, not OTR/OFR1/OFR2
+    assert 'OLD' not in {row[c] for c in ('nib_id', 'otr_id', 'ofr1_id', 'ofr2_id')}
+    assert row['ofr3_id'] == 'OLD'
+
+
+def test_issue_order_roles_share_one_start_date_and_age():
+    row = _select_otr_ofr_for_date(_issue_order_def(), None, 'TBond', '5Y', pd.Timestamp('2026-12-18').date())
+    start = pd.Timestamp('2026-11-25')
+    for name in ('otr', 'ofr1', 'ofr2'):
+        assert pd.Timestamp(row[f'{name}_since_date']) == start
+        assert row[f'{name}_rank_age_days'] == 23
+    assert row['nib_age_days'] == 23
+
+
+def test_issue_order_roll_only_when_a_new_bond_is_issued():
+    df_def = _issue_order_def()
+    before = _select_otr_ofr_for_date(df_def, None, 'TBond', '5Y', pd.Timestamp('2026-12-18').date())
+    hist = pd.DataFrame([before])
+    same_day_later = _select_otr_ofr_for_date(df_def, None, 'TBond', '5Y', pd.Timestamp('2026-12-19').date(), hist)
+    assert same_day_later['otr_roll_flag'] is False or not same_day_later['otr_roll_flag']
+    # a newer bond is issued: every role shifts down by one
+    df_def.loc['N2'] = df_def.loc['N']
+    df_def.loc['N2', '起息日期'] = pd.Timestamp('2027-02-25')
+    df_def.loc['N2', '到期日期'] = pd.Timestamp('2032-02-25')
+    after = _select_otr_ofr_for_date(df_def, None, 'TBond', '5Y', pd.Timestamp('2027-03-01').date(), hist)
+    assert (after['nib_id'], after['otr_id'], after['ofr1_id'], after['ofr2_id']) == ('N2', 'N', 'O', 'F1')
+    assert bool(after['otr_roll_flag'])

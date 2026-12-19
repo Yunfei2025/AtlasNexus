@@ -268,6 +268,14 @@ class NewIssueConfig:
     # rank flips (see docs/dev/tbondcurve-30y-otr-ofr-plan.md "Rank Definitions").
     OTR_RANK_PERSISTENCE_DAYS = 3
 
+    # How OTR / OFRk are assigned (decided 2026-12-19, for stability):
+    #   'issue_order' -- by value date (起息日期), newest first: NIB = newest,
+    #                    OTR = 2nd newest, OFRk = (k+2)-th newest. Roles change only
+    #                    when a new bond is issued; no volume or persistence rule.
+    #   'turnover'    -- legacy: turnover leader with OTR_RANK_PERSISTENCE_DAYS.
+    # See docs/dev/tbondcurve-cbondcurve-pair-signal-plan.md section 3.
+    RANK_MODE = "issue_order"
+
     # Minimum turnover-ratio gap (OTR - NIB) required to treat a cohort as having
     # a live NIB->OTR migration lag worth trading (Stage 1 existence-of-lag gate).
     # Units match `_turnover_ratio` (volume / balance, fractional).
