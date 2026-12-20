@@ -25,3 +25,13 @@ def test_book_records_one_per_bucket(monkeypatch):
     monkeypatch.setattr(nb, '_load_universe', lambda ac: {'5Y': _ladder(), '10Y': _ladder()})
     r = nb.book_records()
     assert len(r) == 4 and abs(sum(x['weight'] for x in r) - 1) < 1e-9
+
+
+def test_episode_list_and_detail(monkeypatch):
+    monkeypatch.setattr(nb, '_load_universe', lambda ac: {'10Y': _ladder()} if ac == 'TBond' else {})
+    eps = nb.list_episodes()
+    assert len(eps) == 1 and eps[0]['key'] == 'TBond|10Y|N1'
+    d = nb.episode_detail('TBond', '10Y', 'N1')
+    assert set(d['trades']) == set(nb.MODES) and d['trades']['event_day']['status'] == 'closed'
+    from web.tabs.alpha.callbacks.backtest_tab import _new_issue_episode_display
+    _new_issue_episode_display(d)

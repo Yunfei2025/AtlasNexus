@@ -508,9 +508,16 @@ def build_alpha_spreads_snapshot(dir_input: str | Path = DIR_INPUT) -> Dict[str,
 			df_bc["carry_roll"] = df_bc["carry_bp"] + df_bc["roll_bp"] + df_bc["borrow_cost_bp"]
 			# Pair instruments: the signal is the pair's own rich/cheap, not a yield pickup, and borrow cost is
 			# handled at portfolio level (plan, decision 9), so none of these three belong in carry_roll.  The
-			# pair backtest carries no carry/borrow either, so scanner and backtest agree.
+			# pair backtest accrues no borrow (only the yield pickup, set just below), so scanner and backtest agree.
 			for _c in ("carry_bp", "roll_bp", "borrow_cost_bp", "carry_roll"):
 				df_bc.loc[~_plain, _c] = 0.0
+			# ...but the pair backtest does accrue the package's yield pickup (long yield - hedge yield, 3m), so show
+			# that same number as the pair's carry; rows without it stay 0.
+			if "pickup_3m_bp" in df_bc.columns:
+				_pk = pd.to_numeric(df_bc["pickup_3m_bp"], errors="coerce")
+				_has = (~_plain) & _pk.notna()
+				df_bc.loc[_has, "carry_bp"] = _pk[_has]
+				df_bc.loc[_has, "carry_roll"] = _pk[_has]
 			df_bc["carry_basis_days"] = _CARRY_BASIS_DAYS
 			df_bc["spread_type"] = f"{prefix}Curve"
 			df_bc["category"] = "Bond-Curve"

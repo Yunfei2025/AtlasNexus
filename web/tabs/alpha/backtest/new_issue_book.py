@@ -109,3 +109,47 @@ def book_records() -> List[dict]:
     for r in out:
         r['weight'] = 1.0 / n if n else 0.0
     return out
+
+
+EPISODE_SEP = '|'
+
+
+def episode_key(asset_class: str, bucket: str, nib_id: str) -> str:
+    return EPISODE_SEP.join((asset_class, bucket, str(nib_id)))
+
+
+def list_episodes() -> List[dict]:
+    """Every issue episode in the ladders (newest first): {key, label, asset_class, bucket, nib_id, start}."""
+    out = []
+    for ac in ASSET_CLASSES:
+        for b, df in _load_universe(ac).items():
+            if df is None or df.empty or 'nib_id' not in df.columns:
+                continue
+            g = df.dropna(subset=['nib_id']).groupby('nib_id')
+            for nib, rows in g:
+                start = pd.Timestamp(rows['nib_start_date'].iloc[0]) if 'nib_start_date' in rows else rows.index[0]
+                otr = rows['otr_id'].dropna().iloc[0] if 'otr_id' in rows and rows['otr_id'].notna().any() else '?'
+                out.append({'key': episode_key(ac, b, nib), 'asset_class': ac, 'bucket': b, 'nib_id': str(nib),
+                            'otr_id': str(otr), 'start': start,
+                            'label': f"{start:%Y-%m-%d}  {ac} {b}  NIB {nib} vs OTR {otr}"})
+    return sorted(out, key=lambda e: e['start'], reverse=True)
+
+
+def episode_detail(asset_class: str, bucket: str, nib_id: str) -> Optional[Dict[str, Any]]:
+    """One episode: the NIB-OTR spread path by age (bp) and its trade under every entry rule."""
+    df = _load_universe(asset_class).get(bucket)
+    if df is None or df.empty:
+        return None
+    ep = df[df['nib_id'].astype(str) == str(nib_id)].sort_index()
+    if ep.empty:
+        return None
+    path = pd.DataFrame({'age': pd.to_numeric(ep['nib_age_days'], errors='coerce'),
+                         'spread_bp': pd.to_numeric(ep['spread_nib_otr'], errors='coerce') * 100.0,
+                         'lag_exists': ep['lag_exists'].astype(bool) if 'lag_exists' in ep else True}, index=ep.index)
+    trades = {}
+    for m in MODES:
+        r = run_bucket(asset_class, bucket, mode=m)
+        t = next((x for x in (r or {}).get('trades', []) if str(x.get('episode_id')) == str(nib_id)), None)
+        trades[m] = t
+    return {'path': path, 'trades': trades, 'asset_class': asset_class, 'bucket': bucket, 'nib_id': str(nib_id),
+            'otr_id': str(ep['otr_id'].dropna().iloc[0]) if 'otr_id' in ep and ep['otr_id'].notna().any() else '?'}

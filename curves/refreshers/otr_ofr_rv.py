@@ -400,6 +400,7 @@ def _build_otr_ofr_rv_rows(asset_class: str) -> Dict[str, Dict[str, pd.Series]]:
                 'leg2_id': str(rs['id2'].dropna().iloc[-1]), 'ofrk_id': iid,
                 'leg1_id': str(rs['id1'].dropna().iloc[-1]),
                 'last_change': _last_change(rs['leg_change']),
+                'pickup_bp': _latest_pickup_bp(rs['y1'], rs['y2']),
             }
     merged.update(_build_hedge_rows(asset_class, data))
     return merged
@@ -459,7 +460,8 @@ def _build_hedge_rows(asset_class: str, data: dict) -> Dict[str, Dict[str, pd.Se
         out[iid] = {'Spread': e, 'CalibrationSpread': e,
                     'CloseYield': d['y1'].reindex(e.index), 'CurveYield': (d['y1'] - d['e']).reindex(e.index),
                     'leg1_id': x, 'leg2_id': str(d['L'].dropna().iloc[-1]), 'ofrk_id': iid,
-                    'last_change': _last_change(d['leg_change'])}
+                    'last_change': _last_change(d['leg_change']),
+                    'pickup_bp': _latest_pickup_bp(d['y1'], d['y2'])}
     return out
 
 
@@ -469,6 +471,12 @@ def _pickup_ts(y_long: pd.Series, y_hedge: pd.Series) -> pd.Series:
     pickup per unit notional of the long leg is about y_long - y_hedge.  Borrow cost is not included
     (portfolio level, plan decision 9)."""
     return ((y_long - y_hedge) * (90.0 / 360.0)).dropna()
+
+
+def _latest_pickup_bp(y_long: pd.Series, y_hedge: pd.Series) -> float:
+    """Latest 3-month package carry in bp of the long leg's notional (same quantity the pair backtest accrues)."""
+    p = _pickup_ts(y_long, y_hedge)
+    return float(p.iloc[-1]) * 100.0 if len(p) else float('nan')
 
 
 def role_instrument_legs(asset_class: str, instrument_id: str):
@@ -613,6 +621,7 @@ def refresh_otr_ofr_rv_spreads(asset_class: str, update: bool = True) -> Dict[st
             row['leg2_id'] = leg2_id
             row['family'] = _family(pair_id)
             row['last_leg_change'] = series.get('last_change', pd.NaT)
+            row['pickup_3m_bp'] = series.get('pickup_bp', np.nan)
             row['vol_ratio'] = np.nan
             row['close'] = float(series['CurveYield'].iloc[-1] + row.get('mean', np.nan)) if pd.notna(row.get('mean', np.nan)) else np.nan
             new_stat_rows[pair_id] = row
@@ -685,6 +694,7 @@ def refresh_otr_ofr_rv_realtime(asset_class: str, update: bool = True) -> pd.Dat
             row['leg2_id'] = leg2_id
             row['family'] = _family(pair_id)
             row['last_leg_change'] = series.get('last_change', pd.NaT)
+            row['pickup_3m_bp'] = series.get('pickup_bp', np.nan)
             row['CloseYield'] = float(series['CloseYield'].iloc[-1])
             row['CurveYield'] = float(series['CurveYield'].iloc[-1])
             row['spread'] = float(sp.iloc[-1])

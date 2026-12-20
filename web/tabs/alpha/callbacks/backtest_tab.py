@@ -21,7 +21,7 @@ from ..data import (
     TREND_ROUTED_INSTRUMENTS,
     load_spread_data, load_spread_timeseries, load_carry_roll_timeseries,
     load_macro_series, _get_duration_mult, _get_borrow_cost_annual_bp,
-    save_instrument_state, load_instrument_params, load_monthly_regime,
+    save_instrument_state, save_instrument_params, load_instrument_params, load_monthly_regime,
     has_saved_state, save_portfolio_backtest_result, estimate_margin_mm,
 )
 from .portfolio import _SUMMARY_ALPHA_PARQUET
@@ -330,18 +330,55 @@ def _instrument_param_preset(spread_type, instrument) -> dict:
     else:
         preset = (2.0, 0.5, 3.0, 7, 1.25, 20, 60, 1.5, 0.5, 120)
     out = dict(zip(_PARAM_KEYS, preset))
-    out['allow_short'] = None
+    out['allow_short'] = False if is_pair_instrument(spread_type, instrument) else None   # pairs are one-way
     if instrument and not (isinstance(instrument, str) and instrument.startswith(MACRO_PREFIX)):
         saved = load_instrument_params(spread_type, instrument)
         if saved:
             for k in _PARAM_KEYS:
                 if saved.get(k) is not None:
                     out[k] = saved[k]
-            out['allow_short'] = saved.get('allow_short')
+            if not is_pair_instrument(spread_type, instrument):
+                out['allow_short'] = saved.get('allow_short')
     return out
 
 
 _STD_WINDOWS = (('Full history', None), ('Last 5Y', 1260), ('Last 3Y', 756), ('Last 1Y', 252), ('Year to date', 'ytd'))
+
+
+def _new_issue_episode_display(det: dict):
+    """One issue episode: NIB-OTR spread by age with each rule's entry/exit marked, and the trade under every rule."""
+    from web.tabs.alpha.backtest.new_issue_book import MODE_LABELS
+    path = det['path']
+    fig = go.Figure(go.Scatter(x=path['age'], y=path['spread_bp'], mode='lines+markers', name='NIB - OTR (bp)',
+                               line={'color': THEME['accent']}))
+    colors = {'event_day': THEME['success'], 'event_t1': THEME['warning'], 'gated_t1': THEME['danger']}
+    rows = []
+    for m, t in det['trades'].items():
+        if t and t.get('status') == 'closed':
+            fig.add_trace(go.Scatter(x=[t['entry_age_days'], t['exit_age_days']], y=[t['entry_spread'] * 100, t['exit_spread'] * 100],
+                                     mode='markers', name=MODE_LABELS[m].split(':')[0],
+                                     marker={'size': 11, 'symbol': ['triangle-up', 'square'], 'color': colors[m]}))
+            rows.append({'Rule': MODE_LABELS[m], 'Signal': f"{pd.Timestamp(t['signal_date']):%Y-%m-%d}",
+                         'Entry': f"{pd.Timestamp(t['entry_date']):%Y-%m-%d} (age {t['entry_age_days']})",
+                         'Exit': f"{pd.Timestamp(t['exit_date']):%Y-%m-%d} (age {t['exit_age_days']})",
+                         'Gross bp': round(t['gross_bp'], 2), 'Net bp': round(t['pnl_bp'], 2)})
+        else:
+            rows.append({'Rule': MODE_LABELS[m], 'Signal': '-', 'Entry': (t or {}).get('reason', 'no trade'), 'Exit': '-',
+                         'Gross bp': None, 'Net bp': None})
+    fig.update_layout(height=320, margin={'l': 40, 'r': 10, 't': 10, 'b': 30}, paper_bgcolor='rgba(0,0,0,0)',
+                      plot_bgcolor='rgba(0,0,0,0)', font={'color': THEME['text_main'], 'size': 11},
+                      xaxis_title='days since the NIB started', yaxis_title='y(NIB) - y(OTR), bp',
+                      legend={'orientation': 'h', 'y': -0.25})
+    title = f"{det['asset_class']} {det['bucket']} OTRNIB: NIB {det['nib_id']} vs OTR {det['otr_id']}"
+    return html.Div([
+        html.Div(title, style={'fontWeight': 600, 'fontSize': '13px', 'marginBottom': '6px'}),
+        html.Div("Long NIB / short OTR, 0.25bp per side. Gross bp is the narrowing of the NIB-OTR yield spread between entry and exit. "
+                 "A rule shows 'no trade' when it never enters this episode (gates not met, or no quote).",
+                 style={'color': THEME['text_sub'], 'fontSize': '11px', 'padding': '0 0 8px'}),
+        chart_card('NIB - OTR spread by age, entries and exits marked', dcc.Graph(figure=fig, config={'displayModeBar': False})),
+        dash_table.DataTable(data=rows, columns=[{'name': c, 'id': c} for c in rows[0]], style_header={'fontWeight': 600},
+                             style_cell={'fontSize': '12px', 'textAlign': 'left', 'whiteSpace': 'normal'}),
+    ])
 
 
 def _new_issue_compare_table(books: dict):
@@ -682,6 +719,18 @@ def register_backtest_callbacks(app) -> None:
         if not spread_type:
             return [], None
 
+        if spread_type == 'BondNewIssue':
+            # One instrument per issue episode (newest first); the bucket book is in Portfolio.
+            try:
+                from web.tabs.alpha.backtest.new_issue_book import list_episodes
+                eps = list_episodes()
+            except Exception:
+                eps = []
+            options = [{'label': e['label'], 'value': e['key']} for e in eps]
+            saved_selection = saved_selection or {}
+            keep = saved_selection.get('instrument') if saved_selection.get('spread_type') == spread_type else None
+            return options, (keep if keep in {o['value'] for o in options} else None)
+
         macro_options = []
         if spread_type == 'TBondSwap':
             macro_options = [
@@ -717,6 +766,17 @@ def register_backtest_callbacks(app) -> None:
     )
     def update_monthly_regime_badge(spread_type, instrument, _save_status):
         saved_badge = ""
+        if spread_type == 'BondNewIssue':
+            return (html.Span("Event strategy: one trade per issue episode, no regime router, no saved parameters.",
+                              style={'color': THEME['text_sub'], 'fontSize': '12px'}), "")
+        if is_pair_instrument(spread_type, instrument):
+            # Pair instruments never use the monthly regime router: mean reversion only, one-way, default preset.
+            saved = has_saved_state(spread_type, instrument)
+            return (html.Span("Pair instrument: mean reversion only, one-way (long first leg), no regime router.",
+                              style={'color': THEME['text_sub'], 'fontSize': '12px'}),
+                    html.Span("Saved parameters in use (no regime schedule is stored for pairs)." if saved else
+                              "Default preset (pairs are not tuned per instrument; Save only to override).",
+                              style={'color': THEME['success'] if saved else THEME['text_sub'], 'fontSize': '11px'}))
         if spread_type and instrument and not (
             isinstance(instrument, str) and instrument.startswith(MACRO_PREFIX)
         ):
@@ -867,19 +927,19 @@ def register_backtest_callbacks(app) -> None:
         if not spread_type or not instrument:
             return html.Div("Please select spread type and instrument.", style={'color': THEME['text_sub']}), ""
 
-        if spread_type == 'BondNewIssue':                      # event strategy: one backtest per (asset class, bucket)
+        if spread_type == 'BondNewIssue':                      # event strategy: one issue episode per instrument
             try:
-                from web.tabs.alpha.backtest.new_issue_book import run_book
-                bucket = str(instrument).split(':', 1)[0]
-                snap = load_spread_data('BondNewIssue')
-                ac = str(snap.at[instrument, 'asset_class']) if snap is not None and instrument in snap.index else None
-                label = f"{ac} {bucket} OTRNIB" if ac else None
-                book = run_book()
-                if label is None or not any(p['Instrument'] == label for p in book['per_bucket']):
-                    return html.Div(f"No OTRNIB backtest for {instrument}.", style={'color': THEME['warning']}), ""
-                return (_new_issue_display(book, only=label, title=f"{label}: all past episodes (instrument {instrument} is the current one)"),
-                        f"Backtest completed at {datetime.now().strftime('%H:%M:%S')}")
+                from web.tabs.alpha.backtest.new_issue_book import episode_detail, EPISODE_SEP, ASSET_CLASSES
+                parts = str(instrument).split(EPISODE_SEP)
+                if len(parts) != 3 or parts[0] not in ASSET_CLASSES:
+                    return html.Div("Pick an issue episode from the instrument list.", style={'color': THEME['warning']}), ""
+                det = episode_detail(*parts)
+                if det is None:
+                    return html.Div(f"No data for episode {instrument}.", style={'color': THEME['warning']}), ""
+                return _new_issue_episode_display(det), f"Backtest completed at {datetime.now().strftime('%H:%M:%S')}"
             except Exception as e:
+                import traceback
+                traceback.print_exc()
                 return html.Div(f"Error executing OTRNIB backtest: {e}", style={'color': THEME['danger']}), ""
 
         ts = None
@@ -1143,6 +1203,29 @@ def register_backtest_callbacks(app) -> None:
             return "Select a spread type and instrument before saving."
         if isinstance(instrument, str) and instrument.startswith(MACRO_PREFIX):
             return "Macro series are not saveable (no spread_type/instrument key)."
+
+        if spread_type == 'BondNewIssue':
+            return "Event episodes have no parameters to save."
+        if is_pair_instrument(spread_type, instrument):
+            # The pair runner reads only these parameters; there is no regime schedule and no short side to save.
+            try:
+                save_instrument_params(spread_type, instrument, {
+                    'entry_z': entry_z if entry_z is not None else 2.0,
+                    'exit_z': exit_z if exit_z is not None else 0.5,
+                    'stop_z': stop_z if stop_z is not None else 3.0,
+                    'min_hold': int(min_hold) if min_hold is not None else 7,
+                    'theta': theta if theta is not None else 1.25,
+                    'mom_window': mom_window if mom_window is not None else 20,
+                    'vol_window': vol_window if vol_window is not None else 60,
+                    'trailing_mult': trailing_mult if trailing_mult is not None else 1.5,
+                    'carry_z_weight': float(carry_z_weight) if carry_z_weight is not None else 0.5,
+                    'mr_lookback': int(mr_lookback) if mr_lookback is not None else 120,
+                    'allow_short': False,
+                })
+                return (f"Saved parameters for {instrument} ({spread_type}) at {datetime.now().strftime('%H:%M:%S')} "
+                        "[pair: MR only, one-way, no regime schedule]")
+            except Exception as exc:
+                return f"Save failed: {exc}"
 
         try:
             spread_ts = load_spread_timeseries(spread_type)
