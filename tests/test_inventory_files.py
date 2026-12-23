@@ -312,6 +312,38 @@ def test_internal_layout_and_broker_export(tmp_files):
     assert r2.new_trades == 0 and r2.new_snapshot_lines == 0 and r2.swap_lines == 0
 
 
+def test_internal_bond_plain_name_uses_explicit_code_for_broker_export(tmp_files):
+    wb = tmp_files / 'inv.xlsx'
+    _internal_book(
+        wb,
+        bonds=[[20261222, '112606194', 1.37, 'NCD1Y', '26交通银行CD194', 100_000_000]],
+        swaps=[], borrows=[],
+    )
+    _export(tmp_files / 'trade' / 'trade_1223.xlsx', [
+        ['中诚', '2001', '2026-12-23 10:00:00', '26交通银行CD194', '买入', 1.38, 10000, 'X', None],
+    ])
+
+    known_fn = F._known_codes
+    F._known_codes = lambda extra=(): set(extra) | {'112606194.IB'}
+    try:
+        result, state = F.import_files({}, wb, tmp_files / 'none.txt')
+    finally:
+        F._known_codes = known_fn
+
+    assert result.new_trades == 1
+    assert not any('no code for "26交通银行CD194"' in w for w in result.warnings)
+    assert L.holdings()['112606194.IB'] == 200.0
+    assert state['NCD1Y']['holding'] == 200.0
+    # Keep the older internal ``Bond (code)`` layout compatible as an alias.
+    legacy = F._read_sheets(wb)['Bonds']
+    legacy.loc[0, 'Bond'] = '26交通银行CD194(112606194)'
+    normalized = F._normalize({'Bonds': legacy, 'Swaps': pd.DataFrame(columns=F.SHEETS['Swaps']),
+                               'Trades': pd.DataFrame(columns=F.SHEETS['Trades']),
+                               'Borrows': pd.DataFrame(columns=F.SHEETS['Borrows']),
+                               'Collateral': pd.DataFrame(columns=F.SHEETS['Collateral'])})
+    assert normalized['Bonds'].loc[0, 'name'] == '26交通银行CD194'
+
+
 def test_snapshot_date_alone_is_opening_of_that_day(tmp_files):
     wb = tmp_files / 'inv.xlsx'
     _book(wb, Bonds=[[20261207, None, 'A.IB', 400, None]],
@@ -343,7 +375,8 @@ def test_bond_codes_file_recodes_a_position_booked_by_name(tmp_files):
                  columns=['name', 'code', 'instrument']).to_excel(L.NAME_MAP_FILE, index=False)
     assert L.holdings() == {'2605001.IB': 50}
     assert F.load_code_map() == [{'instrument': 'LGB5Y', 'code': 'B.IB'}]
-    res, state = F.import_files({'26X09': {'holding': 50, 'open_px': 1.9}})
+    res, state = F.import_files({'26X09': {'holding': 50, 'open_px': 1.9}},
+                                workbook=tmp_files / 'missing.xlsx', confirm=tmp_files / 'missing.txt')
     assert '26X09' not in state and state['2605001.IB'] == {'open_px': 1.9}
 
 

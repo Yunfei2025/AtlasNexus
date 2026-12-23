@@ -346,9 +346,14 @@ def _normalize(sheets: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     if 'Bond' in b:
         codes = []
         for k, (code, full) in enumerate(zip(b['code'], b['Bond'])):
-            m = _NAMED.match(str(_clean(full) or ''))
+            bond_name = _clean(full)
+            m = _NAMED.match(str(bond_name or ''))
             if m:
                 names[k] = m[1].strip()
+            elif _clean(code) is not None:
+                # The current internal workbook has a separate Code column
+                # and plain Bond names (without a trailing parenthesized code).
+                names[k] = str(bond_name) if bond_name is not None else None
             codes.append(_ib(code) if _clean(code) is not None else (_ib(m[2]) if m else None))
         b['code'] = codes
     else:
@@ -794,8 +799,18 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
             if miss:
                 res.warnings.append(f'{workbook.name} sheet {name} is missing column(s): {", ".join(miss)}')
         codes = _codes_from_sheet(sheets['Bonds'], problems, _sheet_code_map())
-        names = {str(n): str(c) for n, c in zip(sheets['Bonds']['name'], sheets['Bonds']['code'])
-                 if _clean(n) is not None and _clean(c) is not None}
+        names = {}
+        for _, row in sheets['Bonds'].iterrows():
+            code = _clean(row.get('code'))
+            if code is None:
+                continue
+            # Support both the normalized short name and the exact Bond cell.
+            # The latter matters when internal-system names no longer include
+            # the old ``Name (code)`` suffix.
+            for bond_name in (row.get('name'), row.get('Bond')):
+                bond_name = _clean(bond_name)
+                if bond_name is not None:
+                    names[str(bond_name)] = str(code)
         names.update(ledger.name_codes())
         exports, new_ncd = _trades_from_exports(trade_files(trade_dir), names, _learn_ncd_banks(names), problems)
         mapped = {e['code'] for e in codes + load_code_map()}
