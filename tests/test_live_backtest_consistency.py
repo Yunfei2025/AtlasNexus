@@ -31,7 +31,12 @@ def _live_and_backtest(factors, tmp_path, monkeypatch, snapshot_factors=None, ex
         fm = load_factor_backtest(DIR_INPUT)['FactorModel']
         # a pool factor with no saved signal holds no sleeve on either side (backtest and live)
         pos = {f: float(fm[f]['position'].dropna().iloc[-1]) for f in factors if f in fm}
-        last_date = fm[factors[0]].index.max()
+        # Evaluate the backtest on the business day AFTER the latest market data: its sleeve lags yields and
+        # the funding mean by one day, so that day sees exactly the latest values the live tab uses. At the
+        # last saved-signal date the carry gate (yield vs FR007 + margin) can fall on the other side of the line.
+        from multiasset.data import get_asset_yield_series
+        _ys = pd.Series(get_asset_yield_series('CN10Y', md)[0]).dropna()
+        last_date = pd.Timestamp(_ys.index.max()) + pd.offsets.BDay(1)
     except Exception as exc:                                    # data/artifacts unavailable
         pytest.skip(f'market data or saved signals unavailable: {exc}')
 

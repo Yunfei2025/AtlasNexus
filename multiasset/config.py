@@ -234,13 +234,14 @@ class RiskModelConfig:
     # 0.26 -> 1.15. See multiasset.book.sizing.negative_carry_mask_daily.
     # 2026-12-23 (user): extended from 2Y to 5Y (LGB/CDB/MTN 3-5Y yields sat at or below FR007 most
     # of 2025-26, e.g. LGB3Y below on 75% of days). CARRY_GATE_MARGIN_BP: how far a long must beat
-    # FR007 (beta book only; the alpha book has ALPHA_CARRY_GATE_ENABLED). User settled on 0 on
-    # 2026-12-23 after testing 0/5/10 (5bp also blocks every NCD tenor and CDB5Y, +1..+4bp carry today);
-    # illiquid LGB <=5Y is a liquidity question, handled by the pool, not by this margin.
+    # FR007 (beta book only; the alpha book has ALPHA_CARRY_GATE_ENABLED). User set 5 on 2026-12-23.
+    # Backtest 2021-26 on the LGB-10Y/30Y-only book: 0bp Sharpe 1.71, 5bp 2.07, 10bp 2.11 (5bp also lifts
+    # 2024, 2025 and 2026); at today's +1..+4bp carry it blocks every NCD tenor and CDB5Y. Illiquid LGB <=5Y
+    # is a liquidity question, handled by the pool (settings.universe.BETA_EXCLUDED_ASSETS), not by this margin.
     CARRY_GATE_ENABLED: bool = True
     CARRY_GATE_MAX_TENOR: float = 5.0
     CARRY_GATE_FUNDING_WINDOW: int = 20
-    CARRY_GATE_MARGIN_BP: float = 0.0
+    CARRY_GATE_MARGIN_BP: float = 5.0
 
     # ── Transaction cost (docs/plans/beta_book_exposure_vs_capital.md
     #    Step 8) ─────────────────────────────────────────────────────────
