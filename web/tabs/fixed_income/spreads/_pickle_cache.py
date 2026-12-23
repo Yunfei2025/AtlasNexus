@@ -5,7 +5,8 @@ avoid redundant file loads across callbacks."""
 from __future__ import annotations
 
 import os
-import pickle
+
+from utils.pickle_compat import read_pickle_compat
 
 _PICKLE_CACHE: dict[str, tuple[float, object]] = {}
 
@@ -23,8 +24,7 @@ def load_pickle_cached(path_obj):
         return cached[1]
 
     try:
-        with open(path, "rb") as f:
-            obj = pickle.load(f)
+        obj = read_pickle_compat(path)
         _PICKLE_CACHE[path] = (mtime, obj)
         return obj
     except Exception as e:

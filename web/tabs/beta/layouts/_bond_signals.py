@@ -9,6 +9,7 @@ import pandas as pd
 from dash import html
 
 from settings.paths import DIR_INPUT
+from utils.pickle_compat import read_pickle_compat
 
 from ..data import (
     BOND_SIGNAL_FILE_MAP,
@@ -26,7 +27,7 @@ def _load_bond_signal_frame(bond_type: str):
     if not os.path.exists(signal_file):
         return None, f"No realtime file found for {bond_type} ({file_name})."
 
-    data = pd.read_pickle(signal_file)
+    data = read_pickle_compat(signal_file)
     source_key = 'table'
 
     if isinstance(data, dict):

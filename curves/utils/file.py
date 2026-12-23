@@ -8,41 +8,7 @@ import pandas as pd
 import pickle
 import warnings
 
-# Pure-Python unpickler — needed so load_build can be overridden via dispatch.
-# The C-extension _pickle.Unpickler does not route opcodes through Python MRO.
-_PureUnpickler = pickle._Unpickler
-
-
-class _DatetimeCompatUnpickler(_PureUnpickler):
-    """Fallback unpickler for cross-version datetime64 pickle failures.
-
-    Handles pandas 2.3+ NDArrayBacked (DatetimeArray etc.) stored with an old
-    tuple-based __setstate__ format (dtype, array) that raises NotImplementedError.
-    """
-
-    def load_build(self):
-        stack = self.stack
-        state = stack[-1]
-        inst = stack[-2] if len(stack) >= 2 else None
-        if inst is not None and isinstance(state, tuple) and len(state) == 2:
-            try:
-                from pandas._libs.arrays import NDArrayBacked
-                if isinstance(inst, NDArrayBacked):
-                    np_dtype, data = state
-                    if hasattr(np_dtype, 'kind') and np_dtype.kind in ('M', 'm'):
-                        target = 'datetime64[ns]' if np_dtype.kind == 'M' else 'timedelta64[ns]'
-                        arr = np.asarray(data).astype(target)
-                        stack.pop()
-                        stack.pop()
-                        NDArrayBacked.__init__(inst, arr, arr.dtype)
-                        stack.append(inst)
-                        return
-            except Exception:
-                pass
-        super().load_build()
-
-    dispatch = dict(_PureUnpickler.dispatch)
-    dispatch[ord('b')] = load_build
+from utils.pickle_compat import DatetimeCompatUnpickler as _DatetimeCompatUnpickler
 
 
 _INCOMPATIBLE_MSGS = ("manager items", "block items", "BlockManager", "NotImplementedError")
@@ -54,7 +20,7 @@ def _safe_read_pickle(file_path: str):
 
     Attempt order:
       1. pd.read_pickle (fast path)
-      2. _DatetimeCompatUnpickler (handles pandas 2.3 NDArrayBacked tuple state)
+    2. _DatetimeCompatUnpickler (handles legacy NaT and datetime state)
       3. Give up — rename the file so callers treat it as missing and rebuild.
     """
     with warnings.catch_warnings():
@@ -64,22 +30,10 @@ def _safe_read_pickle(file_path: str):
         except Exception as e:
             first_err = str(e)
 
-    # Try compat unpickler for datetime64 incompatibilities.
+    # Keep shared source artifacts intact for other pandas versions and writers.
     try:
         with open(file_path, 'rb') as f:
-            data = _DatetimeCompatUnpickler(f).load()
-        # Re-save in current format so future loads use the fast path.
-        try:
-            import shutil
-            bak = file_path + ".bak"
-            shutil.copy2(file_path, bak)
-            with open(file_path, 'wb') as f:
-                pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
-            os.remove(bak)
-            print(f"INFO: {os.path.basename(file_path)} re-saved in current pickle format.")
-        except Exception:
-            pass
-        return data
+            return _DatetimeCompatUnpickler(f).load()
     except Exception as e2:
         second_err = str(e2)
 

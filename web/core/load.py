@@ -32,6 +32,7 @@ from settings.fixed_income import BondConfig
 from settings.general import DateConfig
 from settings.paths import DIR_INPUT
 from settings.futures import FuturesConfig
+from utils.pickle_compat import DatetimeCompatUnpickler as _DatetimeCompatUnpickler
 
 # Setup the app
 # Use integer milliseconds and coerce env overrides to int for consistency
@@ -101,72 +102,6 @@ def _normalize_legacy_repo_obj(obj: object) -> object:
     return obj
 
 
-# Use the pure-Python unpickler so load_build can be overridden via dispatch.
-# The C-extension _pickle.Unpickler does not route opcodes through Python MRO.
-_PureUnpickler = pickle._Unpickler
-
-
-class _DatetimeCompatUnpickler(_PureUnpickler):
-    """Fallback unpickler for cross-version datetime64 pickle failures.
-
-    Handles two incompatibilities:
-    1. NumPy >=2.3: datetime64 scalar stored as (dtype, ndarray) args to
-       numpy.core.multiarray.scalar which NumPy 2.3 cannot reconstruct.
-    2. Pandas 2.3+: NDArrayBacked (DatetimeArray etc.) stored with old
-       tuple-based __setstate__ format (dtype, array) which pandas 2.3
-       NDArrayBacked.__setstate__ raises NotImplementedError for.
-    """
-
-    def find_class(self, module, name):
-        cls = super().find_class(module, name)
-        if name == 'scalar' and module in (
-            'numpy', 'numpy.core.multiarray', 'numpy._core.multiarray'
-        ):
-            return _DatetimeCompatUnpickler._compat_scalar(cls)
-        return cls
-
-    def load_build(self):
-        # Intercept BUILD opcode before __setstate__ is called.
-        # Handles old-format (dtype, ndarray) state for NDArrayBacked subclasses
-        # (DatetimeArray, TimedeltaArray) that pandas 2.3 can no longer deserialise.
-        stack = self.stack
-        state = stack[-1]
-        inst = stack[-2] if len(stack) >= 2 else None
-        if inst is not None and isinstance(state, tuple) and len(state) == 2:
-            try:
-                from pandas._libs.arrays import NDArrayBacked
-                if isinstance(inst, NDArrayBacked):
-                    np_dtype, data = state
-                    if hasattr(np_dtype, 'kind') and np_dtype.kind in ('M', 'm'):
-                        target = 'datetime64[ns]' if np_dtype.kind == 'M' else 'timedelta64[ns]'
-                        arr = np.asarray(data).astype(target)
-                        stack.pop()   # remove state
-                        stack.pop()   # remove inst
-                        NDArrayBacked.__init__(inst, arr, arr.dtype)
-                        stack.append(inst)
-                        return
-            except Exception:
-                pass
-        super().load_build()
-
-    dispatch = dict(_PureUnpickler.dispatch)
-    dispatch[ord('b')] = load_build
-
-    @staticmethod
-    def _compat_scalar(orig):
-        def _call(dtype, val):
-            try:
-                return orig(dtype, val)
-            except (TypeError, ValueError):
-                if hasattr(dtype, 'kind') and dtype.kind == 'M' and isinstance(val, np.ndarray):
-                    try:
-                        return val.flat[0].astype('datetime64[ns]')
-                    except Exception:
-                        return np.datetime64(str(val.flat[0]))
-            raise
-        return _call
-
-
 def _load_pickle(path: pathlib.Path):
     """Load pickle while being tolerant to legacy formats and corruption."""
     start = time.time()
@@ -179,17 +114,8 @@ def _load_pickle(path: pathlib.Path):
     try:
         with open(path, "rb") as f:
             data = _normalize_legacy_repo_obj(_DatetimeCompatUnpickler(f).load())
-        # Re-save in current-version format so future loads succeed without the fallback.
-        try:
-            import shutil
-            backup = pathlib.Path(str(path) + ".bak")
-            shutil.copy2(path, backup)
-            with open(path, "wb") as f:
-                pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
-            backup.unlink(missing_ok=True)
-            logger.info("Re-saved %s in current pickle format", path.name)
-        except Exception as resave_err:
-            logger.debug("Could not re-save %s: %s", path.name, resave_err)
+        # Do not rewrite shared artifacts merely because a different pandas
+        # version needs the compatibility path to read them.
         return data
     except Exception as pickle_error:
         error_str = str(pickle_error).lower()

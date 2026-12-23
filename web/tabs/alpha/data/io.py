@@ -10,6 +10,8 @@ from typing import Any, Optional
 
 import pandas as pd
 
+from utils.pickle_compat import read_pickle_compat
+
 
 def _get_input_dir() -> Path:
     try:
@@ -99,10 +101,10 @@ def _load_pickle_cached(filepath: Path) -> Optional[Any]:
         with open(filepath, 'rb') as f:
             obj = pickle.load(f)
     except Exception as e:
-        print(f"Error loading {filepath}: {e}")
         try:
-            obj = pd.read_pickle(filepath)
+            obj = read_pickle_compat(filepath)
         except Exception as e2:
+            print(f"Error loading {filepath}: {e}")
             print(f"Fallback also failed for {filepath}: {e2}")
             return None
 

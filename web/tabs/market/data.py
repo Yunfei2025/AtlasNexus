@@ -29,6 +29,7 @@ from dash.dash_table.Format import Format, Scheme
 from dash.dependencies import Input, Output
 
 from settings.paths import DIR_INPUT, DIR_DATA
+from utils.pickle_compat import read_pickle_compat
 
 _OTR_STICKY_STATE_PATH = str(DIR_INPUT / "market_otr_sticky_state.json")
 
@@ -393,7 +394,7 @@ def _load_bond_futures() -> pd.DataFrame:
 
         # Zscore from TBond-spdsrt.pkl BondCurve indexed by bond ID
         try:
-            spdsrt = pd.read_pickle(str(DIR_INPUT / "TBond-spdsrt.pkl"))
+            spdsrt = read_pickle_compat(DIR_INPUT / "TBond-spdsrt.pkl")
             bond_curve: pd.DataFrame = spdsrt.get("BondCurve", pd.DataFrame())
 
             def _get_zscore(ctd_id):
@@ -439,12 +440,12 @@ def _load_on_the_run_bonds() -> pd.DataFrame:
                         cdb_ids[tenor] = row.get("CDB", "—")
 
     try:
-        cgb_bc = pd.read_pickle(str(DIR_INPUT / "TBond-spdsrt.pkl")).get("BondCurve", pd.DataFrame())
+        cgb_bc = read_pickle_compat(DIR_INPUT / "TBond-spdsrt.pkl").get("BondCurve", pd.DataFrame())
     except Exception:
         cgb_bc = pd.DataFrame()
 
     try:
-        cdb_bc = pd.read_pickle(str(DIR_INPUT / "CBond-spdsrt.pkl")).get("BondCurve", pd.DataFrame())
+        cdb_bc = read_pickle_compat(DIR_INPUT / "CBond-spdsrt.pkl").get("BondCurve", pd.DataFrame())
     except Exception:
         cdb_bc = pd.DataFrame()
 
@@ -649,12 +650,12 @@ def _load_bond_table(tenors: list[str]) -> pd.DataFrame:
         cdb_last = pd.Series()
 
     try:
-        cgb_bc = pd.read_pickle(str(DIR_INPUT / "TBond-spdsrt.pkl")).get("BondCurve", pd.DataFrame())
+        cgb_bc = read_pickle_compat(DIR_INPUT / "TBond-spdsrt.pkl").get("BondCurve", pd.DataFrame())
     except Exception:
         cgb_bc = pd.DataFrame()
 
     try:
-        cdb_bc = pd.read_pickle(str(DIR_INPUT / "CBond-spdsrt.pkl")).get("BondCurve", pd.DataFrame())
+        cdb_bc = read_pickle_compat(DIR_INPUT / "CBond-spdsrt.pkl").get("BondCurve", pd.DataFrame())
     except Exception:
         cdb_bc = pd.DataFrame()
 

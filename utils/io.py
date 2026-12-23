@@ -27,6 +27,8 @@ import pickle
 import re
 import pandas as pd
 
+from utils.pickle_compat import read_pickle_compat
+
 
 _LEGACY_REPO_PREFIX = re.compile(r'^Repo-', re.IGNORECASE)
 
@@ -120,4 +122,4 @@ def load_frame(path: str):
     parquet = _parquet_path(path)
     if os.path.exists(parquet):
         return _normalize_legacy_repo_obj(pd.read_parquet(parquet, engine='pyarrow'))
-    return _normalize_legacy_repo_obj(pd.read_pickle(path))
+    return _normalize_legacy_repo_obj(read_pickle_compat(path))

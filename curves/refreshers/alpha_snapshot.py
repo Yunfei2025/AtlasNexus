@@ -26,6 +26,7 @@ sys.path.insert(0, str(project_root))
 
 from curves.calibration.stat import OU_calibrate
 from utils.io import load_frame as _io_load_frame
+from utils.pickle_compat import read_pickle_compat
 from curves.utils.file import updatePKL
 from settings.paths import DIR_INPUT
 
@@ -992,11 +993,11 @@ def load_alpha_spreads_snapshot(
 	"""Load snapshot; optionally rebuild if missing/stale."""
 	paths = AlphaSnapshotPaths(Path(dir_input))
 	if not refresh and not _snapshot_is_stale(paths):
-		obj = _normalize_legacy_repo_obj(pd.read_pickle(paths.out_snapshot))
+		obj = _normalize_legacy_repo_obj(read_pickle_compat(paths.out_snapshot))
 		if isinstance(obj, dict):
 			return obj
 	save_alpha_spreads_snapshot(dir_input=paths.dir_input, rewrite=True)
-	obj = _normalize_legacy_repo_obj(pd.read_pickle(paths.out_snapshot))
+	obj = _normalize_legacy_repo_obj(read_pickle_compat(paths.out_snapshot))
 	return obj if isinstance(obj, dict) else {}
 
 

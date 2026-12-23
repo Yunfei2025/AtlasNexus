@@ -6,7 +6,6 @@ import datetime
 import json
 import os
 import sys
-import pickle
 import pathlib
 import time
 import logging
@@ -35,6 +34,7 @@ from web.core.load import t_int, DATA_PATH
 from settings.fixed_income import BondConfig
 from settings.general import TradingHoursConfig
 from settings.paths import DIR_INPUT
+from utils.pickle_compat import read_pickle_compat
 
 # Curve refreshers are imported lazily inside _autoruns1_tick() so that this
 # module loads in ~ms at startup. The first refresh tick pays the import cost
@@ -172,8 +172,7 @@ class Utils:
             return cached[1]
 
         try:
-            with open(path, "rb") as f:
-                obj = pickle.load(f)
+            obj = read_pickle_compat(path)
             # Enforce LRU cap: evict oldest entry when limit is reached.
             if len(_PICKLE_CACHE) >= _PICKLE_CACHE_MAX and path not in _PICKLE_CACHE:
                 oldest_key = next(iter(_PICKLE_CACHE))

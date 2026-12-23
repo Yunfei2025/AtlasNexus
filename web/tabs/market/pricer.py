@@ -32,6 +32,7 @@ from dash.dependencies import Input, Output
 from curves.calibration.irscurves import irsQuoteComposite, irsSpreads
 from settings.fixed_income import IRSConfig
 from settings.paths import DIR_INPUT
+from utils.pickle_compat import read_pickle_compat
 
 # ── Shared theme ──────────────────────────────────────────────────────────────
 from web.tabs.ui.styles import book_theme
@@ -379,7 +380,7 @@ def _make_table(
 def _load_bond_spdsrt(btype: str) -> pd.DataFrame:
     """Load the BondCurve StatInfo DataFrame from {btype}-spdsrt.pkl."""
     try:
-        data = pd.read_pickle(str(DIR_INPUT / f"{btype}-spdsrt.pkl"))
+        data = read_pickle_compat(DIR_INPUT / f"{btype}-spdsrt.pkl")
         if isinstance(data, dict):
             # TBond / CBond: dict with 'BondCurve', 'BondSwap' keys
             bc = data.get("BondCurve")
