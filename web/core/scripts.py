@@ -32,7 +32,7 @@ if str(project_root) not in sys.path:
 from web.core.server import app  # noqa: E402
 from web.core.load import t_int, DATA_PATH
 from settings.fixed_income import BondConfig
-from settings.general import TradingHoursConfig
+from settings.general import DateConfig, TradingHoursConfig
 from settings.paths import DIR_INPUT
 from utils.pickle_compat import read_pickle_compat
 
@@ -287,29 +287,64 @@ def _autoruns1_tick() -> None:
             _set_status("autoruns1", "Error: Direct API calls not available")
             return
 
-        # Lazy imports — paid once on first tick, cached by Python module system.
-        from curves.refreshers.rates import BondCurveRefresher
-        from curves.refreshers.credit import CreditSpreadRefresher
-        from curves.refreshers.irs import IRSRefresher
-        from curves.refreshers.stat import StatRefresher
-
         t = datetime.datetime.today()
         date_m = Utils.get_mtime_date(os.path.join(DIR_INPUT, "macro-px.pkl"))
-        in_window = (t.hour >= TradingHoursConfig.START_HOUR) and (t.hour <= TradingHoursConfig.END_HOUR) and (t.date() == date_m)
-        in_credit_window = (t.hour >= TradingHoursConfig.CREDIT_START_HOUR) and (t.hour <= TradingHoursConfig.CREDIT_END_HOUR) and (t.date() == date_m)
+        in_trading_window = (
+            TradingHoursConfig.START_HOUR <= t.hour <= TradingHoursConfig.END_HOUR
+            and DateConfig.is_cn_workday(t.date())
+        )
+        in_credit_window = (
+            TradingHoursConfig.CREDIT_START_HOUR <= t.hour <= TradingHoursConfig.CREDIT_END_HOUR
+            and t.date() == date_m
+        )
 
-        if not in_window:
+        if not in_trading_window:
             reasons = []
             if not TradingHoursConfig.START_HOUR <= t.hour <= TradingHoursConfig.END_HOUR:
                 reasons.append(
                     f"outside trading window {TradingHoursConfig.START_HOUR:02d}:00–{TradingHoursConfig.END_HOUR:02d}:59"
                 )
-            if t.date() != date_m:
-                reasons.append(f"macro-px.pkl date is {date_m or 'missing'}, expected {t.date().isoformat()}")
+            if not DateConfig.is_cn_workday(t.date()):
+                reasons.append(f"{t.date().isoformat()} is not a CN workday")
             message = "Intraday refresh deferred: " + "; ".join(reasons)
             logger.info(message)
             _set_status("autoruns1", message)
             return
+
+        if t.date() != date_m:
+            # A stale/missing daily macro file must not block live bond quotes:
+            # the Pricer reads these rtquo artifacts, and the rates refreshers
+            # can still obtain current Wind quotes using the last saved curve.
+            logger.info(
+                "macro-px.pkl date is %s (expected %s); refreshing live bond quotes only.",
+                date_m or "missing", t.date().isoformat(),
+            )
+            failed = []
+            from curves.refreshers.rates import BondCurveRefresher
+            with ThreadPoolExecutor(max_workers=len(BOND_TYPES)) as executor:
+                futures = {
+                    executor.submit(BondCurveRefresher.main, bond_type=btype): btype
+                    for btype in BOND_TYPES
+                }
+                for future, btype in futures.items():
+                    try:
+                        future.result()
+                    except Exception:
+                        failed.append(btype)
+                        logger.exception("Live %s quote refresh failed", btype)
+            if failed:
+                message = "Live bond quote refresh incomplete: " + ", ".join(failed)
+            else:
+                message = "Live TBond/CBond quotes refreshed; broader refresh deferred until today's macro data is available."
+            logger.info(message)
+            _set_status("autoruns1", message)
+            return
+
+        # Lazy imports — paid once on the first full refresh, cached by Python.
+        from curves.refreshers.rates import BondCurveRefresher
+        from curves.refreshers.credit import CreditSpreadRefresher
+        from curves.refreshers.irs import IRSRefresher
+        from curves.refreshers.stat import StatRefresher
 
         logger.info(
             "Intraday refresh started: asof=%s, macro-px.pkl=%s, credit_window=%s",

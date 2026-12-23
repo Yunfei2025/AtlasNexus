@@ -30,10 +30,10 @@ echo.
 REM -- 2. Dash server (separate window, auto-closes on exit) ------
 echo [2/3] Starting Dash server on port 8080...
 set FI_SHOW_LOG_WINDOW=0
-REM Runtime toggles: keep auto jobs off for web stability.
+REM Runtime toggles: keep initialization/EOD off; intraday Wind refresh defaults on.
 REM Wind is enabled by default; set FI_DISABLE_WIND=1 only when troubleshooting.
 set FI_AUTO_INITIALISE=0
-set FI_AUTO_REFRESH=0
+if not defined FI_AUTO_REFRESH set FI_AUTO_REFRESH=1
 set FI_AUTO_EOD=0
 cd /d "%~dp0"
 start "AtlasNexus Server" cmd /k "call run_daily_server.bat"

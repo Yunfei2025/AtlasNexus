@@ -24,6 +24,7 @@ Columns
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 import pandas as pd
 from dash import dcc, html, dash_table
@@ -421,6 +422,20 @@ def _load_rtquo_bid_ofr(btype: str) -> pd.DataFrame:
     return pd.DataFrame()
 
 
+def _pricer_source_timestamp(instrument_type: str, now: datetime | None = None) -> str:
+    """Show when the persisted quotes were generated, not just when UI rendered."""
+    now = now or datetime.now()
+    source_name = "IRS-spdsrt.pkl" if instrument_type == "Swap" else f"{instrument_type}-rtquo.pkl"
+    source_path = DIR_INPUT / source_name
+    try:
+        source_time = datetime.fromtimestamp(source_path.stat().st_mtime)
+    except OSError:
+        return f"View updated {now:%H:%M:%S} · quote file missing"
+    age_seconds = max(0.0, (now - source_time).total_seconds())
+    stale = " · STALE" if age_seconds > 30 * 60 else ""
+    return f"View updated {now:%H:%M:%S} · quotes {source_time:%m-%d %H:%M}{stale}"
+
+
 def _load_instrument_def(btype: str) -> pd.DataFrame:
     """Return the instrument definition DataFrame with coupon, ptmyear, etc."""
     try:
@@ -777,8 +792,7 @@ def register_pricer_callbacks(app) -> None:
         Input("pricer-l2-dd",            "value"),
     )
     def _refresh_pricer(n_clicks, n_intervals, l1: str, l2: str):
-        from datetime import datetime
-        ts = datetime.now().strftime("Updated %H:%M:%S")
+        ts = _pricer_source_timestamp(l1) if l1 else f"View updated {datetime.now():%H:%M:%S}"
         _na = html.Span(
             "—",
             style={"color": THEME["text_sub"], "fontSize": "12px", "fontStyle": "italic"},

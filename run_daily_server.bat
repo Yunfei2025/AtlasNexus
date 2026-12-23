@@ -2,7 +2,7 @@
 REM Supervisor: restarts the daily web app if it dies (e.g. a native Wind crash).
 REM Wind is enabled by default; set FI_DISABLE_WIND=1 before launch only when needed.
 set FI_AUTO_INITIALISE=0
-set FI_AUTO_REFRESH=0
+if not defined FI_AUTO_REFRESH set FI_AUTO_REFRESH=1
 set FI_AUTO_EOD=0
 cd /d "%~dp0"
 :loop

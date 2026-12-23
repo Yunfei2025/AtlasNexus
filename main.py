@@ -229,12 +229,16 @@ def run_atlasnexus_daily_app():
     """Run AtlasNexus Daily Console (new app, port 8080)."""
     logger.info("Initializing AtlasNexus Daily Console...")
     try:
-        # Keep web-safe defaults for auto jobs. Do not force Wind off here so
-        # operators can use live Wind connectivity when available.
+        # Keep heavy initialization and EOD opt-in, but keep the intraday
+        # market refresh enabled by default so Pricer quotes do not go stale.
+        # Operators can explicitly disable it with FI_AUTO_REFRESH=0.
         os.environ["FI_AUTO_INITIALISE"] = "0"
-        os.environ["FI_AUTO_REFRESH"] = "0"
+        os.environ.setdefault("FI_AUTO_REFRESH", "1")
         os.environ["FI_AUTO_EOD"] = "0"
-        logger.warning("FIRING web-safe defaults: FI_AUTO_INITIALISE=0, FI_AUTO_REFRESH=0, FI_AUTO_EOD=0")
+        logger.info(
+            "Daily Console defaults: FI_AUTO_INITIALISE=0, FI_AUTO_REFRESH=%s, FI_AUTO_EOD=0",
+            os.environ["FI_AUTO_REFRESH"],
+        )
 
         from web.apps import atlasnexus_daily
         from web.core.scripts import run_initialise, start_periodic_refresh
@@ -268,24 +272,12 @@ def run_atlasnexus_daily_app():
             logger.info("Skipping automatic initialisation by default. Set FI_AUTO_INITIALISE=1 to enable.")
 
         # Keep intraday market data and derived curves current only when
-        # explicitly enabled. Default is OFF for web stability.
+        # enabled. The default is ON so the Pricer's persisted quote files
+        # advance through the trading day; its worker itself waits for market hours.
         if os.environ.get("FI_AUTO_REFRESH", "").strip().lower() in {"1", "true", "yes", "on"}:
-            from settings.general import TradingHoursConfig
-            now = datetime.now()
-            in_window = (
-                TradingHoursConfig.START_HOUR <= now.hour <= TradingHoursConfig.END_HOUR
-                and now.weekday() <= 4
-            )
-            if in_window:
-                start_periodic_refresh()
-            else:
-                logger.info(
-                    "Skipping automatic periodic refresh at startup: outside trading window %02d:00-%02d:59.",
-                    TradingHoursConfig.START_HOUR,
-                    TradingHoursConfig.END_HOUR,
-                )
+            start_periodic_refresh()
         else:
-            logger.info("Skipping automatic periodic refresh by default. Set FI_AUTO_REFRESH=1 to enable.")
+            logger.info("Automatic periodic refresh disabled by FI_AUTO_REFRESH=0.")
 
         browser_url = _browser_url(8080)
         logger.info(f"Opening AtlasNexus Daily Console in browser: {browser_url}")
