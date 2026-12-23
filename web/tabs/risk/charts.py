@@ -446,18 +446,9 @@ def build_kpi_strip(kpis: dict) -> html.Div:
     if ref:
         cap = ref["capital_mm"]
         cards += [
-            ("Book NAV (backtest)", f"{ref['nav_mm']:,.0f}", TOKENS["text"],
-             f"MM = {cap:,.0f} fixed capital {ref['pnl_mm']:+,.0f} P&L · {ref['margin_share']:.0%} Alpha margin, "
-             f"{1 - ref['util']:.0%} of it unused"),
-            ("Ann. Vol (1y)", f"{ref['vol_ann']:.2%}", TOKENS["text"],
-             f"of capital · daily σ × √252 · {ref['n_days']}d to {ref['end']:%Y-%m-%d}"),
             ("VaR 95% 1d", f"{ref['var_param_mm']:,.1f}", TOKENS["text"],
              f"MM parametric · hist-sim {ref['var_hist_mm']:,.1f} · reference only"),
         ]
-    if "pending_tickets" in kpis:
-        n_pend, n_red = kpis["pending_tickets"]
-        cards.append(("Pending Tickets", str(n_pend), TOKENS["text"] if not n_red else NEG,
-                      f"{n_red} red · see Tickets > To do" if n_red else "orders to do · see Tickets > To do"))
     return html.Div([
         html.Div([
             html.Div(label, className="risk-kpi-label"),

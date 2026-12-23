@@ -581,9 +581,9 @@ def build_tabs_panel():
                 value="books",
                 children=[
                     dcc.Tab(label="Books",    value="books",    className="an-subtab", selected_className="an-subtab--selected an-subtab--blue"),
-                    dcc.Tab(label="Backtest", value="backtest", className="an-subtab", selected_className="an-subtab--selected an-subtab--blue"),
                     dcc.Tab(label="Risk",     value="risk",     className="an-subtab", selected_className="an-subtab--selected an-subtab--amber"),
                     dcc.Tab(label="Tickets",  value="tickets",  className="an-subtab", selected_className="an-subtab--selected an-subtab--green"),
+                    dcc.Tab(label="Backtest", value="backtest", className="an-subtab", selected_className="an-subtab--selected an-subtab--blue"),
                 ],
                 style={**summary_subtabs_style, "marginTop": "8px"},
                 colors=summary_subtabs_colors,
