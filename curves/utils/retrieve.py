@@ -29,6 +29,7 @@ from settings.wind import WindConfig
 from settings.paths import DIR_INPUT, DIR_DATA
 from curves.utils.file import updatePKL
 from utils.log_window import get_logger
+from utils.pickle_compat import read_pickle_compat
 
 logger = get_logger(__name__)
 
@@ -102,7 +103,7 @@ def retrieveWindBacktestPool(btype, prange):
                 file.close()
                 pool[di] = temp
         else:
-            pool[di] = pd.read_pickle(file_path)
+            pool[di] = read_pickle_compat(file_path)
 
     # Filtering by start and end date
     wdinfo = WindConfig.WDINFO
@@ -256,8 +257,8 @@ def updateInstrumentDef(asof=None, on_demand=False):
                     pool = updateInstrumentPool(btype, dps, on_demand=on_demand)
                     bonds = pool.index
                 else:
-                    with open(def_file, 'rb') as filed:
-                        bond_info = pickle.load(filed)
+                    def_file = DIR_INPUT / (btype + "-InstrumentInfo.pkl")
+                    bond_info = read_pickle_compat(def_file)
                     bonds = bond_info.index
                 # Filtering by start and end date
                 wdinfo = WindConfig.WDINFO
@@ -545,8 +546,7 @@ def retrieveFuturesTS(backfill: bool = False):
         When True, allow retrieval outside trading hours by bypassing time checks.
     """
     print("Updating bond futures time series...")
-    with open(os.path.join(DIR_INPUT, 'futures-InstrumentInfo.pkl'), 'rb') as file:
-        futures = pickle.load(file)
+    futures = read_pickle_compat(os.path.join(DIR_INPUT, 'futures-InstrumentInfo.pkl'))
 
     dps = _date_strs['dp']
     # Close / OI: always fetch recent window (specific contract codes, e.g. T2606)
@@ -582,8 +582,7 @@ def _save_windrt_cache(btype: str, bond_rt) -> None:
     try:
         cache = {}
         if os.path.exists(_WINDRT_CACHE):
-            with open(_WINDRT_CACHE, 'rb') as f:
-                cache = pickle.load(f)
+            cache = read_pickle_compat(_WINDRT_CACHE)
         cache[btype] = bond_rt
         with open(_WINDRT_CACHE, 'wb') as f:
             pickle.dump(cache, f)
@@ -770,15 +769,13 @@ def retrieveWindRT(btype):
 
 def _retrieveWindRT_uncached(btype):
     logger.info("Fetching Wind real-time data for %s...", btype)
-    with open(os.path.join(DIR_INPUT,btype+'-InstrumentInfo.pkl'), 'rb') as file:
-        bond_info = pickle.load(file)
+    bond_info = read_pickle_compat(os.path.join(DIR_INPUT,btype+'-InstrumentInfo.pkl'))
     if btype == 'IRS':
         bond_rt = _wsq_until_nonempty(list(bond_info.index), "rt_bid1,rt_ask1,rt_last_ytm")
     elif btype == 'futures':
         bond_rt = {}
         bond_rt['futures'] = _wsq_until_nonempty(list(FuturesConfig.get_ticker_list()), "rt_bid1,rt_ask1,rt_last")
-        with open(os.path.join(DIR_INPUT, btype + '-InstrumentInfo.pkl'), 'rb') as file:
-            futures_dp = pickle.load(file)['DeliveryPool']
+        futures_dp = read_pickle_compat(os.path.join(DIR_INPUT, btype + '-InstrumentInfo.pkl'))['DeliveryPool']
         bond_list = []
         for t in futures_dp.keys():
             bond_list.extend(list(futures_dp[t].index))
@@ -873,4 +870,3 @@ def retrieveEnvRT(env,btype):
     return env
 
 
-        
