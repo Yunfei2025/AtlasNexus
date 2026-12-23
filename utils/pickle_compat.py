@@ -56,12 +56,15 @@ class DatetimeCompatUnpickler(pickle._Unpickler):
         def _call(dtype, val):
             try:
                 return orig(dtype, val)
-            except (TypeError, ValueError):
-                if hasattr(dtype, 'kind') and dtype.kind == 'M' and isinstance(val, np.ndarray):
+            except (TypeError, ValueError, NotImplementedError):
+                if hasattr(dtype, 'kind') and dtype.kind in ('M', 'm'):
                     try:
-                        return val.flat[0].astype('datetime64[ns]')
+                        return np.asarray(val, dtype=dtype)
                     except Exception:
-                        return np.datetime64(str(val.flat[0]))
+                        if isinstance(val, np.ndarray):
+                            if val.size:
+                                return np.asarray(val.reshape(-1)[0], dtype=dtype)
+                        return np.asarray(val, dtype='datetime64[ns]' if dtype.kind == 'M' else 'timedelta64[ns]')
                 raise
         return _call
 

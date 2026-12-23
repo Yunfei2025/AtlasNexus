@@ -31,6 +31,7 @@ from curves.calibration.stat import statAdjust
 import curves.affine.affine as af
 from curves.utils.plot import plotCurve
 from curves.calibration.selector import RefBondSelector, compute_spot_term_panels, _as_scalar_bond_id
+from utils.pickle_compat import read_pickle_compat
 
 # logging using centralized setup
 from utils.log_window import get_logger
@@ -73,8 +74,7 @@ class BondCurveRefresher:
         curve_file_path = os.path.join(DIR_INPUT, f'{self.bond_type}-cvrt.obj')
         try:
             
-            with open(curve_file_path, 'rb') as file:
-                curve = pd.read_pickle(file)
+            curve = read_pickle_compat(curve_file_path)
             env = loadInstrumentDefinition(self.bond_type)
             self.curve = curve
             self.env = env

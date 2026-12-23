@@ -595,7 +595,7 @@ def _load_windrt_cache(btype: str):
     try:
         with open(_WINDRT_CACHE, 'rb') as f:
             cache = pickle.load(f)
-        return cache.get(btype)
+        return cache.get(btype) if isinstance(cache, dict) else None
     except Exception:
         return None
 
