@@ -407,6 +407,16 @@ def register_portfolio_callbacks(app) -> None:
                     html.Div(), html.Div(), [], None, html.Div()
                 )
 
+        # Tradable universe switch (settings.universe): only allowed names are sized.
+        from settings.universe import alpha_instrument_allowed, current_universe, universe_label
+        candidates = [c for c in candidates if alpha_instrument_allowed(c.get('ID', c.get('instrument', '')))]
+        if not candidates:
+            return (
+                html.Div(f"No candidate is in the tradable universe '{universe_label()}' "
+                         f"({current_universe()}, settings/universe.py).", style={'color': THEME['warning']}),
+                html.Div(), html.Div(), [], None, html.Div()
+            )
+
         try:
             # Total Capital and DV01 Budget are free-text inputs (to allow
             # comma/space-tolerant typing), so a cleared or non-numeric value
@@ -435,7 +445,8 @@ def register_portfolio_callbacks(app) -> None:
                 if _iname and _iname not in _seen_insts:
                     _seen_insts.add(_iname)
                     _merged_curated.append(_e)
-            curated_instruments = _merged_curated
+            # Held / curated names outside the tradable universe leave the solve (to be closed).
+            curated_instruments = [e for e in _merged_curated if alpha_instrument_allowed(e.get('instrument', ''))]
 
             # Executed Alpha-book rows (positive volume_mm) are "held": they
             # join the same risk-parity solve as every new candidate below --

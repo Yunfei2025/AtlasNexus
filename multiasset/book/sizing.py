@@ -161,8 +161,72 @@ _CREDIT_BASIS = {'CRDL': 'Level', 'CRSL': 'Slope', 'CRCV': 'Curvature'}
 _PRICE_PREFIXES = ('FXDL', 'CMDL', 'EQDL')
 
 
+def _asset_tenor_years(name: str, factor_to_asset_map: dict) -> Optional[float]:
+    """Maturity in years of a bond asset, from its 'sector' in the factor->asset map ('10Y', '3M')."""
+    for assets in factor_to_asset_map.values():
+        for a in assets:
+            if a.get('name') == name:
+                sec = str(a.get('sector') or '')
+                try:
+                    if sec.endswith('Y'):
+                        return float(sec[:-1])
+                    if sec.endswith('M'):
+                        return float(sec[:-1]) / 12.0
+                except ValueError:
+                    return None
+                return None
+    return None
+
+
 def factor_mimicking_weights(factor_code: str,
                              factor_to_asset_map: dict) -> Optional[tuple]:
+    """``_full_factor_mimicking_weights`` restricted to what the beta book may trade
+    (``settings.universe``): the universe's allowed assets, minus the always-excluded illiquid ones
+    (LGB1Y/3Y/5Y). With nothing restricted it is returned unchanged. Otherwise a yield factor's DV01
+    weights are moved onto the remaining bond assets by maturity
+    (``settings.universe.project_tenor_weights``) - in the full universe the remaining assets of the
+    factor's own curve (LGB level/slope -> LGB10Y/30Y) - and a price factor keeps only allowed assets.
+    ``None`` when nothing is left, or for a curvature factor left with fewer than three tenors (two
+    tenors cannot express curvature). The backtest and the live Portfolio run both size from this."""
+    from settings.universe import beta_allowed_assets, beta_excluded_assets, project_tenor_weights
+
+    spec = _full_factor_mimicking_weights(factor_code, factor_to_asset_map)
+    if spec is None:
+        return None
+    allowed = beta_allowed_assets()
+    excluded = set(beta_excluded_assets())
+    w, is_yield = spec
+    if allowed is None and not (excluded & set(w)):
+        return spec
+    if not is_yield:
+        kept = {a: v for a, v in w.items() if (allowed is None or a in allowed) and a not in excluded}
+        tot = sum(kept.values())
+        return ({a: v / tot for a, v in kept.items()}, False) if kept and tot else None
+    candidates = [a for a in allowed] if allowed is not None else list(w)
+    targets = {}
+    for a in candidates:
+        if a in excluded:
+            continue
+        t = _asset_tenor_years(a, factor_to_asset_map)
+        if t is not None:
+            targets[t] = a
+    if not targets:
+        return None
+    if factor_code.split('.')[0] in ('IRCV', 'CRCV') and len(targets) < 3:
+        return None
+    by_tenor = {}
+    for a, v in w.items():
+        t = _asset_tenor_years(a, factor_to_asset_map)
+        if t is None:
+            return None
+        by_tenor[t] = by_tenor.get(t, 0.0) + v
+    proj = project_tenor_weights(by_tenor, targets)
+    out = {targets[t]: v for t, v in proj.items() if abs(v) > 1e-12}
+    return (out, True) if out else None
+
+
+def _full_factor_mimicking_weights(factor_code: str,
+                                   factor_to_asset_map: dict) -> Optional[tuple]:
     """(``{asset_name: w_i}``, is_yield) for ``factor_code``'s mimicking
     portfolio, or ``None`` when it can't be replicated with tradable assets
     (e.g. an IR/credit tenor with no mapped asset at all).
@@ -284,6 +348,7 @@ def negative_carry_mask_daily(assets, market_data, daily_index: pd.DatetimeIndex
     """True where a gated asset's yield is below the FR007 mean, both as of the PREVIOUS
     day (the same one-day lag the sleeve applies to positions and durations). Columns are
     only the gated assets; empty when none apply or FR007 is unavailable."""
+    from multiasset.config import RiskModelConfig
     yields = _carry_gate_yields(assets, market_data)
     funding = _funding_rate_mean() if yields else None
     if not yields or funding is None:
@@ -293,6 +358,7 @@ def negative_carry_mask_daily(assets, market_data, daily_index: pd.DatetimeIndex
         return s.reindex(s.index.union(daily_index)).ffill().reindex(daily_index).shift(1)
 
     f = asof(funding)
+    f = f + RiskModelConfig.CARRY_GATE_MARGIN_BP / 100.0
     return pd.DataFrame({a: (asof(y) < f).fillna(False) for a, y in yields.items()}, index=daily_index)
 
 
@@ -303,7 +369,8 @@ def negative_carry_assets_now(assets, market_data) -> list:
     funding = _funding_rate_mean() if yields else None
     if not yields or funding is None or funding.dropna().empty:
         return []
-    f = float(funding.dropna().iloc[-1])
+    from multiasset.config import RiskModelConfig
+    f = float(funding.dropna().iloc[-1]) + RiskModelConfig.CARRY_GATE_MARGIN_BP / 100.0
     return [a for a, y in yields.items() if not y.dropna().empty and float(y.dropna().iloc[-1]) < f]
 
 

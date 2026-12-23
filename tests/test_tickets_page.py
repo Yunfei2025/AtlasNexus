@@ -10,7 +10,7 @@ TARGETS = {'A.IB': 100.0, 'S.IB': -50.0, 'NCD1Y': 80.0, 'LGB30Y': 10.0}   # bond
 
 @pytest.fixture(autouse=True)
 def sandbox(tmp_path, monkeypatch):
-    for mod, name, f in ((T, '_STATE_FILE', 'book.json'), (T, '_HISTORY_FILE', 'hist.pkl'), (T, '_FILL_LOG', 'fills.csv'),
+    for mod, name, f in ((T, '_STATE_FILE', 'book.json'), (T, '_HISTORY_FILE', 'hist.pkl'),
                          (L, 'LEDGER_FILE', 'ledger.csv'), (L, 'NAME_MAP_FILE', 'bond_codes.xlsx'), (F, 'BORROW_FILE', 'borrow.json'),
                          (F, 'READ_STAMP', 'read.json'), (F, 'CODE_MAP_FILE', 'codes.json'), (F, 'WORKBOOK', 'inv.xlsx'), (F, 'CONFIRM_TXT', 'conf.txt'),
                          (F, 'FUTURES_FILE', 'fut.json'), (F, 'TRADE_DIR', 'trade')):
@@ -18,16 +18,16 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(borrow, 'bond_table', lambda: pd.DataFrame(
         {'maturity': pd.to_datetime(['2030-01-01'] * 3), 'full_px': [100.0] * 3}, index=['A.IB', 'S.IB', 'C.IB']))
 
-    def fake_build_all():
+    def fake_build_rows():
         st = T._load_state()
         codes = set(TARGETS) | {c for c in st if not c.startswith('__') and c in TARGETS}
         rows = [{'Instrument': c, 'Override': (st.get(c) or {}).get('override') or c,
                  'Holding': T._num((st.get(c) or {}).get('holding')), 'Target': TARGETS.get(c, 0.0),
-                 'MaxDay': T._num((st.get(c) or {}).get('max_day')), 'OpenPx': None, 'Close': 1.8,
-                 'TicketPx': T._num((st.get(c) or {}).get('ticket_px')), '_dur': 5.0, '_pkg_pending': 0.0}
+                 'OpenPx': None, 'Close': 1.8,
+                 'TicketPx': T._num((st.get(c) or {}).get('ticket_px')), '_dur': 5.0}
                 for c in sorted(codes)]
-        return T._derive(rows), []
-    monkeypatch.setattr(T, '_build_all', fake_build_all)
+        return T._derive(rows)
+    monkeypatch.setattr(T, '_build_rows', fake_build_rows)
     return tmp_path
 
 
@@ -50,21 +50,6 @@ def test_todo_rows_and_borrow_before_short():
     assert b['Action'] == 'BORROW' and b['Qty'] == 50.0 and 'before the sell' in b['Note'] and b['Level'] == 'red'
 
 
-def test_done_moves_holding_in_order_direction_and_logs():
-    _state({'A.IB': {'holding': 40.0}})
-    v = P.build_view()
-    rows = [dict(t, Done=20) if t['Key'] == 'bond|A.IB' else dict(t, Done=10) if t['Key'] == 'bond|S.IB' else t
-            for t in v['todo']]
-    assert P.apply_todo_edits(rows)
-    st = T._load_state()
-    assert st['A.IB']['holding'] == 60.0 and st['S.IB']['holding'] == -10.0   # typed 10 on a sell -> -10
-    led = L.load()
-    assert set(led.loc[led['source'] == 'ticket_fill', 'code']) == {'A.IB', 'S.IB'}
-    assert L.holdings()['A.IB'] == 60.0
-    v2 = P.build_view()
-    assert _todo(v2, 'bond|A.IB')['Qty'] == 40.0 and _todo(v2, 'bond|A.IB')['Done'] is None
-
-
 def test_limit_edit_and_reset():
     _state({'A.IB': {'holding': 40.0}})
     rows = [dict(t, Limit=1.85) if t['Key'] == 'bond|A.IB' else t for t in P.build_view()['todo']]
@@ -78,14 +63,14 @@ def test_inventory_edits():
     _state({'A.IB': {'holding': 40.0, 'open_px': 1.9}})
     inv = P.build_view()['inv']
     assert not P.apply_inventory_edits(inv)
-    inv = [dict(r, Held=45.0, TradeAs='A2.IB', MaxDay=10) if r['Instrument'] == 'A.IB' else r for r in inv]
+    inv = [dict(r, Held=45.0, TradeAs='A2.IB') if r['Instrument'] == 'A.IB' else r for r in inv]
     assert P.apply_inventory_edits(inv)
     st = T._load_state()['A.IB']
-    assert st == {'holding': 45.0, 'open_px': 1.9, 'override': 'A2.IB', 'max_day': 10.0}
+    assert st == {'holding': 45.0, 'open_px': 1.9, 'override': 'A2.IB'}
     led = L.load()
     assert led.iloc[-1][['source', 'code', 'qty']].tolist() == ['manual_adj', 'A.IB', 5.0]
     a = _todo(P.build_view(), 'bond|A.IB')
-    assert a['Qty'] == 10.0 and a['Left'] == 45.0 and 'trade as A2.IB' in a['Note']
+    assert a['Qty'] == 55.0 and 'trade as A2.IB' in a['Note']
 
 
 def test_unmanaged_inventory_pledge_and_return():
@@ -145,13 +130,6 @@ def test_buy_a_label_sell_names_the_bonds(monkeypatch):
     assert not any(ln.startswith('offer NCD1Y') for ln in v['text'].splitlines())   # only the '#' note
     left = [t for t in v['todo'] if t['Kind'] == 'nocode']
     assert left and left[0]['Qty'] == -10.0 and 'NOT SENT: offer NCD1Y 10MM' in v['text']
-    # Done on a named sell moves the label holding AND that bond
-    rows = [dict(t, Done=20) if t['Key'] == 'bond|NCD1Y|N2.IB' else t for t in v['todo']]
-    assert P.apply_todo_edits(rows)
-    assert T._load_state()['NCD1Y']['holding'] == 180.0
-    m = F.code_to_instrument()
-    phys = L.holdings(mapping=m)
-    assert phys['N2.IB'] == 30.0 and L.instrument_totals(phys, m)['NCD1Y'] == 180.0
 
 
 def test_sell_without_any_code_is_not_sent():
@@ -169,23 +147,12 @@ def test_single_code_needs_no_snapshot():
 
 
 def test_hyphenated_names_merge():
-    T._STATE_FILE.write_text(json.dumps({'LGB-5Y': {'holding': 40.0, 'max_day': 5.0}, 'LGB5Y': {'holding': 2.0},
-                                         '__alpha_packages__': {'x|y': {'legs': {'LGB-5Y': 3.0, 'LGB5Y': 1.0}}}}))
+    T._STATE_FILE.write_text(json.dumps({'LGB-5Y': {'holding': 40.0}, 'LGB5Y': {'holding': 2.0}}))
     st = T._load_state()
-    assert st['LGB5Y'] == {'holding': 42.0, 'max_day': 5.0} and 'LGB-5Y' not in st
-    assert st['__alpha_packages__']['x|y']['legs'] == {'LGB5Y': 4.0}
+    assert st['LGB5Y'] == {'holding': 42.0} and 'LGB-5Y' not in st
     from web.tabs.risk.helpers import normalize_risk_ticker as n
     assert [n(x) for x in ('LGB-5Y', 'NCD-1Y', 'MTN-3Y', 'CGB-10Y', '260205.IB')] == \
         ['LGB5Y', 'NCD1Y', 'MTN3Y', 'CGB-10Y', '260205.IB']
-
-
-def test_package_with_unnamed_sell_leg_is_held_back():
-    pkg = {'Package': 'LGBCGB-5y', 'Side': 'EXIT', '_exiting': True, '_trade': {'LGB5Y': -280.0, 'X.IB': 210.0}}
-    line = T._package_lines([pkg], lambda c, q: [(c, q)] if c.endswith('.IB') else [(f'{c} [name the bond]', q)])[0]
-    assert line.startswith('# NOT SENT') and 'offer LGB5Y [name the bond] 280MM' in line
-    line = T._package_lines([pkg], lambda c, q: [('176326.IB', q)])[0]
-    assert line.startswith('PACKAGE') and 'offer 176326.IB 280MM' in line and 'bid X.IB 210MM' in line
-
 
 
 def test_swap_band_and_dv01_columns(monkeypatch):
@@ -205,7 +172,7 @@ def test_untargeted_swap_tenor_is_hedged(monkeypatch):
     state = {'FR007S2Y.IR': {'holding': -2000.0}, 'FR007S4Y.IR': {'holding': 20.0}, 'X.IB': {'holding': 500.0},
              'SHI3MS1Y.IR': {'holding': 0.0}, '__alpha_packages__': {}}
     assert sorted(T._held_only_swaps(state, {'FR007S1Y.IR': {}})) == ['FR007S2Y.IR', 'FR007S4Y.IR']   # no bonds, no zeros
-    monkeypatch.setitem(TARGETS, 'FR007S2Y.IR', 0.0)     # as _build_all now lists it: target 0
+    monkeypatch.setitem(TARGETS, 'FR007S2Y.IR', 0.0)     # as _build_rows now lists it: target 0
     monkeypatch.setitem(TARGETS, 'FR007S4Y.IR', 0.0)
     _state(state)
     v = P.build_view()

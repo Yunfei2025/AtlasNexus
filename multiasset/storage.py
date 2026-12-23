@@ -128,6 +128,9 @@ def _incompatible_reason(existing: Dict[str, Any], new: Dict[str, Any]) -> Optio
     mo, mn = existing.get('alloc_mode'), new.get('alloc_mode')
     if mo and mn and mo != mn:
         return f"allocation mode differs ({mo} vs {mn})"
+    uo, un = existing.get('universe') or 'full', new.get('universe') or 'full'   # saves before 2026-12-23 = full
+    if uo != un:
+        return f"tradable universe differs ({uo} vs {un})"
     if not existing.get('equity_series'):
         return "the saved result has no equity series"
     return None
@@ -212,6 +215,7 @@ def merge_backtest_results(existing: Optional[Dict[str, Any]], new: Dict[str, An
     out['end_date'] = dates[-1].strftime('%Y-%m-%d')
     out['asset_pool'] = sorted(set(existing.get('asset_pool') or []) | set(new.get('asset_pool') or []))
     out['alloc_mode'] = new.get('alloc_mode') or existing.get('alloc_mode')
+    out['universe'] = new.get('universe') or existing.get('universe') or 'full'
     out.update(_merged_stats(out['equity_series'], cash_rows, capital))
     prev_info = existing.get('merge_info') or {}
     info.update({
@@ -280,6 +284,8 @@ def save_backtest_result(
         data['cash_benchmark'] = cash_benchmark
     if alloc_mode:
         data['alloc_mode'] = alloc_mode
+    from settings.universe import current_universe
+    data['universe'] = current_universe()      # settings.universe: never spliced across universes
 
     history_path = BACKTEST_DIR / f"backtest_{timestamp}.json"
     try:

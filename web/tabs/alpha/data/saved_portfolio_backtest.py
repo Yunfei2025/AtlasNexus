@@ -101,14 +101,30 @@ def save_portfolio_backtest_result(
         'instruments': list(instruments),
         'lookback_days': int(lookback_days),
         'gross_notional_mm': float(gross_notional_mm) if gross_notional_mm is not None else float('nan'),
+        'universe': _current_universe(),
     }
     with open(_result_path_for(portfolio_source), 'wb') as f:
         pickle.dump(payload, f, protocol=pickle.HIGHEST_PROTOCOL)
 
 
+def _current_universe() -> str:
+    from settings.universe import current_universe
+    return current_universe()
+
+
 def _load_one(path) -> Optional[dict]:
+    """A saved result, or None when missing or saved under another tradable universe
+    (settings.universe; saves from before 2026-12-23 count as 'full')."""
     data = _load_pickle_cached(path)
-    return data if isinstance(data, dict) and 'equity_ts' in data else None
+    if not (isinstance(data, dict) and 'equity_ts' in data):
+        return None
+    return data if (data.get('universe') or 'full') == _current_universe() else None
+
+
+def _universe_has_swaps() -> bool:
+    """False when the tradable universe has no swap book (the alpha book is then core only)."""
+    from settings.universe import alpha_has_swap_book
+    return alpha_has_swap_book()
 
 
 def _combine_components(core: dict, swap: dict) -> Optional[dict]:
@@ -199,6 +215,7 @@ def load_portfolio_backtest_result() -> Optional[dict]:
     one = core or swap
     if one is not None:
         out = dict(one)
-        out['missing'] = 'swap' if core is not None else 'core'
+        if not (core is not None and swap is None and not _universe_has_swaps()):
+            out['missing'] = 'swap' if core is not None else 'core'
         return out
     return legacy

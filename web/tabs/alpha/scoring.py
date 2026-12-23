@@ -1023,6 +1023,8 @@ def build_default_category_portfolio(
         # the rest are rebalancing instruments, not spread trades (user 2026-12-02).
         from curves.refreshers.alpha_candidates import is_swapspread_liquid
         universe = [i for i in universe if is_swapspread_liquid(i)]
+    from settings.universe import filter_alpha_instruments
+    universe = filter_alpha_instruments(universe)       # tradable universe switch (settings.universe)
     if not universe:
         return []
 

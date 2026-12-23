@@ -232,9 +232,15 @@ class RiskModelConfig:
     # DV01 to a longer positive-carry tenor or raising MAX_DV01_PER_CAPITAL tested worse.
     # Backtest 2021-2026 (default pool): Sharpe vs cash 1.14 -> 1.48, holdout from 2025-04
     # 0.26 -> 1.15. See multiasset.book.sizing.negative_carry_mask_daily.
+    # 2026-12-23 (user): extended from 2Y to 5Y (LGB/CDB/MTN 3-5Y yields sat at or below FR007 most
+    # of 2025-26, e.g. LGB3Y below on 75% of days). CARRY_GATE_MARGIN_BP: how far a long must beat
+    # FR007 (beta book only; the alpha book has ALPHA_CARRY_GATE_ENABLED). User settled on 0 on
+    # 2026-12-23 after testing 0/5/10 (5bp also blocks every NCD tenor and CDB5Y, +1..+4bp carry today);
+    # illiquid LGB <=5Y is a liquidity question, handled by the pool, not by this margin.
     CARRY_GATE_ENABLED: bool = True
-    CARRY_GATE_MAX_TENOR: float = 2.0
+    CARRY_GATE_MAX_TENOR: float = 5.0
     CARRY_GATE_FUNDING_WINDOW: int = 20
+    CARRY_GATE_MARGIN_BP: float = 0.0
 
     # ── Transaction cost (docs/plans/beta_book_exposure_vs_capital.md
     #    Step 8) ─────────────────────────────────────────────────────────

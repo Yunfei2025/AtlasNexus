@@ -322,7 +322,9 @@ def get_asset_yield_series(asset_name, market_data):
         if not code or code not in CREDIT_CONFIG:
             return None, 0, None, True
 
-        duration = 0.0 if sector.endswith('M') else float(sector.replace('Y', ''))
+        # Maturity in years: NCD 3M/6M/9M = 0.25/0.5/0.75. (Before 2026-12-23 sub-1Y tenors were 0, which
+        # left them with no duration: never sized by the factor sleeves and no price P&L.)
+        duration = float(sector[:-1]) / 12.0 if sector.endswith('M') else float(sector.replace('Y', ''))
 
         _, pkl_key, tenor_cols = CREDIT_CONFIG[code]
         tenor_to_cols = {f"{t:g}Y": (own_col, cgb_col) for own_col, cgb_col, t in tenor_cols}

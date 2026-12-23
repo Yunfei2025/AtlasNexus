@@ -1,30 +1,28 @@
 # -*- coding: utf-8 -*-
-"""Summary > Tickets: the orders and the whole inventory, on four switchable cards under the header and alerts.
+"""Summary > Tickets: the orders and the whole inventory, on three switchable cards under the header and alerts.
 
 Each number has one source and is shown once:
 
   Alerts     what needs a look but is not an order: collateral cover, maturities, pledged-but-not-held, idle borrow,
              file problems, possible double counts
-  To do      every order: bond trades (OPEN / CLOSE / FLIP), Alpha packages, BORROW before a short, RETURN / ROLL
+  To do      (also holds the ticket text, collapsed) every order: bond trades (OPEN / CLOSE / FLIP; Alpha legs are inside the bond targets, no package rows), BORROW before a short, RETURN / ROLL
              of a borrow that is ending. Type the MM done in Done: the holding moves by that much. A buy may be a
              curve label (bid LGB10Y); an offer of a label is split into the bonds held (offer 176326.IB), or shows
              NAME BOND when no bond can be named.
   Inventory  one row per instrument held, targeted or in the borrow book: held, target, gap, pledged, borrowed,
-             free, maturity, and the order settings (trade as, max/day). Held can be corrected here.
+             free, and the order settings (trade as, max/day). Held can be corrected here.
   Borrows    the open borrow book, one row per borrow (edit it in inventory.xlsx)
-  Activity   recent holding changes by source, the ticket text, the Alpha execution report
 
-Inputs come from the app (Done, Held, Limit, Trade as, Max/day, Moved, Skip) and from the inventory files
+Inputs come from the app (Held, Limit, Trade as) and from the inventory files
 (inventory.xlsx, confirmations.txt via "Read files"); every holding change goes through the ledger with its source.
 
 Instruments held but never in the book (e.g. inventory that is only collateral) get no ticket: an instrument is
-"managed" when the book targets it now, an Alpha package holds it, or the ticket history ever targeted it.
+"managed" when the book targets it now, or the ticket history ever targeted it.
 Swaps are the exception: every held tenor is managed, against target 0 if the book has none.
 """
 
 from __future__ import annotations
 
-import math
 
 import dash
 import pandas as pd
@@ -36,7 +34,6 @@ from . import borrow, holdings_ledger as ledger, inventory_files as files
 from . import tickets as T
 
 _MIN = T._MIN_TRADE_MM
-_PENDING_MOVED = '__pending_moved__'   # state entry: {package key: Moved (bp) typed before its Done}
 _RED, _AMBER = '#e55353', '#d9a441'
 _EDIT_BG = 'rgba(99,179,237,0.10)'
 SWAP_BAND = 0.10     # a swap tenor is ticketed only when its DV01 gap is above 10% of its target DV01 ...
@@ -48,11 +45,7 @@ TODO_COLS = [
     {'name': 'Action', 'id': 'Action'},
     {'name': 'Instrument', 'id': 'Instrument'},
     {'name': 'Qty (MM)', 'id': 'Qty', 'type': 'numeric', 'format': T._fmt(1, True)},
-    {'name': 'Left', 'id': 'Left', 'type': 'numeric', 'format': T._fmt(1, True)},
     {'name': 'Limit (%)', 'id': 'Limit', 'type': 'numeric', 'editable': True, 'format': T._fmt(4)},
-    {'name': 'Done (MM)', 'id': 'Done', 'type': 'numeric', 'editable': True, 'format': T._fmt(1)},
-    {'name': 'Moved (bp)', 'id': 'Moved', 'type': 'numeric', 'editable': True, 'format': T._fmt(2)},
-    {'name': 'Skip', 'id': 'Skip', 'presentation': 'dropdown', 'editable': True},
     {'name': 'Note', 'id': 'Note'},
 ]
 INV_COLS = [
@@ -67,16 +60,13 @@ INV_COLS = [
     {'name': 'Pledged', 'id': 'Pledged', 'type': 'numeric', 'format': T._fmt(1)},
     {'name': 'Borrowed', 'id': 'Borrowed', 'type': 'numeric', 'format': T._fmt(1)},
     {'name': 'Free', 'id': 'Free', 'type': 'numeric', 'format': T._fmt(1, True)},
-    {'name': 'Matures', 'id': 'Matures'},
     {'name': 'Open (%)', 'id': 'Open', 'type': 'numeric', 'editable': True, 'format': T._fmt(4)},
     {'name': 'Close (%)', 'id': 'Close', 'type': 'numeric', 'format': T._fmt(4)},
     {'name': 'P&L (MM)', 'id': 'Pnl', 'type': 'numeric', 'format': T._fmt(2, True)},
     {'name': 'Trade as', 'id': 'TradeAs', 'editable': True},
-    {'name': 'Max/day', 'id': 'MaxDay', 'type': 'numeric', 'editable': True, 'format': T._fmt(1)},
     {'name': 'Last change', 'id': 'LastChange'},
 ]
 BORROW_COLS = ['Ref', 'Bond', 'Face', 'End', 'Days', 'Collateral', 'Cover', 'Cpty', 'Fee bp']
-ACT_COLS = ['When', 'Source', 'Instrument', 'Change', 'Note']
 
 
 # ── layout ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -112,7 +102,7 @@ def _signed(col):
             {'if': {'filter_query': f'{{{col}}} < 0', 'column_id': col}, 'color': THEME['danger'], 'fontWeight': 'bold'}]
 
 
-CARDS = (('todo', 'To do'), ('inventory', 'Inventory'), ('borrows', 'Borrows'), ('activity', 'Activity'))
+CARDS = (('todo', 'To do'), ('inventory', 'Inventory'), ('borrows', 'Borrows'))
 
 
 def _card_style(active: bool) -> dict:
@@ -141,23 +131,20 @@ def _hint(text: str) -> html.Div:
 
 
 def build_tickets_page() -> html.Div:
-    todo = _table('tickets-todo-table', TODO_COLS, left=('Action', 'Instrument', 'Note', 'Skip'), conditional=[
+    todo = _table('tickets-todo-table', TODO_COLS, left=('Action', 'Instrument', 'Note'), conditional=[
         *_signed('Qty'),
         # editable cells are tinted only on the rows where they apply
         {'if': {'filter_query': '{Kind} = "bond"', 'column_id': 'Limit'}, 'backgroundColor': _EDIT_BG},
-        {'if': {'filter_query': '{Kind} = "bond" || {Kind} = "pkg"', 'column_id': 'Done'}, 'backgroundColor': _EDIT_BG},
-        {'if': {'filter_query': '{Kind} = "pkg" && {Action} = "OPEN"', 'column_id': 'Moved'}, 'backgroundColor': _EDIT_BG},
-        {'if': {'filter_query': '{Kind} = "pkg" && {Action} = "OPEN"', 'column_id': 'Skip'}, 'backgroundColor': _EDIT_BG},
         {'if': {'filter_query': '{Level} = "red"', 'column_id': ['Action', 'Note']}, 'color': _RED, 'fontWeight': 'bold'},
         {'if': {'filter_query': '{Level} = "amber"', 'column_id': ['Action', 'Note']}, 'color': _AMBER},
         {'if': {'column_id': 'Action'}, 'fontWeight': '600'},
-    ], dropdown={'Skip': {'options': [{'label': '', 'value': ''}, {'label': 'missed', 'value': 'missed'}]}},
+    ],
         style_data={'whiteSpace': 'normal', 'height': 'auto'})
-    inv = _table('tickets-inventory-table', INV_COLS, left=('Instrument', 'Code', 'Matures', 'TradeAs', 'LastChange'),
+    inv = _table('tickets-inventory-table', INV_COLS, left=('Instrument', 'Code', 'TradeAs', 'LastChange'),
                  style_data={'whiteSpace': 'normal', 'height': 'auto'}, conditional=[
         {'if': {'filter_query': '{Code} contains "no code"', 'column_id': 'Code'}, 'color': _AMBER},
         *_signed('Gap'), *_signed('GapDV01'), *_signed('Pnl'),
-        *[{'if': {'column_id': c}, 'backgroundColor': _EDIT_BG} for c in ('Held', 'Open', 'TradeAs', 'MaxDay')],
+        *[{'if': {'column_id': c}, 'backgroundColor': _EDIT_BG} for c in ('Held', 'Open', 'TradeAs')],
         {'if': {'filter_query': '{Free} < 0', 'column_id': 'Free'}, 'color': _RED, 'fontWeight': 'bold'},
         {'if': {'filter_query': '{Managed} = "no"'}, 'color': THEME['text_sub']},
         {'if': {'column_id': 'Instrument'}, 'fontWeight': '600'},
@@ -166,8 +153,6 @@ def build_tickets_page() -> html.Div:
                  left=('Ref', 'Bond', 'End', 'Collateral', 'Cpty'), conditional=[
         {'if': {'filter_query': '{Level} = "red"'}, 'color': _RED},
         {'if': {'filter_query': '{Level} = "amber"'}, 'color': _AMBER}])
-    act = _table('tickets-activity-table', [{'name': c, 'id': c} for c in ACT_COLS],
-                 left=('When', 'Source', 'Instrument', 'Note'), conditional=_signed('Change'), page_size=50)
     return html.Div(id='summary-tab-tickets', children=[
         html.Div([
             html.Div([
@@ -191,12 +176,20 @@ def build_tickets_page() -> html.Div:
         html.Div([_card(k, t) for k, t in CARDS],
                  style={'display': 'flex', 'gap': '10px', 'flexWrap': 'wrap', 'margin': '12px 0 10px'}),
         _pane('todo', [
-            _hint("Type the MM done in Done; the holding moves by that much · packages: Moved (bp) and Skip "
-                  "feed the execution report"),
+            _hint("Holdings change only through the inventory files (Read files) or by typing Held in Inventory · "
+                  "Limit is the worst price on the ticket text"),
             html.Div(todo, className='risk-panel-flush-tbl'),
+            html.Details([
+                html.Summary("Ticket text (what Copy tickets copies)", style={'cursor': 'pointer', 'fontSize': '12px',
+                                                                              'color': THEME['text_sub']}),
+                dcc.Textarea(id='tickets-output', value='', readOnly=True, spellCheck=False, style={
+                    'width': '100%', 'height': '140px', 'fontFamily': 'var(--font-mono)', 'fontSize': '12px',
+                    'backgroundColor': THEME['bg_input'], 'color': THEME['text_main'],
+                    'border': f'1px solid {THEME["table_header"]}', 'borderRadius': '4px', 'padding': '8px'}),
+            ], style={'marginTop': '10px'}),
         ]),
         _pane('inventory', [
-            _hint("Held, Open, Trade as and Max/day are editable · Code = the real bonds behind a book label (instrument column of the "
+            _hint("Held, Open and Trade as are editable · Code = the real bonds behind a book label (instrument column of the "
                   "Bonds sheet), with what is held in each · grey = held but not in the book (no ticket) · swaps: Held is the "
                   "notional of today's standard contract, DV01 from the Swaps sheet; a swap is ticketed only outside "
                   f"a {SWAP_BAND:.0%} / {SWAP_MIN_MM:g}MM band"),
@@ -205,18 +198,6 @@ def build_tickets_page() -> html.Div:
         _pane('borrows', [
             _hint("Open borrows · edit them in inventory.xlsx, then Read files"),
             html.Div(bor, className='risk-panel-flush-tbl'),
-        ]),
-        _pane('activity', [
-            _hint("Holding changes, last 5 days"),
-            html.Div(act, className='risk-panel-flush-tbl'),
-            _section("Ticket text"),
-            dcc.Textarea(id='tickets-output', value='', readOnly=True, spellCheck=False, style={
-                'width': '100%', 'height': '140px', 'fontFamily': 'var(--font-mono)', 'fontSize': '12px',
-                'backgroundColor': THEME['bg_input'], 'color': THEME['text_main'],
-                'border': f'1px solid {THEME["table_header"]}', 'borderRadius': '4px', 'padding': '8px'}),
-            _section("Alpha package execution"),
-            html.Div(id='tickets-exec-summary', style={'fontSize': '12px', 'color': THEME['text_main'], 'marginBottom': '6px'}),
-            html.Div(T.build_exec_report_table(), className='risk-panel-flush-tbl'),
         ]),
     ])
 
@@ -265,11 +246,9 @@ def _sell_book(state: dict, led=None) -> SellBook:
 
 # ── view model ───────────────────────────────────────────────────────────────────────────────────────────
 
-def _managed(rows, pkg_rows) -> set:
+def _managed(rows) -> set:
     # every swap tenor counts, with target 0 when the book has none (roll-down is hedged with new swaps)
     codes = {r['Instrument'] for r in rows if abs(T._num(r.get('Target')) or 0.0) >= _MIN or T._is_swap(r['Instrument'])}
-    for p in pkg_rows:
-        codes |= set(p.get('_target') or {}) | set(p.get('_held') or {})
     try:
         h = T._load_history()
         codes |= set(h.loc[pd.to_numeric(h['target_mm'], errors='coerce').abs() >= _MIN, 'instrument'])
@@ -294,14 +273,9 @@ def _last_changes(df) -> dict:
 
 
 def build_view(read_msgs=None) -> dict:
-    rows, pkg_rows = T._build_all()
+    rows = T._build_rows()
     state = T._load_state()
     ledger.ensure_seeded(state)
-    before = ledger.cache_holdings(state)
-    if T._seed_packages(state, pkg_rows):          # one-time (user 2026-12-03): current packages count as held
-        ledger.record_diff(before, ledger.cache_holdings(state), 'seed', note='one-time package seed')
-        T._save_state(state)
-        rows, pkg_rows = T._build_all()
     rows = [r for r in rows if r.get('Instrument') != T._TOTAL]
     led = ledger.load()
     held = ledger.cache_holdings(state)                 # per book instrument (what the tickets compare)
@@ -311,7 +285,7 @@ def build_view(read_msgs=None) -> dict:
     borrows = files.load_borrows()
     bonds = borrow.bond_table()
     ev = borrow.evaluate(borrows, phys, bonds)          # borrows and collateral are real codes
-    managed = _managed(rows, pkg_rows)
+    managed = _managed(rows)
     open_b = [b for b in borrows if b.get('status') == 'open']
     pledged, borrowed, borrowed_c = {}, {}, {}          # pledged / borrowed per instrument; borrowed_c per code
     for b in open_b:
@@ -321,45 +295,11 @@ def build_view(read_msgs=None) -> dict:
         for c in b['collateral']:
             i = to_inst.get(c['code'], c['code'])
             pledged[i] = pledged.get(i, 0.0) + c['face']
-    pending_moved = state.get(_PENDING_MOVED) or {}
     alerts = []   # (level, text)
     sells = _sell_book(state, led)
 
-    def sell_as(inst, qty):        # for package sell legs
-        if files.is_code(inst):
-            return [(inst, qty)]
-        named, left = sells.take(inst, qty)
-        return named + ([(f'{inst} [name the bond]', left)] if left else [])
-
-    # To do: Alpha packages
+    # To do: bonds (Alpha legs are already in the bond targets: the book is Beta + Alpha netted per bond)
     todo = []
-    for p in pkg_rows:
-        if not p.get('Order'):
-            continue
-        trade = {c: v for c, v in (p.get('_trade') or {}).items() if abs(v) >= _MIN}
-        legs, level, named = [], '', {}
-        for c, v in trade.items():
-            if v < 0 and not files.is_code(c):
-                named[c] = sell_as(c, -v)
-                legs.append(' + '.join(f"{code} {-q:+g}" for code, q in named[c]))
-                if any('[name the bond]' in code for code, _ in named[c]):
-                    level = 'amber'
-            else:
-                legs.append(f"{c} {v:+g}")
-        p['_named'] = named
-        note = ' / '.join(legs)
-        if p['_exiting']:
-            note += ' · at market'
-        elif p.get('Room') is not None:
-            note += f" · room {p['Room']:.2f}bp to do-not-cross {p['NoCross']:.2f}bp"
-            if p['Room'] <= 0:
-                note, level = note + ' · NO ROOM: skip it', 'amber'
-        todo.append({'Kind': 'pkg', 'Key': f"pkg|{p['_key']}", 'Action': 'CLOSE' if p['_exiting'] else 'OPEN',
-                     'Instrument': f"{p['Package']} (package, leg 1)", 'Qty': p.get('Trade1'), 'Left': None,
-                     'Limit': None, 'Done': None, 'Moved': pending_moved.get(p['_key']), 'Skip': '', 'Note': note,
-                     'Level': level})
-
-    # To do: bonds
     from .ticket_prices import _bond_marks
     marks = _bond_marks()
     short_after = {}
@@ -379,9 +319,6 @@ def build_view(read_msgs=None) -> dict:
         if ov and ov != code:
             notes.append(f'trade as {ov}')
         label_sell = today < 0 and not files.is_code(code) and not files.is_code(ov if ov != code else '')
-        left = T._num(r.get('Left')) or 0.0
-        if abs(left) >= _MIN:
-            notes.append(f"capped at {T._num(r.get('MaxDay')):g}/day")
         if r.get('Age'):
             notes.append(f"working {r['Age']}bd, {r.get('Filled') or 0:.0f}% done")
         if k is not None:
@@ -396,8 +333,7 @@ def build_view(read_msgs=None) -> dict:
         action = _bond_action(hold, T._num(r.get('Trade')) or today)
         limit = T._num(r.get('TicketPx'))
         base = {'Kind': 'bond', 'Action': action, 'Instrument': code, 'Qty': today,
-                'Left': left if abs(left) >= _MIN else None, 'Limit': limit, 'LimitShown': limit, 'Done': None,
-                'Moved': None, 'Skip': '', 'Level': level, 'Trade': ov if ov and ov != code else code}
+                'Limit': limit, 'LimitShown': limit, 'Level': level, 'Trade': ov if ov and ov != code else code}
         if not label_sell:
             todo.append({**base, 'Key': f'bond|{code}', 'Note': ' · '.join(notes)})
             continue
@@ -409,13 +345,13 @@ def build_view(read_msgs=None) -> dict:
             lim = typed if typed is not None else (round(own[0], 6) if own else limit)
             extra = [f'{code} sell'] + ([] if own or typed is not None else ['limit is the curve level'])
             todo.append({**base, 'Key': f'bond|{code}|{bond}', 'Instrument': bond, 'Trade': bond, 'Qty': -q,
-                         'Left': base['Left'] if i == 0 else None, 'Limit': lim, 'LimitShown': lim,
+                         'Limit': lim, 'LimitShown': lim,
                          'Note': ' · '.join(extra + notes)})
         if unnamed:
             why = ('no bond mapped in the Bonds sheet' if not inst_codes.get(code)
                    else 'not enough free face by code - enter its bonds in the Bonds sheet')
             todo.append({**base, 'Kind': 'nocode', 'Key': f'nocode|{code}', 'Action': 'NAME BOND', 'Qty': -unnamed,
-                         'Left': None, 'Limit': None, 'LimitShown': None, 'Level': 'amber',
+                         'Limit': None, 'LimitShown': None, 'Level': 'amber',
                          'Note': ' · '.join([f'cannot offer {code} without a bond: {why}'] + notes)})
 
     # To do: borrow before a short (now or after today's sells), return / roll an ending borrow
@@ -427,7 +363,7 @@ def build_view(read_msgs=None) -> dict:
         if gap >= _MIN:
             when = 'already short' if -held.get(code, 0.0) - borrowed.get(code, 0.0) >= _MIN else 'before the sell'
             todo.insert(0, {'Kind': 'borrow', 'Key': f'borrow|{code}', 'Action': 'BORROW', 'Instrument': code,
-                            'Qty': round(gap, 4), 'Left': None, 'Limit': None, 'Done': None, 'Moved': None, 'Skip': '',
+                            'Qty': round(gap, 4), 'Limit': None, 
                             'Note': f"{when}: short {need:g}, borrowed {borrowed.get(code, 0.0):g} · add it to Borrows",
                             'Level': 'red'})
     for b in ev['rows']:
@@ -436,15 +372,12 @@ def build_view(read_msgs=None) -> dict:
         short = max(0.0, -held.get(b['Borrowed'], 0.0))
         act = 'RETURN' if short < _MIN else 'ROLL'
         todo.insert(0, {'Kind': 'borrow', 'Key': f"ret|{b['Ref']}", 'Action': act, 'Instrument': f"{b['Borrowed']} ({b['Ref']})",
-                        'Qty': b['Face'], 'Left': None, 'Limit': None, 'Done': None, 'Moved': None, 'Skip': '',
+                        'Qty': b['Face'], 'Limit': None, 
                         'Note': (f"ends {b['End']} ({b['Days']}bd) · short now {short:g} · cpty {b['Cpty'] or '-'} · "
                                  "update Borrows when done"), 'Level': b['Level'] if b['Level'] != 'ok' else 'amber'})
 
-    # Alerts: borrow-book issues that are not To do rows, plus file and package warnings
+    # Alerts: borrow-book issues that are not To do rows, plus file warnings
     alerts += [(lv, t) for lv, t, k in ev['issues'] if k not in ('deadline', 'uncovered')]
-    missing = sorted(set(T._package_pending(pkg_rows)) - {r['Instrument'] for r in rows})
-    if missing:
-        alerts.append(('amber', f"package legs not in the bond table: {', '.join(missing)}"))
     try:                                                # whole-book short caps (Beta + Alpha netted per bond)
         from .short_caps import short_cap_alerts, latest_balances
         alerts += short_cap_alerts({c: v for c, v in phys.items() if files.is_code(c) and not c.upper().endswith('.IR')}, latest_balances(), _MIN)
@@ -519,7 +452,7 @@ def build_view(read_msgs=None) -> dict:
                     'Matures': maturity(code),
                     'Close': close,
                     'TradeAs': (r.get('Override') if r.get('Override') not in (None, code) else ''),
-                    'MaxDay': T._num(r.get('MaxDay')), 'LastChange': last.get(code, ''),
+                    'LastChange': last.get(code, ''),
                     'Managed': 'yes' if is_m else 'no'})
 
     # Borrows
@@ -527,24 +460,7 @@ def build_view(read_msgs=None) -> dict:
             'Collateral': b['Collateral'], 'Cover': f"{b['Coverage']:.0%}" if b['Coverage'] is not None else '-',
             'Cpty': b['Cpty'], 'Fee bp': b['Fee bp'], 'Level': b['Level']} for b in ev['rows']]
 
-    # Activity: last 5 days of holding changes
-    act = []
-    if not led.empty:
-        recent = led[led['as_of'] >= pd.Timestamp.today().normalize() - pd.Timedelta(days=5)]
-        for e in recent.sort_values(['as_of', 'logged'], ascending=False).head(300).itertuples():
-            act.append({'When': f'{pd.Timestamp(e.as_of):%m-%d %H:%M}', 'Source': _SRC.get(e.source, e.source),
-                        'Instrument': e.code, 'Change': e.qty if e.kind == 'delta' else None,
-                        'Note': (f'set to {e.qty:g}' + (f' · {e.note}' if e.note else '')) if e.kind == 'set' else e.note})
-
-    # Ticket text: packages, bond orders (a label sell names its bonds), borrow actions
-    text_sells = _sell_book(state, led)        # same allocation order as above, for the package lines
-
-    def text_sell_as(inst, qty):
-        if files.is_code(inst):
-            return [(inst, qty)]
-        named, left_ = text_sells.take(inst, qty)
-        return named + ([(f'{inst} [name the bond]', left_)] if left_ else [])
-    lines = T._package_lines(pkg_rows, text_sell_as)
+    # Ticket text: bond orders (a label sell names its bonds), borrow actions
     bond_lines = []
     for t in todo:
         if t['Kind'] == 'bond':
@@ -553,24 +469,21 @@ def build_view(read_msgs=None) -> dict:
         elif t['Kind'] == 'nocode':
             bond_lines.append(f"# NOT SENT: offer {t['Instrument']} {abs(t['Qty']):g}MM needs a bond code")
     bor_lines = [f"{t['Action'].lower()} {t['Instrument']} {t['Qty']:g}MM | {t['Note']}" for t in todo if t['Kind'] == 'borrow']
-    text = '\n'.join((['# Alpha packages (T+1 at market, within the do-not-cross level)'] + lines + [''] if lines else [])
-                     + (['# Bonds'] + bond_lines + [''] if bond_lines else [])
+    text = '\n'.join((['# Bonds'] + bond_lines + [''] if bond_lines else [])
                      + (['# Borrows'] + bor_lines if bor_lines else [])).strip()
 
     n_red = sum(1 for t in todo if t['Level'] == 'red') + sum(1 for lv, _ in alerts if lv == 'red')
     subtitle = (f"{len(todo)} to do · {len(inv)} instruments · {len(bor)} open borrows · files read "
                 f"{rs['at'] or 'never'}" + (f" · {n_red} red" if n_red else '')
                 + f" · files in {files.WORKBOOK.parent}")
-    exec_rows, exec_txt = T.execution_report()
     todo_red = sum(1 for t in todo if t['Level'] == 'red')
     due = sum(1 for b in ev['rows'] if b['Days'] <= borrow.AMBER_DAYS)
     total_pnl = sum(r['Pnl'] for r in inv if r['Pnl'] is not None)
     cards = {'todo': f"{len(todo)} orders" + (f" · {todo_red} red" if todo_red else ''),
              'inventory': f"{len(inv)} instruments" + (f" · P&L {total_pnl:+,.1f}MM" if any(r['Pnl'] is not None for r in inv) else ''),
-             'borrows': f"{len(bor)} open" + (f" · {due} ending soon" if due else ''),
-             'activity': f"{len(act)} change(s) in 5 days"}
-    return {'cards': cards, 'todo': todo, 'inv': inv, 'bor': bor, 'act': act, 'alerts': alerts, 'text': text,
-            'subtitle': subtitle, 'exec_rows': exec_rows, 'exec_txt': exec_txt, 'read_msgs': read_msgs or []}
+             'borrows': f"{len(bor)} open" + (f" · {due} ending soon" if due else '')}
+    return {'cards': cards, 'todo': todo, 'inv': inv, 'bor': bor, 'alerts': alerts, 'text': text,
+            'subtitle': subtitle, 'read_msgs': read_msgs or []}
 
 
 # ── edits ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -594,75 +507,31 @@ def _record_fills(before: dict, after: dict, sells: SellBook, source: str) -> No
 
 
 def apply_todo_edits(data: list[dict]) -> bool:
-    """Done on a bond moves its holding by that MM (in the order's direction); Done on a package fills that share
-    of every leg; Moved / Skip log the package execution; Limit changes the bond's worst price."""
-    rows, pkg_rows = T._build_all()
+    """Limit changes a bond's worst price. Holdings are not edited here."""
+    rows = T._build_rows()
     by_code = {r['Instrument']: r for r in rows}
-    by_pkg = {p['_key']: p for p in pkg_rows}
     state = T._load_state()
-    ledger.ensure_seeded(state)
-    pend = dict(state.get(_PENDING_MOVED) or {})
     changed = False
-    before = ledger.cache_holdings(state)
-    for d in data:                                     # packages first: their legs move the bond holdings
-        kind, _, key = str(d.get('Key') or '').partition('|')
-        p = by_pkg.get(key) if kind == 'pkg' else None
-        if p is None:
-            continue
-        moved, done = T._num(d.get('Moved')), T._num(d.get('Done'))
-        if moved is not None and moved != pend.get(key):
-            pend[key] = moved
-            changed = True
-        if d.get('Skip') == 'missed' and p.get('Order') and not p['_exiting']:
-            T._log_event(p, 'missed', p.get('Trade1') or 0.0, None)
-            pend.pop(key, None)
-            changed = True
-        if done:
-            step = math.copysign(abs(done), p.get('Trade1') or 1.0)
-            T._log_event(p, 'exit' if p['_exiting'] else 'entry', step, pend.pop(key, moved))
-            T._apply_package_fill(state, p, (p.get('Held1') or 0.0) + step)
-            changed = True
-    # package legs sold from a label are booked on the bonds they were offered as
-    _record_fills(before, ledger.cache_holdings(state), _sell_book({k: {'holding': v} for k, v in before.items()}),
-                  'package_fill')
-    before = ledger.cache_holdings(state)
-    by_bond = []
     for d in data:
         kind, _, key = str(d.get('Key') or '').partition('|')
-        code, _, bond = key.partition('|')
+        code = key.partition('|')[0]
         r = by_code.get(code) if kind == 'bond' else None
         if r is None:
             continue
-        entry = state.setdefault(code, {})
-        done = T._num(d.get('Done'))
-        if done:
-            step = math.copysign(abs(done), T._num(d.get('Qty')) or T._num(r.get('Trade')) or 1.0)
-            entry['holding'] = round((T._num(entry.get('holding')) or 0.0) + step, 4)
-            if bond:                                   # a named sell: the bond's quantity falls
-                by_bond.append({'source': 'ticket_fill', 'kind': 'delta', 'code': bond, 'qty': step,
-                                'note': f'Done in To do ({code})'})
-                before[code] = round(before.get(code, 0.0) + step, 4)
-            changed = True
         lim, shown = T._num(d.get('Limit')), T._num(d.get('LimitShown'))
         if (lim is None) != (shown is None) or (lim is not None and abs(lim - shown) > 1e-9):
             close = T._num(r.get('Close'))
-            entry['ticket_px'] = lim if lim is not None and (close is None or abs(lim - close) > 1e-9) else None
+            state.setdefault(code, {})['ticket_px'] = lim if lim is not None and (close is None or abs(lim - close) > 1e-9) else None
             changed = True
-    ledger.append(by_bond)
-    ledger.record_diff(before, ledger.cache_holdings(state), 'ticket_fill', note='Done in To do')
     if not changed:
         return False
-    if pend:
-        state[_PENDING_MOVED] = pend
-    else:
-        state.pop(_PENDING_MOVED, None)
     T._save_state(state)
-    T._save_history(T._build_all()[0])
+    T._save_history(T._build_rows())
     return True
 
 
 def apply_inventory_edits(data: list[dict]) -> bool:
-    """Held is a correction of the position (logged as 'typed'); Trade as / Max/day are order settings."""
+    """Held is a correction of the position (logged as 'typed'); Trade as is an order setting."""
     state = T._load_state()
     ledger.ensure_seeded(state)
     before = ledger.cache_holdings(state)
@@ -674,7 +543,7 @@ def apply_inventory_edits(data: list[dict]) -> bool:
         entry = dict(state.get(code) or {})
 
         def key(e):
-            return (T._num(e.get('holding')) or 0.0, e.get('override') or None, T._num(e.get('max_day')),
+            return (T._num(e.get('holding')) or 0.0, e.get('override') or None, 
                     T._num(e.get('open_px')))
         old = key(entry)
         held = T._num(d.get('Held'))
@@ -682,7 +551,6 @@ def apply_inventory_edits(data: list[dict]) -> bool:
             entry['holding'] = held
         ov = str(d.get('TradeAs') or '').strip()
         entry['override'] = ov if ov and ov != code else None
-        entry['max_day'] = T._num(d.get('MaxDay'))
         typed_open = T._num(d.get('Open')) != T._num(d.get('OpenShown'))
         if typed_open:
             entry['open_px'] = T._num(d.get('Open'))
@@ -693,7 +561,7 @@ def apply_inventory_edits(data: list[dict]) -> bool:
             changed = True
         else:
             continue
-        if any(entry.get(k) is not None for k in ('holding', 'open_px', 'override', 'max_day', 'ticket_px')):
+        if any(entry.get(k) is not None for k in ('holding', 'open_px', 'override', 'ticket_px')):
             state[code] = entry
         else:
             state.pop(code, None)
@@ -701,7 +569,7 @@ def apply_inventory_edits(data: list[dict]) -> bool:
         return False
     ledger.record_diff(before, ledger.cache_holdings(state), 'manual_adj', note='typed in Inventory')
     T._save_state(state)
-    T._save_history(T._build_all()[0])
+    T._save_history(T._build_rows())
     return True
 
 
@@ -717,9 +585,8 @@ def register_tickets_page_callbacks(app):
         [Output('tickets-subtitle', 'children'), Output('tickets-read-status', 'children'),
          Output('tickets-alerts', 'children'), Output('tickets-todo-table', 'data'),
          Output('tickets-inventory-table', 'data'), Output('tickets-borrow-table', 'data'),
-         Output('tickets-activity-table', 'data'), Output('tickets-copy', 'content'),
-         Output('tickets-output', 'value'), Output('tickets-exec-table', 'data'),
-         Output('tickets-exec-summary', 'children')]
+         Output('tickets-copy', 'content'),
+         Output('tickets-output', 'value')]
         + [Output(f'tickets-card-{k}-sub', 'children') for k, _ in CARDS],
         [Input('an-summary-subtabs', 'value'), Input('summary-refresh-btn', 'n_clicks'),
          Input('tickets-read-btn', 'n_clicks'), Input('tickets-template-btn', 'n_clicks'),
@@ -736,7 +603,7 @@ def register_tickets_page_callbacks(app):
         # confirmations, without relying on a user to press Read files.
         res, state = files.import_files(T._load_state())
         T._save_state(state)
-        T._save_history(T._build_all()[0])
+        T._save_history(T._build_rows())
         msgs: list = []
         if trig == 'tickets-read-btn':
             msgs = [('', f"Read: {res.new_trades} new trade(s), {res.skipped_trades} already booked, "
@@ -744,11 +611,11 @@ def register_tickets_page_callbacks(app):
                          f"{res.codes} bond(s) mapped to labels, {res.futures} futures line(s).")]
             msgs += [('amber', w) for w in res.warnings[:40]]
         elif trig == 'tickets-template-btn':
-            labels = sorted({r['Instrument'] for r in T._build_all()[0]
+            labels = sorted({r['Instrument'] for r in T._build_rows()
                              if r['Instrument'] != T._TOTAL and not files.is_code(r['Instrument'])}
                             | {c for c in T._load_state() if not c.startswith('__') and not files.is_code(c)})
             st = T._load_state()
-            names = ({r['Instrument'] for r in T._build_all()[0] if r['Instrument'] != T._TOTAL}
+            names = ({r['Instrument'] for r in T._build_rows() if r['Instrument'] != T._TOTAL}
                      | {c for c, v in ledger.cache_holdings(st).items() if abs(v) >= _MIN})
             if files.make_template(labels=labels, bonds=sorted(c for c in names if files.is_code(c) and not c.endswith('.IR')),
                                    swaps=sorted(c for c in names if T._is_swap(c))):
@@ -764,8 +631,8 @@ def register_tickets_page_callbacks(app):
         v = build_view()
         status = [html.Div(t, style={'color': {'amber': _AMBER}.get(lv, THEME['text_sub'])}) for lv, t in msgs]
         alerts = _alert_divs(v['alerts'])
-        return (v['subtitle'], status, alerts, v['todo'], v['inv'], v['bor'], v['act'], v['text'], v['text'],
-                v['exec_rows'], v['exec_txt'], *[v['cards'][k] for k, _ in CARDS])
+        return (v['subtitle'], status, alerts, v['todo'], v['inv'], v['bor'], v['text'], v['text'],
+                *[v['cards'][k] for k, _ in CARDS])
 
     @app.callback(
         [Output(f'tickets-pane-{k}', 'style') for k, _ in CARDS]

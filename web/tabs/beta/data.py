@@ -109,7 +109,9 @@ SELECTED_FACTOR_POOL = {
     # Credit Level/Slope/Curvature for every universe (user, 2026-11-03). CRSL/CRCV are weak on
     # their own but diversify the book: with the negative-carry gate, Sharpe vs cash 1.48 -> 1.78
     # (holdout 1.15 -> 1.72) over CRDL alone. NCD has no curvature (CREDIT_NO_CURVATURE).
-    'cr_factors': ['CRDL.CDB', 'CRSL.CDB', 'CRCV.CDB', 'CRDL.LGB', 'CRSL.LGB', 'CRCV.LGB',
+    # No CRCV.LGB since 2026-12-23: LGB is traded only at 10Y/30Y (settings.universe.BETA_EXCLUDED_ASSETS)
+    # and two tenors cannot express curvature, so it would take a risk budget and hold nothing.
+    'cr_factors': ['CRDL.CDB', 'CRSL.CDB', 'CRCV.CDB', 'CRDL.LGB', 'CRSL.LGB',
                    'CRDL.MTN', 'CRSL.MTN', 'CRCV.MTN', 'CRDL.NCD', 'CRSL.NCD'],
     'fx_factors': [],
     'cmd_factors': [],
@@ -483,8 +485,10 @@ def selected_factors() -> list:
     """Every factor in SELECTED_FACTOR_POOL (the Candidates selection), in one fixed order.
     The single source for the factors the backtest trades, the live Portfolio run and the
     Portfolio asset pool."""
+    from settings.universe import filter_beta_factors
     keys = ('ir_factors', 'sp_factors', 'cr_factors', 'fx_factors', 'cmd_factors', 'eq_factors')
-    return list(dict.fromkeys(f for k in keys for f in SELECTED_FACTOR_POOL.get(k, [])))
+    # Cut to the tradable universe (settings.universe; 'full' keeps the whole selection).
+    return filter_beta_factors(dict.fromkeys(f for k in keys for f in SELECTED_FACTOR_POOL.get(k, [])))
 
 
 def get_assets_from_factors(factor_list: list) -> list:
@@ -497,12 +501,24 @@ def get_assets_from_factors(factor_list: list) -> list:
     Returns:
         List of unique asset dictionaries ready for the asset pool.
     """
+    from settings.universe import beta_allowed_assets, beta_excluded_assets
+    allowed = beta_allowed_assets()          # tradable universe (settings.universe); None = all
+    excluded = set(beta_excluded_assets())   # illiquid, never held (LGB1Y/3Y/5Y)
+    if allowed is not None:
+        # Every factor's sleeve is re-expressed on the allowed assets (multiasset.book.sizing.
+        # factor_mimicking_weights), so a non-empty pool trades exactly those assets.
+        if not any(f in FACTOR_TO_ASSET_MAP for f in factor_list):
+            return []
+        by_name = {a['name']: a for v in FACTOR_TO_ASSET_MAP.values() for a in v}
+        return [by_name[n].copy() for n in allowed if n in by_name and n not in excluded]
     assets = []
     seen_names = set()
 
     for factor in factor_list:
         if factor in FACTOR_TO_ASSET_MAP:
             for asset in FACTOR_TO_ASSET_MAP[factor]:
+                if asset['name'] in excluded:
+                    continue
                 if asset['name'] not in seen_names:
                     assets.append(asset.copy())
                     seen_names.add(asset['name'])

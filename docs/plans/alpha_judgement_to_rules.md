@@ -152,7 +152,7 @@ Added 2026-12-01. Current mechanism (`web/tabs/risk/tickets.py`): the Beta and
 Alpha books are netted per bond. Each ticket is a single-bond limit at the
 latest close (buy: yield ≥ close; sell: yield ≤ close; `_TOL_BP = 0`).
 Each day the limit re-pegs to the new close, and the unfilled remainder carries
-over because To Trade = Target − Holding. Max/day is typed by hand.
+over because To Trade = Target − Holding. ~~Max/day is typed by hand.~~ *(Removed 2026-12-23: the Max/day setting is gone from Tickets.)*
 The backtest assumes every trade fills at the signal-day close.
 
 | # | Problem | Severity | Proposed |
@@ -245,6 +245,8 @@ price relative to the signal. The dispersion rises from 2.6bp to 3.4bp to
 entry is exposed to more of that drift. The lower P&L std of split entries
 only comes from holding less on average. So splitting is the same as trading
 smaller and gives no averaging benefit. **Split only for size.**
+
+*(Removed 2026-12-23: Max/day no longer exists in the Tickets page, so this size rule has no place to live.)*
 
 Size rule: slices = ceil(order / Max/day). The first slice is a full Max/day at
 T+1, the remainder follows on the next days under the signal gate. Max/day
@@ -461,6 +463,8 @@ P&L per trade 26.6 -> 25.4bp. From now on Alpha figures are quoted at T+1.
 
 #### Spread-level Alpha tickets built (2026-12-03, step 3)
 
+> **Removed 2026-12-23.** The Alpha packages table, package tickets, the package Held bookkeeping and the one-time seed are gone from Summary > Tickets. Alpha legs are already inside the per-bond targets (Beta + Alpha netted), so they appear as ordinary bond orders in To do and the ticket text. The `__alpha_packages__` state was cleared. The text below is kept as history only.
+
 Summary > Tickets now has an **Alpha packages** table above the bond table (`web/tabs/risk/tickets.py`).
 - One row per Alpha trade in the latest snapshot: legs with target MM, Held (leg 1), To Trade, leg order,
   signal close, **do-not-cross** level and Room (bp). Do-not-cross = the level where the carry-adjusted signal
@@ -480,6 +484,8 @@ Summary > Tickets now has an **Alpha packages** table above the bond table (`web
   5000) is not listed in the bond table, so it never gets an exit ticket.
 
 #### Fill log and execution report built (2026-12-03, step 4)
+
+> **Removed 2026-12-23**, together with the package table it depended on (Moved, Skip, Done and Left columns, the execution report, and writes to `alpha_fill_log.csv`). Fills are now recorded only through the inventory files (Read files) or by typing Held in Inventory. Any existing `../input/alpha_fill_log.csv` is no longer read. The text below is kept as history only.
 
 - Package table gains two inputs: **Moved at fill (bp)**, how far the spread had moved toward the mean since the
   signal close when you filled (positive = worse), typed with the Held change; and **Status = missed** for an
