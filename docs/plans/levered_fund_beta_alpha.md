@@ -208,3 +208,106 @@ Each should run without a forced sale:
 - Two beta snapshots exist: Risk tickets 09:46 (used here, includes MTN 2.8 bn) and the Portfolio run
   06:47 (no MTN, LGB 2.4 bn, NCD 2.9 bn). The conclusions hold for both, since NCD alone is negative
   funded carry and the alpha balance sheet dominates.
+
+---
+
+## 7. Alpha vol per unit of notional is tiny: the leverage problem
+
+### 7.1 The problem
+
+The pooled alpha backtest (`alpha_portfolio_backtest_pooled.pkl`) in 2026: return 0.092% and vol
+0.027% per unit of gross notional, Sharpe 3.4. On model margin that is 6.1% return and 1.8% vol.
+
+At 10 bn NAV the backtested book is 133 bn gross notional (13× NAV) and gave 36 MM of P&L vol in 2026,
+which is **0.36% of NAV**. Getting 1% NAV vol from alpha alone needs about 370 bn notional
+(**37× NAV**). About 60% of it is cash-bond spreads, so the long legs alone would be about 11× NAV
+against the 2× cap. That is not feasible.
+
+### 7.2 Risk per unit of balance sheet, per name (read-only ranking, 2026-12-24)
+
+Method:
+- Each of the 43 pooled names is re-run through `run_instrument_backtest` with lookback 2520.
+- Its P&L is scaled by weight × 132.7 bn. The sum matches the saved pooled book: daily correlation
+  0.986, total 1,855 vs 1,763 MM.
+- Balance sheet (BS) = long cash-bond notional. Legs are DV01-neutral, using standard durations per
+  tenor, and the figure is averaged over BUY and SELL, because mean reversion trades both sides.
+  Borrow = short cash-bond notional, the same size.
+- Bond-vs-swap names (`XRepo7d-T`) put one bond leg on BS half the time. Swap spreads use no BS.
+
+By group, at the pooled size (2 bn model margin):
+
+| Group | Weight | BS | Borrow | P&L / yr (full) | Vol / yr | P&L 2026 | P&L per bn BS |
+|---|---|---|---|---|---|---|---|
+| Cross-tenor (CGB/CDB curve, flies) | 15% | 29.3 bn | 29.3 bn | 116 MM | 144 MM | 70 MM | **4.0 MM** |
+| Cross-product (bond-bond, bond-swap) | 46% | 33.8 bn | 33.8 bn | 55 MM | 96 MM | 57 MM | 1.6 MM |
+| Swap spreads | 39% | 0 | 0 | 15 MM | 50 MM | 26 MM | n/a (margin only) |
+| **Book** | | **63.1 bn (6.3× NAV)** | 63.1 bn | | 67 MM (0.67% NAV) | | |
+
+Names (selected), P&L per bn of BS per year:
+
+| Most efficient | MM per bn BS | Least efficient | MM per bn BS |
+|---|---|---|---|
+| LGBCGB-30y | 12.7 | NCDRepo7d-1y | 0.42 |
+| CGB-2s5s10s | 7.2 | NCDRepo7d-3m | 0.53 |
+| CDB-2s5s10s | 6.6 | NCDRepo7d-6m | 0.59 |
+| CDB-1s2s5s | 6.0 | NCDRepo7d-9m | 0.61 |
+| CGB-5s10s20s | 5.5 | CGBRepo7d-5y | 1.45 |
+| CDB-5s10s | 5.3 | CGB-10s20s | 1.63 |
+
+- **The four NCDRepo7d names are 30% of the pooled weight and 18.4 bn of BS (29% of the book's), for
+  about 10 MM a year.** Their DV01 per unit of notional is tiny, so risk parity gives them the most
+  notional. They are also hard to run short: NCD can hardly be borrowed.
+- Cross-tenor curve trades and flies earn about 2.5× more per unit of BS than cross-product trades.
+- Swap spreads need no BS but have the weakest Sharpe (0.04–0.65 per name).
+
+### 7.3 What fits in 1× NAV of balance sheet (10 bn)
+
+Chosen names are scaled by one factor k so their BS = 10 bn. Swaps are scaled by the same k, which
+understates them: they are margin-bound, not BS-bound.
+
+| Variant | k | NAV vol | NAV return | Sharpe | 2026 vol |
+|---|---|---|---|---|---|
+| A. Whole pooled book, scaled down | 0.16 | 0.11% | 0.29% | 2.76 | 0.07% |
+| B. Top 75% bond names by P&L/BS + swaps | 0.26 | 0.16% | 0.43% | 2.67 | 0.09% |
+| B. Top 50% by P&L/BS + swaps | 0.46 | 0.26% | 0.56% | 2.20 | 0.14% |
+| B. Top 25% by P&L/BS + swaps | 1.06 | 0.42% | 0.79% | 1.87 | 0.25% |
+| C. Top 50% by **risk**/BS + swaps (no P&L in the ranking) | 0.60 | 0.30% | 0.58% | 1.95 | 0.18% |
+| D. Swaps only, at pooled size (no BS) | 1.00 | 0.21% | 0.15% | 0.73 | 0.18% |
+
+**Reading:** with cash bonds, 1× NAV of balance sheet supports about **0.3–0.4% of NAV vol** from alpha,
+and 0.6–0.8% a year of return. It does not support 1%.
+
+The B rows rank on in-sample P&L, so they are biased upward. Row C, which ranks on risk only, is the
+fairer estimate.
+
+### 7.4 How to deal with it (in this order)
+
+1. **Make balance sheet a cost in the alpha allocation** (extends step 5). Rank and size on return and
+   risk per unit of BS, not risk parity on notional. In levered mode, drop or cap the NCDRepo7d names
+   first: high BS, low P&L, short side not borrowable. Favour curve trades and flies.
+2. **Target vol for the fund, not for alpha.** Fund vol comes from beta duration in futures and IRS
+   (margin only). Alpha is sized by its BS budget and judged by how much it raises fund Sharpe. At
+   Sharpe about 2–3, 0.3% of NAV vol adds about 0.6–0.9% a year.
+3. **Size on stress, not realised vol.** A vol of 0.03% per unit of notional hides tail risk. At high
+   leverage, borrow fees, funding-spread errors and basis blowouts dominate:
+   - 5 bp borrow on 20 bn of shorts is about 10 MM a year.
+   - The limit: worst 10-day spread move × 2 must stay under X% of NAV, per group.
+4. **Move capacity into derivatives where the edge survives:**
+   - CGB curve and fly legs into TS/TF/T/TL inter-contract spreads.
+   - IRS curve trades.
+   - Futures basis.
+
+   Re-test each substitute on its own instruments first. The swap spreads' weak standalone Sharpe is a
+   warning that the edge may not carry over.
+5. **Put the cash-bond relative-value book where the balance sheet is** (bank, insurance or broker
+   proprietary capital). A capped fund carries the derivatives subset plus beta. If the product must hold
+   cash spreads, plan on about 0.2–0.4% of NAV vol from alpha.
+
+### 7.5 Caveats on the ranking
+
+- Legs use standard durations per tenor and an average of both directions, not the actual
+  per-trade leg signs over time.
+- Each name is ranked on its full-history P&L, so the selection is in-sample (§7.3 B rows).
+- 43 names, one universe, one set of saved params. The NCDRepo7d result is large enough not to depend
+  on these details; the order within the middle of the list could change.
+- The script was a one-off in the session scratchpad and is not kept in the repo.
