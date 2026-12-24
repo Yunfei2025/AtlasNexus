@@ -55,11 +55,34 @@ echo Close this window to stop the tunnel (server window closes separately).
 echo ============================================================
 echo.
 
-cloudflared tunnel --config "%USERPROFILE%\.cloudflared\anwin.yml" run anwin
+REM Use the config created by `cloudflared tunnel create`/the login setup.
+REM Older machines may still have the dedicated anwin.yml file.
+set "CF_CONFIG=%USERPROFILE%\.cloudflared\anwin.yml"
+if not exist "%CF_CONFIG%" set "CF_CONFIG=%USERPROFILE%\.cloudflared\config.yml"
+
+where cloudflared >nul 2>&1
+if errorlevel 1 (
+    echo ERROR: cloudflared.exe was not found on PATH.
+    echo        Install it, then reopen this window and try again.
+    pause
+    exit /b 1
+)
+
+if not exist "%CF_CONFIG%" (
+    echo ERROR: No Cloudflare tunnel config was found.
+    echo        Expected: %USERPROFILE%\.cloudflared\config.yml
+    echo        Run: cloudflared tunnel login
+    pause
+    exit /b 1
+)
+
+echo       Using tunnel config: %CF_CONFIG%
+cloudflared tunnel --config "%CF_CONFIG%" run anwin
 
 if errorlevel 1 (
     echo.
-    echo ERROR: Tunnel failed. Is cloudflared installed and the tunnel authenticated?
-    echo        Run: cloudflared tunnel login
+    echo ERROR: Cloudflare tunnel failed to start.
+    echo        Check the tunnel credentials and hostname in:
+    echo        %CF_CONFIG%
 )
 pause
