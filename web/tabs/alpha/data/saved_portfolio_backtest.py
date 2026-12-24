@@ -59,6 +59,8 @@ def _result_path():
 _COMPONENT_FILES = {
     'default_tenor_spread': 'alpha_portfolio_backtest_core.pkl',
     'default_swap_spread': 'alpha_portfolio_backtest_swap.pkl',
+    # Core + Swap in one risk-parity pool (same allocation as live); when saved it IS the alpha book.
+    'default_alpha_pooled': 'alpha_portfolio_backtest_pooled.pkl',
     # Own file so saving a Bond-Curve run never overwrites the legacy file; not part of the Core+Swap combination.
     'default_bond_curve': 'alpha_portfolio_backtest_bondcurve.pkl',
 }
@@ -127,9 +129,48 @@ def _universe_has_swaps() -> bool:
     return alpha_has_swap_book()
 
 
+def _swap_risk_scale(core: dict, swap: dict, n_c: float, n_s: float) -> tuple[float, float]:
+    """Factor k on the swap book's saved notional so swap takes its ALPHA_SLEEVE_RISK_BUDGET share of risk.
+
+    Same rule the live allocation uses (scoring._sleeve_target_rc: swap's share of risk contribution,
+    with correlation), measured on the realised daily P&L of the two saved backtests where both trade.
+    Without it the combination was weighted by whatever margin each book happened to be saved on
+    (2026-12-24: 2,000 MM each, so swap took ~69% of the risk while the Candidates book gives it 20%).
+    Returns (k, realised swap risk share before scaling); k = 1 when there is too little overlap.
+    """
+    import numpy as np
+    from web.tabs.alpha.scoring import ALPHA_SLEEVE_RISK_BUDGET
+
+    budget = float(ALPHA_SLEEVE_RISK_BUDGET.get('SwapSpread', 0.0))
+    daily = []
+    for res, n in ((core, n_c), (swap, n_s)):
+        e = res['equity_ts'].copy()
+        e.index = pd.to_datetime(e.index)
+        daily.append(e.sort_index().diff().dropna() * n)
+    idx = daily[0].index.intersection(daily[1].index)
+    if not 0.0 < budget < 1.0 or len(idx) < 60:
+        return 1.0, float('nan')
+    pc, ps = daily[0].reindex(idx), daily[1].reindex(idx)
+    vc2, vs2, cov = float(pc.var()), float(ps.var()), float(pc.cov(ps))
+    if vc2 <= 0 or vs2 <= 0:
+        return 1.0, float('nan')
+
+    def share(k: float) -> float:          # swap's risk contribution share at scale k
+        rc_s = k * k * vs2 + k * cov
+        return rc_s / (vc2 + 2.0 * k * cov + k * k * vs2)
+
+    lo, hi = 1e-6, 1e3                     # share rises with k for any |corr| < 1
+    for _ in range(100):
+        mid = (lo * hi) ** 0.5
+        lo, hi = (mid, hi) if share(mid) < budget else (lo, mid)
+    return (lo * hi) ** 0.5, share(1.0)
+
+
 def _combine_components(core: dict, swap: dict) -> Optional[dict]:
     """Alpha book = core + swap, each on its own notional N (bp/1e4 x N = MM).
 
+    The swap book's saved notional is first rescaled (``_swap_risk_scale``) so swap carries the same
+    20% risk budget the live Candidates allocation gives it; N_swap below is that scaled notional.
     Combined bp is on N_core + N_swap: eq = (eq_core x N_core + eq_swap x N_swap) / N_total, and each
     instrument weight is rescaled by its book's notional share so the weights still sum to 1 (the
     margin-ratio estimate downstream depends on that). Cumulative curves are aligned on the union of
@@ -141,6 +182,9 @@ def _combine_components(core: dict, swap: dict) -> Optional[dict]:
     n_s = float(swap.get('gross_notional_mm', float('nan')))
     if not (np.isfinite(n_c) and np.isfinite(n_s) and n_c > 0 and n_s > 0):
         return None
+    n_s_saved = n_s
+    swap_scale, swap_share_saved = _swap_risk_scale(core, swap, n_c, n_s)
+    n_s = n_s * swap_scale
     n_t = n_c + n_s
     eqs = []
     for res in (core, swap):
@@ -183,17 +227,25 @@ def _combine_components(core: dict, swap: dict) -> Optional[dict]:
         'lookback_days': max(int(core.get('lookback_days', 0)), int(swap.get('lookback_days', 0))),
         'gross_notional_mm': n_t,
         'components': {'core': {'notional_mm': n_c, 'sharpe': core.get('sharpe'), 'asof': core.get('asof')},
-                       'swap': {'notional_mm': n_s, 'sharpe': swap.get('sharpe'), 'asof': swap.get('asof')}},
+                       'swap': {'notional_mm': n_s, 'sharpe': swap.get('sharpe'), 'asof': swap.get('asof'),
+                                'saved_notional_mm': n_s_saved, 'risk_scale': swap_scale,
+                                'risk_share_saved': swap_share_saved}},
     }
 
 
 def load_portfolio_backtest_result() -> Optional[dict]:
-    """Return the saved alpha-book backtest: core + swap combined when both are saved.
+    """Return the saved alpha-book backtest: the pooled Core + Swap run when saved, else core + swap combined.
+
+    The pooled run (source 'default_alpha_pooled') sizes every trade in one risk-parity pool, as the live
+    Candidates allocation does, so it is preferred over stitching the two separately saved books together.
 
     With only one default book saved (or either missing its notional) that book is returned alone and
     ``missing`` names what is absent, so callers can warn instead of silently showing half a book.
     The legacy single file (client portfolios, or saves from before the split) is the fallback.
     """
+    pooled = _load_one(_result_path_for('default_alpha_pooled'))
+    if pooled is not None:
+        return pooled
     core = _load_one(_result_path_for('default_tenor_spread'))
     swap = _load_one(_result_path_for('default_swap_spread'))
     legacy = _load_one(_result_path())

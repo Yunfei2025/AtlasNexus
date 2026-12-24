@@ -32,7 +32,7 @@ from ..backtest import (
     build_backtest_results_display,
     build_monthly_style_schedule, canonical_style, run_monthly_style_backtest,
 )
-from ..scoring import build_default_category_portfolio
+from ..scoring import build_default_category_portfolio, build_default_pooled_portfolio
 from web.tabs.ui.styles import GRID
 from web.tabs.ui.components import status as ui_status
 from web.tabs.ui.components import kpi_row
@@ -46,10 +46,13 @@ _DEFAULT_PORTFOLIO_SPREAD_TYPE = {
     'default_swap_spread': 'SwapSpread',
 }
 
+# Core + Swap in one risk-parity pool (the live Candidates allocation, 20% swap risk budget).
+_POOLED_SOURCE = 'default_alpha_pooled'
+
 # Sources built by their own record builders (not build_default_category_portfolio).
 _BOND_CURVE_SOURCE = 'default_bond_curve'     # gated TBondCurve/CBondCurve pair instruments, equal weight
 _NEW_ISSUE_SOURCE = 'default_new_issue'       # OTRNIB event book, one instrument per (asset class, bucket)
-_BOOK_SOURCES = (_BOND_CURVE_SOURCE, _NEW_ISSUE_SOURCE)
+_BOOK_SOURCES = (_BOND_CURVE_SOURCE, _NEW_ISSUE_SOURCE, _POOLED_SOURCE)
 
 # SwapSpread history starts 2022-02 (~1150 rows), so the 1200-row default would drop every name.
 _DEFAULT_PORTFOLIO_MIN_HISTORY = {'SwapSpread': 700}
@@ -630,6 +633,14 @@ def register_backtest_callbacks(app) -> None:
             except Exception as e:
                 print(f"[bt-default-portfolio] failed to build Bond-Curve book: {e}")
                 return []
+        if source == _POOLED_SOURCE:
+            try:
+                return build_default_pooled_portfolio({
+                    st: _DEFAULT_PORTFOLIO_MIN_HISTORY.get(st, 1200)
+                    for st in _DEFAULT_PORTFOLIO_SPREAD_TYPE.values()})
+            except Exception as e:
+                print(f"[bt-default-portfolio] failed to build pooled Core+Swap book: {e}")
+                return []
         if source == _NEW_ISSUE_SOURCE:
             try:
                 from web.tabs.alpha.backtest.new_issue_book import book_records
@@ -678,6 +689,7 @@ def register_backtest_callbacks(app) -> None:
         if mode == 'portfolio':
             labels = {'client': 'Client Portfolio', 'default_tenor_spread': 'Core: Curve & Cross-Asset',
                       'default_swap_spread': 'Swap Spread book',
+                      _POOLED_SOURCE: 'Alpha book: Core + Swap (pooled)',
                       _BOND_CURVE_SOURCE: 'Bond-Curve book', _NEW_ISSUE_SOURCE: 'New-Issue Event book'}
             return f"Portfolio · {labels.get(source, source or '—')}"
         return f"{spread_type or '—'} · {instrument or 'select instrument'}"

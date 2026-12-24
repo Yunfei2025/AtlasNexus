@@ -45,7 +45,7 @@ def _metric_card(title: str, metrics: dict, accent: str, pnl_mm: float,
     # unlevered, comparable to Beta's own capital-based figure). See
     # build_combination's m_alpha_margin for the derivation.
     margin_row = (
-        [row('Ann. Return (on margin)', f"{margin_ann_return * 100:+.2f}%")]
+        [row('Ann. Return (on margin, x util)', f"{margin_ann_return * 100:+.2f}%")]
         if margin_ann_return is not None else []
     )
 
@@ -153,10 +153,16 @@ def register_combination_callbacks(app):
         # explains where every card's numbers come from, not just Combined's.
         formula = html.Div([
             html.Div(
-                f"Return = {1 - ms:.2f} × Beta + {w:.2f} × Alpha "
-                f"= {1 - ms:.2f} × {result['beta']['total_return'] * 100:+.1f}% "
-                f"+ {w:.2f} × {result['alpha']['total_return'] * 100:+.1f}% "
-                f"= {combined['total_return'] * 100:+.1f}%",
+                f"Ann. return = {1 - ms:.2f} × Beta + {ms:.2f} × Alpha (on margin) "
+                f"= {1 - ms:.2f} × {result['beta']['ann_return'] * 100:+.1f}% "
+                f"+ {ms:.2f} × {result['alpha_margin_metrics']['ann_return'] * 100:+.1f}% "
+                f"= {combined['ann_return'] * 100:+.1f}%  (compounded, so the blend is approximate)",
+            ),
+            html.Div(
+                f"Alpha (on margin) = Alpha per unit of notional ({result['alpha']['ann_return'] * 100:+.2f}% ann.) "
+                f"× {util:.2f} utilization ÷ {result['margin_ratio'] * 100:.2f}% margin ratio "
+                f"(= × {w / ms:.1f}); ≈ {w:.1f}× notional per unit of capital.",
+                style={'marginTop': '3px'},
             ),
             html.Div(
                 ("Sharpe: Beta & Combined over cash (FR007); Alpha is already an excess return."
@@ -164,11 +170,15 @@ def register_combination_callbacks(app):
                  "FR007 unavailable: Beta & Combined Sharpe are not over cash."),
                 style={'marginTop': '3px'},
             ),
-            *([html.Div(f"Alpha = {'core + swap' if '+' in str(alpha_result.get('portfolio_source')) else alpha_result.get('portfolio_source')}"
+            *([html.Div(f"Alpha = {'core + swap (pooled risk parity, as live)' if alpha_result.get('portfolio_source') == 'default_alpha_pooled' else 'core + swap (two saved books, swap scaled to its risk budget)' if '+' in str(alpha_result.get('portfolio_source')) else alpha_result.get('portfolio_source')}"
                         + (f" - NOT combined, missing: {alpha_result['missing']}. Save both Alpha books' backtests."
                            if alpha_result.get('missing') else
                            f" (notional {alpha_result['components']['core']['notional_mm']:,.0f} + "
-                           f"{alpha_result['components']['swap']['notional_mm']:,.0f} MM)"
+                           f"{alpha_result['components']['swap']['notional_mm']:,.0f} MM"
+                           + (f"; swap scaled ×{alpha_result['components']['swap']['risk_scale']:.2f} from its saved size "
+                              f"to the 20% swap risk budget used in Candidates"
+                              if alpha_result['components']['swap'].get('risk_scale') not in (None, 1.0) else '')
+                           + ")"
                            if alpha_result.get('components') else ''),
                         style={'marginTop': '3px',
                                'color': THEME['warning'] if alpha_result.get('missing') else THEME['text_sub']})]
@@ -237,11 +247,18 @@ def register_combination_callbacks(app):
             line={'color': THEME['success'], 'width': 2.4},
             fillcolor='rgba(47,157,107,0.10)',
         ))
-        for key, color, label in (
-            ('beta', THEME['accent'], 'Beta book'),
-            ('alpha', THEME['warning'], 'Alpha book'),
+        # Each dotted line is the book's CONTRIBUTION to the combined return (beta x (1-ms),
+        # alpha x w), not its standalone return. Alpha's saved series is per unit of alpha
+        # NOTIONAL (~0.74% over 10y); the combined book holds w = ms*util/margin_ratio of
+        # capital in it, so the unscaled line looked ~100x too small next to Combined.
+        # Alpha is expressed on margin (x util / margin_ratio), so its weight is the margin share ms.
+        _alpha_on_margin = result['returns']['alpha'] * util / result['margin_ratio']
+        for key, color, label, series in (
+            ('beta', THEME['accent'], f'Beta contribution ({(1 - ms):.2f} x Beta)',
+             result['returns']['beta'] * (1.0 - ms)),
+            ('alpha', THEME['warning'], f'Alpha contribution ({ms:.2f} x Alpha on margin)',
+             _alpha_on_margin * ms),
         ):
-            series = result['returns'][key]
             equity = ((1.0 + series).cumprod() - 1.0) * 100.0
             combined_chart.add_trace(go.Scatter(
                 x=equity.index, y=equity.values, mode='lines', name=label,

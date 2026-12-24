@@ -851,6 +851,7 @@ def build_portfolio_backtest_panel(saved_selection: dict | None = None) -> html.
                             id='bt-portfolio-source',
                             options=[
                                 {'label': "Client Portfolio (from Portfolio tab)", 'value': 'client'},
+                                {'label': "Default: Alpha book - Core + Swap (pooled risk parity)", 'value': 'default_alpha_pooled'},
                                 {'label': "Default: Curve & Cross-Asset (Core)", 'value': 'default_tenor_spread'},
                                 {'label': "Default: Swap Spread book", 'value': 'default_swap_spread'},
                                 {'label': "Default: Bond-Curve book (pairs)", 'value': 'default_bond_curve'},

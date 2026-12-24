@@ -1000,15 +1000,42 @@ def build_default_category_portfolio(
     score}`` records in the same shape ``alpha-optimized-weights`` stores, so
     it can be fed directly into the portfolio backtest.
     """
+    df = _default_category_frame(spread_type, min_history_days=min_history_days, zscore_min_abs=zscore_min_abs)
+    return _risk_parity_records(df) if df is not None else []
+
+
+def build_default_pooled_portfolio(
+    min_history_by_type: Dict[str, int],
+    *,
+    zscore_min_abs: float = 0.0,
+) -> List[Dict[str, Any]]:
+    """Core (TenorSpread) + Swap (SwapSpread) default universes in ONE risk-parity pool.
+
+    Same allocation as the live Candidates / Portfolio Optimization book: every trade goes into a single
+    ``_compute_risk_parity_weights`` call, so the SwapSpread names share ALPHA_SLEEVE_RISK_BUDGET (20%)
+    and the cross-trade correlations between core and swap names are in the covariance -- instead of
+    risk-parity inside each book and a book-level scale afterwards. ``min_history_by_type`` keeps each
+    type's own history rule (swap history starts 2022, so it cannot meet the core's 1200 rows).
+    """
+    frames = [f for f in (_default_category_frame(st, min_history_days=n, zscore_min_abs=zscore_min_abs)
+                          for st, n in min_history_by_type.items()) if f is not None]
+    if not frames:
+        return []
+    return _risk_parity_records(pd.concat(frames, ignore_index=True))
+
+
+def _default_category_frame(spread_type: str, *, min_history_days: int,
+                            zscore_min_abs: float) -> Optional[pd.DataFrame]:
+    """One spread type's default universe with direction / carry / score set, before any weighting."""
     from .data import load_spread_data, has_7y_leg
 
     snap = load_spread_data(spread_type)
     if snap is None or snap.empty:
-        return []
+        return None
 
     ts = load_spread_timeseries(spread_type)
     if ts is None or ts.empty:
-        return []
+        return None
 
     long_hist = {
         c for c in ts.columns
@@ -1026,7 +1053,7 @@ def build_default_category_portfolio(
     from settings.universe import filter_alpha_instruments
     universe = filter_alpha_instruments(universe)       # tradable universe switch (settings.universe)
     if not universe:
-        return []
+        return None
 
     df = snap.loc[universe].copy()
     df['ID'] = df.index.astype(str)
@@ -1036,7 +1063,7 @@ def build_default_category_portfolio(
     z = pd.to_numeric(df.get('Zscore'), errors='coerce')
     df = df[z.notna() & (z.abs() >= float(zscore_min_abs))].copy()
     if df.empty:
-        return []
+        return None
     z = pd.to_numeric(df['Zscore'], errors='coerce')
 
     direction = pd.Series('BUY', index=df.index, dtype=str)
@@ -1053,7 +1080,11 @@ def build_default_category_portfolio(
     # is included by construction, so score only needs to be > 0 to survive
     # the downstream "score > 0" filters that assume a scanned candidate list.
     df['score'] = z.abs().clip(lower=0.01)
+    return df
 
+
+def _risk_parity_records(df: pd.DataFrame) -> List[Dict[str, Any]]:
+    """Risk-parity weights (with the sleeve budget) over the rows of ``df``, as backtest records."""
     df = df.reset_index(drop=True)
     weights_dict, risk_contrib, _vol = _compute_risk_parity_weights(df)
     df['weight'] = df['ID'].map(weights_dict).fillna(1.0 / len(df))
