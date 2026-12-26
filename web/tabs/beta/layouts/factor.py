@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dash import dcc, html
 
-from ..data import SELECTED_FACTOR_POOL
+from ..data import SELECTED_FACTOR_POOL, ALWAYS_SELECTED_FACTOR
 from web.tabs.ui.components import loading as ui_loading
 
 
@@ -72,8 +72,13 @@ def build_multiasset_factor_layout():
                                     'marginTop': '2px', 'textAlign': 'center', 'marginBottom': '6px'}),
                 dcc.Checklist(
                     id=f'factor-selection-ir-{d.lower()}',
-                    options=[{'label': f' {k}', 'value': f'{k}.{d}'} for k in ir_kinds],
-                    value=[v for v in SELECTED_FACTOR_POOL['ir_factors'] if v.endswith(f'.{d}')],
+                    # IRDL.CN is always in the selection (user, 2026-12-26): the CN level factor is
+                    # the book's core sleeve, so its checkbox is locked ticked.
+                    options=[{'label': f' {k}', 'value': f'{k}.{d}',
+                              'disabled': f'{k}.{d}' == ALWAYS_SELECTED_FACTOR} for k in ir_kinds],
+                    value=list(dict.fromkeys(
+                        ([ALWAYS_SELECTED_FACTOR] if d == 'CN' else [])
+                        + [v for v in SELECTED_FACTOR_POOL['ir_factors'] if v.endswith(f'.{d}')])),
                     inputStyle={'marginRight': '5px'},
                     labelStyle={'display': 'flex', 'alignItems': 'center', 'color': 'var(--text-secondary)',
                                 'fontSize': '10px', 'padding': '3px 0', 'whiteSpace': 'nowrap'},

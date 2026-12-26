@@ -20,6 +20,7 @@ from ..data import (
     THEME,
     DIVERSIFICATION_RECOMMENDATIONS,
     SELECTED_FACTOR_POOL,
+    ALWAYS_SELECTED_FACTOR,
     get_assets_from_factors,
 )
 from web.tabs.ui.styles import POS
@@ -309,12 +310,18 @@ def register_factor_callbacks(app):
          Input('factor-selection-fx-cross', 'value'),
          Input('factor-selection-eq', 'value'),
          Input('factor-selection-cmd', 'value')],
-        prevent_initial_call=True
+        # Runs on page load too: SELECTED_FACTOR_POOL is a server-wide global, so a page whose
+        # checkboxes were ticked earlier (or by another session) must re-sync it, otherwise the
+        # Portfolio tab (factor-scaling Risk Budgets, asset pool) reads a selection the user
+        # cannot see (IRDL.CN and MTN were missing while ticked in Candidates, 2026-12-26).
+        prevent_initial_call=False
     )
     def update_factor_pool_count(ir_cn, ir_us, ir_eu, ir_jp, ir_uk, cr_cdb, cr_lgb, cr_mtn, cr_ncd,
                                   fx_outright, fx_cross, eq_factors, cmd_factors):
         # Merge all domicile IR selections into one list
         ir_factors = (ir_cn or []) + (ir_us or []) + (ir_eu or []) + (ir_jp or []) + (ir_uk or [])
+        if ALWAYS_SELECTED_FACTOR not in ir_factors:
+            ir_factors.insert(0, ALWAYS_SELECTED_FACTOR)   # locked ticked in the UI; never lost server-side
         # Merge all credit universe selections into one list
         cr_factors = (cr_cdb or []) + (cr_lgb or []) + (cr_mtn or []) + (cr_ncd or [])
         # Merge outright FX pairs + synthetic CNY-neutral crosses into one list

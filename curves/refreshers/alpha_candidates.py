@@ -231,7 +231,17 @@ def _add_composite_score(df: pd.DataFrame) -> pd.DataFrame:
 	out["carry_z_weight_used"] = carry_zw_vals
 
 	zscore = pd.to_numeric(out.get("Zscore"), errors="coerce")
-	out["composite_z"] = zscore - out["carry_z_weight_used"] * _carry_sigma(out)
+	# Orientation of the stored carry. The scanner frame is BUY = positive z, so `z - w*carry` is right
+	# only for carry stored the opposite way to the engine's LONG. Flies, cross-curve TenorSpreads and
+	# SwapSpread store carry already as BUY = engine LONG (carry_needs_negate False); there the carry
+	# term must be added, else carry pushes the composite the wrong way (CGB-10s20s30s showed a SELL
+	# at composite -1.99 where the engine has -0.49, no entry). Other types are left as they were.
+	from web.tabs.alpha.callbacks.backtest_state import carry_needs_negate
+	carry_sign = pd.Series(
+		[-1.0 if st in ("TenorSpread", "SwapSpread") and not carry_needs_negate(st, inst) else 1.0
+		 for st, inst in zip(out["spread_type"].astype(str), out["ID"].astype(str))],
+		index=out.index)
+	out["composite_z"] = zscore - carry_sign * out["carry_z_weight_used"] * _carry_sigma(out)
 	return out
 
 

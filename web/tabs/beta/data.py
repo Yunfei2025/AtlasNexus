@@ -94,6 +94,9 @@ ALLOCATION_RESULTS = {
 RISK_BUDGET_VOL_LOOKBACK_YEARS = 1
 RISK_BUDGET_EWMA_LAMBDA = 0.94
 
+# Always part of the Candidates selection; its checkbox is locked ticked (user, 2026-12-26).
+ALWAYS_SELECTED_FACTOR = 'IRDL.CN'
+
 # Global state for low-correlation diversification recommendations
 # This persists across tab switches (unlike dcc.Store which is tab-scoped)
 DIVERSIFICATION_RECOMMENDATIONS = {

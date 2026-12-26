@@ -90,6 +90,7 @@ def _compute_open_core_positions() -> tuple[list[dict], int]:
             _style = str((results.get('open_trade') or {}).get('style', '')).lower()
             p = {**p, 'direction': state,
                  'regime': 'momentum' if _style == 'trend' else 'mean-reverting' if _style == 'mr' else p.get('regime', '')}
+            p.update(_target_status(results, state, _style))
         elif not p.get('direction'):
             continue
         if str(p.get('direction', '')).upper() == 'SELL' and not short_allowed(inst_id):
@@ -97,6 +98,33 @@ def _compute_open_core_positions() -> tuple[list[dict], int]:
         open_rows.append(p)
     return open_rows, n_flat
 
+
+
+def _target_status(results: dict, state: str, style: str) -> dict:
+    """Whether a held MR trade's signal is already through its target but the minimum-hold rule
+    still keeps it open (engine_monthly exits only after ``min_hold`` days). Such a card reads BUY
+    with a z-score on the SELL side of the mean (CGB-10s20s30s, 2026-12-25: held LONG, scanner z
+    -1.2); without this note it looks like a wrong-signed candidate."""
+    try:
+        if style != 'mr':
+            return {}
+        ot = results.get('open_trade') or {}
+        if str(ot.get('status', '')).upper() != 'OPEN':
+            return {}
+        sig = float(results['composite_signal_ts'].dropna().iloc[-1])   # engine frame: LONG on negative
+        exit_z = float(results['exit_z'])
+        past = sig >= -exit_z if state == 'BUY' else sig <= exit_z
+        if not past:
+            return {}
+        from .backtest_state import _TENOR_PRESET
+        min_hold = int(_TENOR_PRESET['min_hold'])
+        held = int(ot.get('days_held') or 0)
+        if held >= min_hold:
+            return {}
+        return {'past_target': True, 'min_hold_days': min_hold, 'days_held': held,
+                'signal_now': sig, 'entry_z_bt': ot.get('entry_z')}
+    except Exception:
+        return {}
 
 
 def mr_stop_target_bp(instrument_id: str) -> Optional[tuple[float, float]]:

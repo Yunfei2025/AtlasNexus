@@ -399,6 +399,16 @@ def register_scan_callbacks(app) -> None:
                         style={'backgroundColor': THEME['success'], 'color': '#000', 'fontSize': '9px',
                                'fontWeight': 'bold', 'padding': '1px 5px', 'borderRadius': '3px',
                                'marginLeft': '6px', 'verticalAlign': 'middle', 'cursor': 'help'}))
+                elif row.get('past_target') is True:
+                    right_cluster.append(html.Span(
+                        'PAST TARGET',
+                        title=(f"The backtest holds this trade (day {row.get('days_held', '?')}) and its signal has already "
+                               f"crossed the target, but exits are only allowed after {row.get('min_hold_days', '?')} days. "
+                               f"The z-score shown is today's (opposite side of the mean), not the entry's - "
+                               f"not a new entry; it exits when the minimum hold is met."),
+                        style={'backgroundColor': THEME['warning'], 'color': '#000', 'fontSize': '9px',
+                               'fontWeight': 'bold', 'padding': '1px 5px', 'borderRadius': '3px',
+                               'marginLeft': '6px', 'verticalAlign': 'middle', 'cursor': 'help'}))
                 elif row.get('held') is True:
                     _pnl = row.get('open_pnl')
                     try:
