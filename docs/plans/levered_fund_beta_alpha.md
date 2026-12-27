@@ -323,3 +323,79 @@ fairer estimate.
 - 43 names, one universe, one set of saved params. The NCDRepo7d result is large enough not to depend
   on these details; the order within the middle of the list could change.
 - The script was a one-off in the session scratchpad and is not kept in the repo.
+
+---
+
+## 8. Hedge-fund mode: Sharpe and a 5% return target (2026-12-27)
+
+Replaces a first rough estimate that scaled the whole beta book. That was wrong: about 75% of beta's
+return is the credit sleeve, which a levered fund cannot lever (100% haircut on LGB/NCD/MTN).
+
+### 8.1 Method (one-off, scratchpad; no repo or `../input` file changed)
+
+- **Beta, rates only:** the Portfolio backtest (`run_historical_allocation`, factor scaling,
+  2021-01-04 to 2026-12-24, 10 bn) re-run with the credit factors removed (IRDL/IRSL/IRCV.CN only). Cache
+  write disabled. Its excess over FR007 cash is taken as the futures/IRS version of the same risk, scaled
+  by s. At s = 1: DV01 4.5 MM per bp (4.5 bp of NAV), gross 5.6 bn, futures margin about 140 MM.
+- **Alpha:** each of the 43 pooled names re-run with `run_instrument_backtest` (lookback 2520). The
+  weighted sum matches the saved pooled book (daily correlation 0.986). Every leg is charged:
+  - long cash bonds: haircut as capital (CGB 2%, CDB 5%, LGB/NCD/MTN 100%), the financed part
+    (1 − haircut) against the cap, plus repo at FR007 + 10 bp;
+  - IRS initial margin from `estimate_margin_mm`;
+  - CGB 2/5/10/30Y legs moved to TS/TF/T/TL, in the futures variant (margin 0.5/1.2/2/3.5%);
+  - legs DV01-neutral, both directions averaged, and used only on days the name is in a trade.
+- **Hedge-fund limits:** capital (haircuts + margins, beta included) ≤ 70% of NAV, and
+  (NAV + repo borrowing) / NAV ≤ 2.0, both at the 95th percentile of daily use. Derivatives count by
+  margin only. Alpha scale k is set to the largest value both limits allow.
+- **Rule-based name cut, no P&L ranking:** names with an LGB, NCD or MTN leg are dropped (9 names, 36% of
+  pooled weight). NCD/MTN shorts cannot be borrowed, and their long legs need full capital.
+
+### 8.2 Results (Sharpe on excess over FR007; full sample 2021-26, holdout 2025-26)
+
+| Book | Return | Excess | Vol | Sharpe | Max DD | Sharpe 2025-26 |
+|---|---|---|---|---|---|---|
+| Platform today: beta credit+rates fully paid, alpha 20% margin share (119 bn notional) | 4.9% | 2.9% | 0.9% | **3.22** | −0.9% | 2.48 |
+| Beta credit+rates, alone | 3.4% | 1.4% | 0.7% | 1.96 | −1.3% | 1.02 |
+| Beta rates only, alone (s = 1) | 3.5% | 1.6% | 1.2% | 1.28 | −1.2% | 0.99 |
+| Alpha, hedge-fund rules, CGB legs in futures (k = 0.62, alone) | 2.8% | 0.8% | 0.4% | 2.20 | −0.2% | 1.81 |
+| **Hedge fund at 5%: rates beta s = 1.85 + alpha k = 0.62** | 5.6% | 3.7% | 2.3% | **1.59** | −2.3% | |
+| Same 5% target judged on 2025-26 only: s = 2.7 | 5.3% | 3.7% | 3.2% | | −3.5% | **1.16** |
+
+Alpha capacity (at k = 1, the pooled size):
+
+| Alpha variant | p95 capital | p95 financed | Binding limit | k | Alpha excess on NAV |
+|---|---|---|---|---|---|
+| All 43 names, cash bonds | 20.9 bn | 24.2 bn | capital (NCD at 100%) | 0.34 | 0.62% |
+| Drop LGB/NCD/MTN names, cash bonds | 1.0 bn | 22.4 bn | leverage cap | 0.45 | 0.57% |
+| Drop LGB/NCD/MTN names, CGB legs in futures | 1.1 bn | 16.2 bn | leverage cap | 0.62 | 0.81% |
+
+### 8.3 Reading
+
+1. **Sharpe roughly halves: 3.2 → 1.6 (holdout 2.5 → 1.2).** Three causes, in order:
+   - the credit sleeve goes, and it was the high-Sharpe beta (1.96 vs 1.28 for rates);
+   - alpha shrinks from 119 bn notional to about 53 bn (k 0.62 × 64% of the weight × 133 bn), so its
+     excess falls from about 1.6% to 0.8% of NAV;
+   - **the return has to come from levering the weakest part:** rates beta at Sharpe 1.3 (1.0 in
+     2025-26). The more s grows, the closer book Sharpe gets to rates beta's own.
+2. **5% is reachable under margin-only counting.** It needs rates DV01 of about **8 bp of NAV per bp**,
+   about 1.9× today's rates book, at vol 2.3% and max DD 2.3%. On 2025-26 performance it needs about
+   12 bp of NAV per bp, vol 3.2% and DD 3.5%.
+3. **Margin is not what binds:** capital use at 5% is about 9% of NAV (beta margin 0.26 bn + alpha
+   0.65 bn). The 200% asset cap binds on alpha's financed long bonds. Rates beta is limited only by how
+   much risk you accept.
+4. **10% (§1) is a stretch:** it needs s ≈ 5 (DV01 about 23 bp of NAV per bp), vol about 6% and DD
+   about 7%. On 2025-26 performance, s ≈ 7 and vol about 8%, at Sharpe about 1.1-1.4.
+
+### 8.4 Caveats
+
+- **Futures counted by notional:** at s = 1.85 that is 10.4 bn plus 10 bn of alpha repo, over the cap.
+  Then 5% is not reachable with this alpha size: alpha would have to give up the room.
+- **Short-sale proceeds:** they are assumed not to count as assets. If they do, alpha room roughly halves.
+- **Futures implementation:** the rates beta backtest trades cash bonds. Basis, roll, CTD switches and
+  1Y CGB (no future) are not modelled. Linear scaling ignores impact costs at 2-3× size.
+- **Leg approximations:** legs use standard durations and an average of both directions. IRS margin is
+  the platform proxy. The holdout is only 2 years.
+- **Rates beta edge:** it is the IRDL trend floor (memory: CN book audit). It is the one strategy the
+  fund would be levering, so its robustness is the real question.
+
+Script: `levered.py`, plus `run_beta.py` and `run_alpha.py`, in the session scratchpad (not kept in the repo).
