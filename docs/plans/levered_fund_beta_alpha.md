@@ -41,14 +41,20 @@ counterparty terms:**
 |---|---|---|
 | CGB | 2% | 10 bp |
 | CDB | 5% | 10 bp |
-| LGB | 10% | 15 bp |
-| NCD | 10% | 20 bp |
-| MTN (AAA) | 25%, often not accepted | 40 bp |
+| LGB | **100% (user, 2026-12-27): not financeable, full capital** | n/a |
+| NCD | **100% (user, 2026-12-27): not financeable, full capital** | n/a |
+| MTN | **100% (user, 2026-12-27): not financeable, full capital** | n/a |
 | Futures margin | TS 0.5%, TF 1.2%, T 2%, TL 3.5% | — |
 
 ### 2.1 Beta book: funded carry
 
 ROE if levered = f + (y − f) / haircut. This is carry only, with no roll-down or price moves.
+
+**Correction 2026-12-27:** LGB, NCD and MTN carry a 100% haircut, so they cannot be levered. The
+"ROE repo-levered" and "Funding" columns below, and the funding-spread rows, were computed with the old
+10/10/25% assumption and **do not apply to these three**. For them ROE = yield (the "fully paid" column),
+the benchmark is FR007 cash, and the funded-carry gate is the plain FR007 gate. Only CGB (2%) and CDB (5%)
+can still be levered.
 
 | Asset | Notional MM | Yield | Funding | Carry vs funding | ROE fully paid | ROE repo-levered |
 |---|---|---|---|---|---|---|
@@ -67,8 +73,9 @@ ROE if levered = f + (y − f) / haircut. This is carry only, with no roll-down 
   short-end carry gate applied to funding cost instead of FR007.
 - Only LGB 10Y, CDB 10Y and CGB have positive funded carry. CGB duration is the cheapest to lever, but
   futures do it with no balance sheet.
-- The beta book uses 7.57 bn of equity fully paid. Repo-financed, the same positions need 1.13 bn.
-  DV01 is 2.40 bp of NAV per bp.
+- The beta book uses 7.57 bn of equity fully paid. With LGB/NCD/MTN at 100%, repo-financing helps only
+  CGB and CDB (~0.67 bn of notional); the other ~6.9 bn stays fully paid, so beta equity is still about
+  6.9 bn (69% of NAV), not 1.13 bn. DV01 is 2.40 bp of NAV per bp.
 
 ### 2.2 Alpha book: what the margin model hides
 
@@ -107,8 +114,11 @@ on model margin.
 1. **Today's combined book is not feasible for a 200%-capped product.** The alpha bond spreads alone put
    about 2× NAV of long cash bonds on balance sheet. They also need 19.7 bn of borrowed bonds. The margin
    model counts neither.
-2. **Equity is not the binding constraint. Balance sheet is.** Once positions are repo-financed, equity
-   use falls to about 20% of NAV. What runs out is room under the cap, then borrow and funding lines.
+2. **~~Equity is not the binding constraint.~~ Revised 2026-12-27:** the 20% equity figure assumed repo
+   on LGB/NCD/MTN. At 100% haircut, every LGB/NCD/MTN long is fully paid, so for those lines equity binds
+   as in the unlevered book, and the balance sheet cap binds only for CGB/CDB. Equity use in §2.4 and the
+   alpha rows (907 MM, 2,034 MM, 2,037 MM) are understated. Redo with the leg split before relying on
+   them: any alpha trade with an LGB or NCD long leg (LGBCGB-*, NCDRepo7d-*) needs full notional.
 3. **The beta credit sleeve is negative carry after funding.** NCD and MTN should not be levered at
    today's spreads. A levered fund's beta book would be mostly rates via futures and IRS, plus a small
    funded LGB/CDB carry sleeve.
@@ -135,7 +145,8 @@ on model margin.
   with the instrument that has the lowest balance-sheet and equity cost.
 - Spread and carry beta (CRDL/CRSL) in cash bonds **only where funded carry > margin**:
   yield − (FR007 + collateral spread) − haircut × cost of equity.
-- NCD and MTN: held fully paid only (if at all), size-capped, gated on funded carry.
+- LGB, NCD and MTN: **fully paid only (100% haircut, user 2026-12-27)**, size-capped, gated on FR007
+  carry. No leverage on these three; leverage comes from CGB/CDB cash, futures and IRS.
 - Sized to a **NAV volatility target**, not to a notional.
 
 ### 3.3 Alpha book (levered mode)
@@ -192,12 +203,13 @@ Each should run without a forced sale:
 
 ## 5. Open questions (need the user / counterparties)
 
-- Real haircuts and funding spreads by collateral and counterparty. Does the fund have interbank access,
+- LGB/NCD/MTN haircut is fixed at 100% (user). Real haircuts and funding spreads for CGB/CDB by counterparty. Does the fund have interbank access,
   or only exchange repo with standard-bond conversion ratios?
 - How compliance counts futures and IRS against the 200% cap (margin, or notional exposure?).
 - Bond borrow: available size, fee, and collateral terms for CDB/LGB/CGB short legs.
 - Target NAV volatility and maximum drawdown for the levered product.
-- Whether MTN/NCD stay in the levered book at all, or only in an unlevered mandate.
+- Whether MTN/NCD stay in the levered book at all, or only in an unlevered mandate. At 100% they are
+  not a balance-sheet issue but a capital one: the 4 NCDRepo7d long legs (§7) now cost full notional.
 
 ## 6. Caveats on the diagnostic
 
