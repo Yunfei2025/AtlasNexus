@@ -66,7 +66,7 @@ def _now() -> pd.Timestamp:
     return pd.Timestamp.now().floor('s')
 
 
-def load() -> pd.DataFrame:
+def load(raw: bool = False) -> pd.DataFrame:
     try:
         df = pd.read_csv(LEDGER_FILE, dtype={'code': str, 'note': str, 'source': str, 'kind': str, 'ref': str})
     except (FileNotFoundError, pd.errors.EmptyDataError):
@@ -77,6 +77,12 @@ def load() -> pd.DataFrame:
     df['code'] = df['code'].map(canon)          # older rows may carry the hyphenated labels
     df['as_of'] = pd.to_datetime(df['as_of'], format='ISO8601')
     df['logged'] = pd.to_datetime(df['logged'], format='ISO8601')
+    # Export date migrations retain the original audit rows but remove them
+    # from replay. Markers and replacements are appended in the same batch.
+    if not raw:
+        superseded = set(df.loc[df['kind'] == 'supersede', 'note'])
+        df = df[(df['kind'] != 'supersede') &
+                ~((df['source'] == 'confirmation') & df['ref'].isin(superseded))].copy()
     # bonds booked under their name move to the code given in bond_codes.xlsx (the file itself is not rewritten).
     # A snapshot's 0 for the old name is dropped so that it cannot overwrite the code's own figure.
     names = name_codes()

@@ -15,6 +15,7 @@ import warnings
 import pandas as pd
 
 from settings.paths import DIR_INPUT
+from utils.pickle_compat import read_pickle_compat
 from web.tabs.alpha.data.duration import _tenor_to_duration
 from .books.swap_close import freshest_daily_closes
 
@@ -31,7 +32,7 @@ def _bond_marks() -> dict[str, tuple[float, float]]:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore')
-                bi = pd.read_pickle(str(DIR_INPUT / f'{btype}-InstrumentInfo.pkl'))
+                bi = read_pickle_compat(DIR_INPUT / f'{btype}-InstrumentInfo.pkl')
             y = pd.to_numeric(bi['收盘收益率(%)'], errors='coerce')
             d = pd.to_numeric(bi['修正久期'], errors='coerce')
         except Exception:

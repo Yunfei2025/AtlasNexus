@@ -80,14 +80,13 @@ def bond_typer(code_map: dict | None = None, names: dict | None = None, info: di
 
 
 def load_bond_typer():
-    import pandas as pd
-
     from settings.paths import DIR_INPUT
+    from utils.pickle_compat import read_pickle_compat
     from . import holdings_ledger as ledger, inventory_files as files
     info = {}
     for kind, table in (('CGB', 'TBond'), ('CDB', 'CBond'), ('LGB', 'LBond')):
         try:
-            info[kind] = set(pd.read_pickle(DIR_INPUT / f'{table}-InstrumentInfo.pkl').index.astype(str))
+            info[kind] = set(read_pickle_compat(DIR_INPUT / f'{table}-InstrumentInfo.pkl').index.astype(str))
         except Exception:
             info[kind] = set()
     names = {m['code']: m['name'] for m in ledger.manual_map() if m['name']}

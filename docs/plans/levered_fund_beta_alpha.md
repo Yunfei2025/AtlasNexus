@@ -399,3 +399,337 @@ Alpha capacity (at k = 1, the pooled size):
   fund would be levering, so its robustness is the real question.
 
 Script: `levered.py`, plus `run_beta.py` and `run_alpha.py`, in the session scratchpad (not kept in the repo).
+
+
+today's note:
+Inspect funding and leverage
+
+Inspect portfolio and tickets
+
+Read skill [python-fact-grounded-coding](file:///c%3A/Users/cmbc/.vscode/extensions/ms-python.vscode-pylance-2026.4.1/skills/python-fact-grounded-coding/SKILL.md?vscodeLinkType%3Dskill)
+
+Read memory [](file:///c%3A/Users/cmbc/AppData/Roaming/Code/User/workspaceStorage/e2db4b68b86219987cee91bc684b4281/GitHub.copilot-chat/memory-tool/memories/repo/atlasnexus-runtime.md)
+
+Read memory [](file:///c%3A/Users/cmbc/AppData/Roaming/Code/User/workspaceStorage/e2db4b68b86219987cee91bc684b4281/GitHub.copilot-chat/memory-tool/memories/repo/python-env.md)
+
+Searched codebase for "portfolio summary risk tickets inventory collateral borrows currency FX cross currency hedge onshore offshore switch costs execution", no results
+
+Searched codebase for "beta alpha portfolio optimization risk funding cost capital leverage repo financing foreign exchange FX margin carry budget parameters", no results
+
+Searched for regex `collateral|borrow(s|ing)?|inventory|onshore|offshore|cross.currency|hedge|FX|forex` (`**/{web,portfolio,multiasset,engine,settings}/**`), 200 results
+
+Searched for files matching `**/*{risk,ticket,portfolio,collateral,borrow,currency,hedge}*`, 43 matches
+
+Read memory [](file:///c%3A/Users/cmbc/AppData/Roaming/Code/User/workspaceStorage/e2db4b68b86219987cee91bc684b4281/GitHub.copilot-chat/memory-tool/memories/repo/atlasnexus-runtime.md)
+
+Searched for regex `funding|financ|leverage|\brepo\b|margin|capital|\bfx\b|currency|exchange.rate` (`**/multiasset/**`), 200 results
+
+Searched for regex `funding|financ|leverage|\brepo\b|margin|capital|\bfx\b|currency|exchange.rate` (`**/web/tabs/alpha/**`), 200 results
+
+Searched for regex `funding|financ|leverage|\brepo\b|margin|capital|\bfx\b|currency|exchange.rate` (`**/web/tabs/beta/**`), 200 results
+
+Searched for regex `funding|financ|leverage|\brepo\b|margin|capital|\bfx\b|currency|exchange.rate` (`**/web/tabs/risk/**`), 200 results
+
+Searched for regex `funding|financ|leverage|\brepo\b|margin|capital|\bfx\b|currency|exchange.rate` (`**/portfolio/**`), no results
+
+Searched for regex `funding|financ|leverage|\brepo\b|margin|capital|\bfx\b|currency|exchange.rate` (`**/settings/**`), 25 results
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk)
+
+Searched for regex `onshore|offshore|CNH|CNY.?CNH|cross.currency|cross currency|currency swap|CCS|FXSWAP`, 20 results
+
+Searched for regex `^def |^class |fx_hedge|borrow|collateral|ticket|risk_figures` (`**/web/tabs/risk/*.py`), 200 results
+
+Searched for regex `fxcurve|FXSWAP|fx_curve|FX_CURVE|FXDL|cross.currency` (`**/{data,multiasset,settings,factors,web}/**`), 130 results
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/book)
+
+Searched for files matching `**/*financ*.py`, no matches
+
+Searched for files matching `**/*funding*.py`, 2 matches
+
+Searched for files matching `**/*optimizer*.py`, 2 matches
+
+Searched for regex `^(class |    [A-Z_]*(FUND|CAPITAL|LEVERAGE|MARGIN|BORROW|REPO|FX|DV01|SHORT)[A-Z_]*\s*=)|FUNDING|BORROW|REPO|LEVERAGE|CAPITAL|MARGIN` (`**/multiasset/config.py`), 46 results
+
+Searched for regex `^(def |class )|financing|funding|repo_leverage|margin_rate|capital|netted_trs` (`**/web/tabs/alpha/callbacks/portfolio.py`), 124 results
+
+Searched for regex `funding|financing|margin|capital|borrow|repo|leverage|\bfx\b` (`**/web/tabs/alpha/backtest/*.py`), 137 results
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/book/funding.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/book/fx.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/book/capital.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/config.py#120-120), lines 120 to 300
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/settings/general.py#105-105), lines 105 to 142
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/book/hedge_instruments.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/callbacks/portfolio.py#1-1), lines 1 to 265
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/data/duration.py#1-1), lines 1 to 300
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/book/fx.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/book/funding.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/actual_dv01.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/borrow.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/short_substitution.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/risk_loader.py#160-160), lines 160 to 245
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/beta/callbacks/portfolio_run/_fx_hedge.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/tickets.py)
+
+Searched for regex `funding_cost|financing_cost|TRS_SPREAD|trs_spread|funding_hurdle|funding_bp|financing_bp|repo_rate` (`**/web/tabs/alpha/**`), no results
+
+Searched for regex `funding_cost|financing_cost|TRS_SPREAD|trs_spread|funding_hurdle|funding_bp|financing_bp|repo_rate` (`**/curves/**`), 8 results
+
+Searched for regex `^(def |class )|_IRDL_FUNDING|funding_cost|load_funding_rate` (`**/multiasset/factor_backtest.py`), 47 results
+
+Searched for regex `^(def |class )|funding|capital|dv01|leverage|\bfx\b` (`**/multiasset/factor_optimizer.py`), 103 results
+
+Searched for regex `funding|financ|leverage|capital|margin|\bfx\b|\brepo\b` (`**/web/tabs/beta/callbacks/portfolio_run/**`), 150 results
+
+Searched for regex `funding|financ|capital|margin|alpha_margin_share|\bfx\b` (`**/web/tabs/risk/*combo*.py`), no results
+
+Searched for regex `ALPHA_TRS_SPREAD_BP|ALPHA_CARRY_GATE_ENABLED|BORROW_COST` (`**/*.py`), 100 results
+
+Searched for regex `^def |short_sub|executable|net_pos|gross_pos|capital|fx|FX` (`**/web/tabs/risk/dashboard.py`), 62 results
+
+Searched for regex `^def |risk_figures|build_risk_positions|actual_grid|executable|short_sub|Gross|Net` (`**/web/tabs/risk/{callbacks,charts,layout}.py`), 130 results
+
+Searched for regex `fx_hedge_ticket|fx_ticket|fx_overlay|benchmark_hurdle_daily|short_bond_borrow_cost_daily` (`**/{multiasset,web}/**`), no results
+
+Searched for regex `FXSWAP|fxswap|fx-swap|macro-px|MacroConfig|FX[ _]*=` (`**/{data,curves,settings,scripts,multiasset}/**`), 16 results
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/tickets_page.py#208-208), lines 208 to 410
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/inventory_files.py#1-1), lines 1 to 75
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/factor_backtest.py#135-135), lines 135 to 245
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/retrieve.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/callbacks/portfolio.py#580-580), lines 580 to 1010
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/factor_backtest.py#136-136), lines 136 to 315
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/curves/calibration/tenor_carry.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/curves/generators/stat.py#1080-1080), lines 1080 to 1155
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/callbacks/backtest_state.py#30-30), lines 30 to 105
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/callbacks/backtest_tab.py#1435-1435), lines 1435 to 1590
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/callbacks/backtest_tab.py#1690-1690), lines 1690 to 1900
+
+Searched for regex `fx_hedge_ticket|fx_ticket|fx_overlay|benchmark_hurdle_daily|short_bond_borrow_cost_daily`, 49 results
+
+Searched for regex `MacroConfig|FXSWAP|fxswap|MacroTicker|MacroSymbol`, 5 results
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/tickets_page.py#1-1), lines 1 to 48
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/config.py#190-190), lines 190 to 245
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/data.py#390-390), lines 390 to 585
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/data.py#350-350), lines 350 to 430
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/settings/wind.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/dashboard.py#53-53), lines 53 to 205
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/dashboard.py#385-385), lines 385 to 495
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/beta/layouts/portfolio.py#305-305), lines 305 to 345
+
+Searched for regex `USDCNY.IB|FXSWAP|fxswap|fxswap|FXSwap`, 13 results
+
+Searched for regex `SHORT_BOND_BORROW_COST_BP|SWAP.*COST|TRANSACTION_COST|SLIPPAGE|BORROW_COST` (`**/{multiasset,settings}/**`), 6 results
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/data.py#430-430), lines 430 to 562
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/holdings_ledger.py#1-1), lines 1 to 34
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/inventory_files.py#595-595), lines 595 to 658
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/tickets_page.py#490-490), lines 490 to 577
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/beta/callbacks/backtest_hist/orchestrator.py#670-670), lines 670 to 740
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/beta/callbacks/portfolio_run/register.py#235-235), lines 235 to 270
+
+Searched for regex `funding|financ|borrow|FR007|margin|capital` (`**/web/tabs/alpha/callbacks/backtest_tab.py`), 108 results
+
+Searched for regex `alpha_margin_share|summary-combo-total-capital|cash_benchmark|funding_hurdle` (`**/web/**`), 38 results
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/beta/callbacks/backtest_hist/orchestrator.py#560-560), lines 560 to 710
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/borrow.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/book/pnl.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/callbacks/scan_callbacks.py#835-835), lines 835 to 900
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/settings/fixed_income.py#88-88), lines 88 to 115
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/layouts.py#398-398), lines 398 to 420
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/tickets_page.py#38-38), lines 38 to 70
+
+Searched for regex `compute_turnover_and_tx_cost|TX_COST|TRANSACTION_COST|TX_COST_BPS|transaction.cost|fx.*cost`, 80 results
+
+Searched for regex `macro-px.pkl|Macro.*TICKER|MACRO_TICKERS|MACRO_SYMBOLS|retrieveMacro` (`**/{factors,data}/**`), 6 results
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/config.py#255-255), lines 255 to 286
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/factors/config/__init__.py#465-465), lines 465 to 535
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/curves/utils/loader.py#100-100), lines 100 to 160
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/inventory_files.py#35-35), lines 35 to 65
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/layouts.py#515-515), lines 515 to 570
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/beta/callbacks/backtest_hist/orchestrator.py#785-785), lines 785 to 835
+
+Searched for regex `funding|financ|borrow|\brepo\b` (`**/web/tabs/risk/books/combination.py`), 5 results
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/books/combination.py#1-1), lines 1 to 100
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/books/combination.py#245-245), lines 245 to 425
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/charts.py#370-370), lines 370 to 445
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/beta/callbacks/portfolio_run/_run_analysis.py#247-247), lines 247 to 330
+
+Searched for regex `def compute_turnover_and_tx_cost|TX_COST_BP|fx_ov.net_forward` (`**/web/tabs/beta/callbacks/backtest_hist/**`), 11 results
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/config.py#246-246), lines 246 to 255
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/book/hedge_instruments.py#1-1), lines 1 to 90
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/factors/utils/retrieve.py#38-38), lines 38 to 66
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/short_caps.py)
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/settings/liquidity.py#130-130), lines 130 to 142
+
+Searched for regex `FXDL|FX exposure|currency exposure|foreign exchange|fx_hedge|fx_overlay|USDCNY` (`**/web/tabs/risk/**`), 1 result
+
+Searched for regex `load_carry_roll_timeseries|CarryRoll3mSell|CarryRoll3m` (`**/web/tabs/alpha/data/**`), 10 results
+
+Searched for regex `MAX_MARGIN_UTILIZATION|SUGGESTED_SPLIT_TICK|margin_ratio|borrow|financing` (`**/web/tabs/risk/books/combination.py`), 47 results
+
+Searched for regex `def negative_carry_mask_daily|CARRY_GATE|load_funding_rate` (`**/multiasset/book/sizing.py`), 14 results
+
+Searched for files matching `**/test*{funding,capital,margin,fx,combination,tenor_carry}*.py`, 9 matches
+
+Searched for regex `(?i)repo|funding|financing|margin|leverage|\bfx\b` (`**/engine/schema.py`), no results
+
+Searched for regex `def retrieveCNBDTS|WindConfig.FX|FXSWAP|['"]fxswap['"]|['"]fx['"]` (`**/curves/utils/retrieve.py`), 1 result
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/data/duration.py#510-510), lines 510 to 570
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/books/combination.py#438-438), lines 438 to 462
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/callbacks/portfolio.py#330-330), lines 330 to 352
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/risk/dashboard.py#228-228), lines 228 to 255
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/beta/callbacks/portfolio_run/register.py#245-245), lines 245 to 267
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/web/tabs/alpha/data/loaders.py#699-699), lines 699 to 766
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/multiasset/factor_optimizer.py#126-126), lines 126 to 160
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/settings/futures.py#17-17), lines 17 to 38
+
+Read [](file:///d%3A/AtlasNexus/bin-v4.0/curves/utils/retrieve.py#307-307), lines 307 to 385
+
+Read memory [](file:///c%3A/Users/cmbc/AppData/Roaming/Code/User/workspaceStorage/e2db4b68b86219987cee91bc684b4281/GitHub.copilot-chat/memory-tool/memories/repo/atlasnexus-runtime.md)
+
+Read [](file:///c%3A/Users/cmbc/AppData/Roaming/Code/User/workspaceStorage/e2db4b68b86219987cee91bc684b4281/GitHub.copilot-chat/chat-session-resources/309f5dc1-23d3-4aec-bf0d-f75c8cd77767/call_23f9091251bf483a8343c95da430b983__vscode-1798420297515/content.txt)
+
+I would design this as a **funding and reporting profile**, not merely an onshore/offshore display switch. The trading signals can remain shared, but funding, FX hedging, capital constraints and P&L must change with the selected account.
+
+## 1. Define account profiles
+
+| Setting | Onshore profile | Offshore profile |
+|---|---|---|
+| Base/reporting currency | CNY | USD |
+| Available funding | Equity cash, eligible CNY repo | USD cash/borrowing, FX swap; repo only where permitted |
+| Bond settlement | Onshore CNY | Depends on access and custody route |
+| FX risk | CNY exposure to foreign assets | CNY/CNH exposure to Chinese assets and liabilities |
+| Constraints | Repo eligibility, haircut, limits | Same, plus FX, conversion, custody and access constraints |
+
+These are **configurable profiles**, not assumptions that every offshore account can repo onshore bonds or transfer CNH freely. Fund-specific legal and operational access must be verified.
+
+Each profile should specify its own capital, counterparties, borrowing spreads, eligible collateral, haircuts, liquidity buffer, hedge policy and limits. Switching profiles should **not overwrite another account’s holdings, ledger or approved tickets**.
+
+## 2. Add a funding choice for each position
+
+For eligible Alpha and Beta bond longs, support:
+
+- **Cash-funded**
+- **Repo-funded**
+- **USD-funded through FX swap**, where available
+- **Mixed funding**, such as repo for the eligible portion and cash for the haircut
+
+The system should compare the **executable, tenor-matched all-in costs**, but not automatically select the cheapest route if it breaches liquidity, collateral or access limits. Under our illustrative quotes, swapped USD funding is about **0.69% CNH-equivalent**, versus indicative **1.35% overnight repo**; that comparison must be refreshed with actual quotes and spreads.
+
+For each repo position, record principal, collateral, haircut, rate, counterparty, start and maturity dates, and rollover assumptions. Collateral cannot be pledged twice.
+
+## 3. Calculate the FX hedge from the whole balance sheet
+
+For an offshore account, calculate currency exposure from **assets, cash, repo and other liabilities, and existing FX derivatives**. Then generate a hedge for the desired residual exposure—not automatically for the gross bond notional.
+
+For example, a CNY bond funded partly by a CNY repo liability has less net CNY exposure than an otherwise identical fully USD-funded bond. The FX swap used to obtain funding is itself a derivative and must be included in the exposure calculation and marked to market.
+
+Support configurable hedge ratios, maturities and rebalancing thresholds. Keep **CNY and CNH distinct**, including conversion and basis costs where relevant.
+
+## 4. Change P&L and risk consistently
+
+Introduce one shared cash-flow model for live portfolios and backtests:
+
+**Bond P&L + cash interest − repo/borrow interest − USD funding interest + FX/forward P&L − transaction costs.**
+
+The exact components depend on the selected funding route. **Do not additionally subtract a synthetic CNH funding rate if its USD loan interest and FX-swap cash flows are already included**; that would double-count the same financing.
+
+Show by Alpha, Beta and combined book:
+
+- Gross and net DV01, leverage and committed capital
+- Repo principal, haircut cash and unencumbered collateral
+- Funding by currency and maturity; rollover and margin-call requirements
+- Gross and net CNY/CNH exposure, hedge notional and forward maturity
+- Gross carry, financing, FX hedge P&L/cost and net carry
+
+Stress repo-rate rises, increased haircuts, failed rollover, FX moves, FX-swap basis changes and collateral price falls. Missing or stale funding/FX quotes should produce a **visible warning and block an executable recommendation**, not silently become zero.
+
+## 5. Changes needed in the current system
+
+The existing code is a useful starting point, but it is **not yet a complete funding switch**:
+
+- Beta already has capital and funding calculations, but its main funding hurdle is used for Sharpe rather than uniformly deducted from P&L: Beta funding.
+- Alpha currently uses a **TRS margin model**; its physical repo leverage setting is inactive. Repo and TRS must be separate execution/funding models: Alpha portfolio sizing.
+- The existing FX overlay assumes a fixed hedge and does not model observed cross-currency basis: FX overlay.
+- Summary already tracks holdings, borrows and collateral, but that operational data is not yet a unified financing ledger feeding both optimizers: inventory import and borrow checks.
+
+## Recommended implementation order
+
+1. **Profiles and market-data inputs:** account settings, executable funding quotes, spot/forwards, provenance and freshness.
+2. **Read-only comparison:** calculate cash, repo and swapped-USD financing side by side for existing positions; reconcile to manual examples.
+3. **Risk and backtest integration:** common cash-flow accounting, hedge exposure, stresses and historical point-in-time inputs.
+4. **Optimization and tickets:** apply funding/collateral constraints to Alpha and Beta sizing, then produce advisory repo and FX tickets.
+5. **Operational approval:** only enable execution after account access, collateral and reconciliation controls are verified.
+
+The key design decision is to **separate the investment decision from the funding decision**, then evaluate both together under the selected account’s constraints. No changes were made to the system yet.

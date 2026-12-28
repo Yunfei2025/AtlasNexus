@@ -56,3 +56,37 @@ def test_bond_types():
     f = A.bond_typer({'X.IB': 'NCD1Y'}, {'Y.IB': '26四川债85', 'Z.IB': '26超长特别国债06'}, {'CDB': {'260210.IB'}})
     got = [f(c) for c in ('X.IB', 'Y.IB', 'Z.IB', '260210.IB', '2600006.IB', '112604058.IB', 'MTN3Y', 'CGB-10Y', '26浙江26')]
     assert got == ['NCD', 'LGB', 'CGB', 'CDB', 'CGB', 'NCD', 'Other bonds', 'CGB', 'LGB']
+
+
+def test_actual_grid_loads_cross_version_bond_info(tmp_path, monkeypatch):
+    from settings import paths
+    from web.tabs.risk import holdings_ledger, ticket_prices, tickets
+
+    info = pd.DataFrame({'收盘收益率(%)': [1.623], '修正久期': [8.6647],
+                         '到期日': pd.to_datetime(['2036-07-08'])}, index=['260210.IB'])
+    info.to_pickle(tmp_path / 'CBond-InstrumentInfo.pkl')
+    monkeypatch.setattr(paths, 'DIR_INPUT', tmp_path)
+    monkeypatch.setattr(ticket_prices, 'DIR_INPUT', tmp_path)
+    monkeypatch.setattr(F, 'code_to_instrument', lambda: {})
+    monkeypatch.setattr(holdings_ledger, 'manual_map', lambda: [])
+    monkeypatch.setattr(tickets, '_load_state', lambda: {'260210.IB': {'holding': 760.0}})
+    monkeypatch.setattr(F, 'load_futures_dv01', lambda: {})
+    monkeypatch.setattr(pd, 'read_pickle', lambda *_args, **_kwargs: (_ for _ in ()).throw(NotImplementedError()))
+
+    pos = _pos()
+    pos['bond_type'] = A.load_bond_typer()
+    grid, skipped = A.load_actual_grid(pos)
+    assert '260210.IB' not in skipped
+    assert grid['10Y']['CDB'] == pytest.approx(760 * 8.6647e-4, abs=1e-4)
+
+
+def test_bond_typer_loads_cross_version_info(tmp_path, monkeypatch):
+    from settings import paths
+    from web.tabs.risk import holdings_ledger
+
+    pd.DataFrame(index=['999999.IB']).to_pickle(tmp_path / 'CBond-InstrumentInfo.pkl')
+    monkeypatch.setattr(paths, 'DIR_INPUT', tmp_path)
+    monkeypatch.setattr(F, 'code_to_instrument', lambda: {})
+    monkeypatch.setattr(holdings_ledger, 'manual_map', lambda: [])
+    monkeypatch.setattr(pd, 'read_pickle', lambda *_args, **_kwargs: (_ for _ in ()).throw(NotImplementedError()))
+    assert A.load_bond_typer()('999999.IB') == 'CDB'

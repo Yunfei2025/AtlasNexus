@@ -17,10 +17,9 @@ The workbook may also use the internal system's own layout, translated on read (
 (10k CNY/bp, sign opposite to the app's, so x -10) and codes like "CNR007_IRS 1Y" / "SHIB3M_IRS 1Y"; Borrows with the collateral on the borrow row
 (``collateral``, ``face_mm_co``). Bare bond codes (260210) get ``.IB``.
 
-Reading is repeatable: every trade and snapshot line carries a key, and a line already in the ledger is skipped, so
-you can keep appending to the same files and press the button again. Rules for dates (trade-date basis): a snapshot
-date without a time is the END of that trading day (it contains that day's trades), so the next day's trades add to
-it; a trade date without a time falls during that day. Put a time on a snapshot taken during the day.
+Reading is repeatable: every trade and snapshot line carries a key, and a line already in the ledger is skipped.
+A date-only snapshot is opening inventory. Broker exports use 发单日 plus 清算速度 calendar days as their effective
+date, at noon; 成交日 is retained only to identify legacy ledger rows. Put a time on an intraday snapshot.
 """
 
 from __future__ import annotations
@@ -72,7 +71,6 @@ _DATE = re.compile(r'^(\d{4})[-/.]?(\d{1,2})[-/.]?(\d{1,2})$')
 _TIME = re.compile(r'^\d{1,2}:\d{2}(:\d{2})?$')
 _CODE = re.compile(r'^[0-9A-Za-z_\-]+\.[A-Za-z]{2,3}$')
 _MIDDAY = pd.Timedelta(hours=12)
-_DAY_END = pd.Timedelta(hours=23, minutes=59)   # a snapshot dated without a time = close of that day
 _FUT_CODE = re.compile(r'^(TS|TF|TL|T)\d{4}(\.CFE)?$', re.IGNORECASE)   # bond futures, rows of the Swaps sheet
 
 
@@ -118,7 +116,10 @@ def _date(v) -> pd.Timestamp | None:
     if isinstance(v, str):
         m = _DATE.match(v)
         if m:
-            return pd.Timestamp(int(m[1]), int(m[2]), int(m[3]))
+            try:
+                return pd.Timestamp(int(m[1]), int(m[2]), int(m[3]))
+            except ValueError:
+                return None
     try:
         t = pd.Timestamp(v)
     except (ValueError, TypeError):
@@ -226,8 +227,8 @@ def make_template(path: Path = WORKBOOK, labels: list[str] | None = None, bonds:
         'Bonds: your bond inventory from the internal system. instrument = the curve label a bond belongs to (LGB10Y, '
         'NCD1Y, MTN3Y), several rows may share one: NCD1Y / 112604058.IB and NCD1Y / 112604055.IB. Leave it blank for '
         'CGB / CDB bonds. A label with no code books the total on the label. notional_mm: long +, short -. open_ytm (%) is used for '
-        'the P&L. Type as_of once: it applies to the rows below the date. A date with no time = close of that trading day '
-        '(contains that day\'s trades; the next day\'s trades add to it); add a time for a snapshot taken during the day. It is the whole bond book: a bond or label '
+        'the P&L. Type as_of once: it applies to the rows below the date. A date with no time = opening of that day '
+        '(that day\'s trades add to it); add a time for a snapshot taken during the day. It is the whole bond book: a bond or label '
         'not listed (or with no notional) is 0 from that date.',
         'Swaps: DV01 per contract from the internal system, e.g. FR007S5Y.IR 100. dv01_k in k CNY/bp, receive fixed '
         'positive. It is the whole table for that index (FR007 / SHIBOR 3M): a tenor left blank or missing counts as 0. '
@@ -672,9 +673,25 @@ _NCD_BANKS = {'工商银行': '02', '农业银行': '03', '中国银行': '04', 
               '中信银行': '08', '浦发银行': '09', '兴业银行': '10', '华夏银行': '18', '广发银行': '20'}
 _NCD_NAME = re.compile(r'^(\d{2})(.+?)CD(\d{3})$')
 NEW_NCD_LABEL = 'NCD1Y'          # a new NCD from a trade is assumed 1Y until the Bonds sheet says otherwise
-_TRADE_COLS = {'broker': '经纪商', 'id': '经纪单号', 'when': '成交日', 'bond': '债券信息', 'side': '方向',
+_TRADE_COLS = {'broker': '经纪商', 'id': '经纪单号', 'when': '成交日', 'order_date': '发单日',
+               'speed': '清算速度', 'bond': '债券信息', 'side': '方向',
                'price': '成交价', 'qty': '成交量(万)', 'cpty': '对手方机构', 'status': '状态'}
 _CANCELLED = ('撤', '取消', '作废', '删除')
+
+
+def _export_execution_date(order_date, speed):
+    """Effective date from the order date and a non-negative calendar-day offset."""
+    day, speed = _date(order_date), _clean(speed)
+    if day is None or speed is None:
+        return None
+    text = str(speed).strip().upper()
+    match = re.fullmatch(r'(?:T\s*)?\+?(\d+)(?:\.0+)?', text)
+    if not match:
+        return None
+    try:
+        return day.normalize() + pd.Timedelta(days=int(match[1])) + _MIDDAY
+    except (OverflowError, ValueError):
+        return None
 
 
 def _learn_ncd_banks(names: dict[str, str]) -> dict[str, str]:
@@ -733,19 +750,34 @@ def _trades_from_exports(files_: list[Path], names: dict[str, str], banks: dict[
             if any(w in str(g('status') or '') for w in _CANCELLED):
                 continue
             side = str(g('side') or '').strip().lower()
-            when, qty = _date(g('when')), _num(g('qty'))
-            if side not in (_BUY | _SELL) or when is None or qty is None or qty <= 0:
-                problems.append(f'{line}: needs 成交日, 方向 (买入/卖出) and a positive 成交量(万), skipped')
+            when, qty = _export_execution_date(g('order_date'), g('speed')), _num(g('qty'))
+            if when is None:
+                problems.append(f'{line}: needs a valid 发单日 and non-negative 清算速度, skipped')
+                continue
+            if side not in (_BUY | _SELL) or qty is None or qty <= 0:
+                problems.append(f'{line}: needs 方向 (买入/卖出) and a positive 成交量(万), skipped')
                 continue
             code, how = resolve_name(g('bond'), names, banks)
             if how == 'ncd':
                 new_ncd.add(code)
             elif how == 'name':
                 problems.append(f'{line}: no code for "{code}", booked under the name - add its code to {ledger.NAME_MAP_FILE.name}')
-            if when == when.normalize():
-                when = when + _MIDDAY
             tid = f'{g("broker") or ""}-{g("id")}' if g('id') is not None else None
             trade = _trade(when, side, code, qty / 100.0, _num(g('price')), g('cpty'), '', tid, f.name)
+            # A broker can reuse a deal ID on another order date. Do not use
+            # the filename: exports can overlap and contain the same fill.
+            order_day = _date(g('order_date')).normalize()
+            identity = _trade(order_day + _MIDDAY, side, code, qty / 100.0, _num(g('price')),
+                              g('cpty'), '', tid, f.name)['key']
+            trade['key'] = f'E|v2|{order_day:%Y-%m-%d}|{identity}'
+            old_when = _date(g('when'))
+            if old_when is not None and old_when == old_when.normalize():
+                old_when += _MIDDAY
+            trade['legacy_when'] = old_when
+            trade['legacy_key'] = f'T|id|{tid}' if tid else None
+            if not tid and old_when is not None:
+                trade['legacy_key'] = _trade(old_when, side, code, qty / 100.0, _num(g('price')),
+                                             g('cpty'), '', None, f.name)['key']
             if tid:
                 prior = seen_export_ids.get(trade['key'])
                 payload = (trade['when'], trade['code'], trade['qty'], trade['price'])
@@ -847,10 +879,54 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
                 trades.append(x)
     res.warnings += problems
 
-    # snapshots first, then trades (the ledger replays by time, so the order of writing does not matter)
+    # Reconcile trades first so a whole-book snapshot also sees pre-snapshot
+    # trades in newly discovered exports, even for bonds omitted from the sheet.
     before = ledger.instrument_totals(ledger.holdings(df, mapping=mapping), mapping)
     have = ledger.known_refs(df)
-    booked = _booked(df)
+    counts: dict[str, int] = {}
+    new_ev = []
+    superseded: set[str] = set()
+    for t in sorted(trades, key=lambda x: x['when']):
+        n = counts[t['key']] = counts.get(t['key'], 0) + 1
+        ref = f'{t["key"]}#{n}'
+        if ref in have:
+            prior = df[df['ref'] == ref]
+            if len(prior) != 1 or any(r.as_of != t['when'] or r.code != t['code'] or
+                                      abs(float(r.qty) - t['qty']) > 1e-4 for r in prior.itertuples()):
+                res.warnings.append(f'{t["src"]}: already-booked trade {ref} has changed; review the ledger')
+            res.skipped_trades += 1
+            continue
+        legacy_key = t.get('legacy_key')
+        if legacy_key:
+            old = df[(df['source'] == 'confirmation') & (df['kind'] == 'delta') &
+                     df['ref'].str.startswith(legacy_key + '#') & ~df['ref'].isin(superseded)]
+            old_when = t.get('legacy_when')
+            same_time = old[old['as_of'] == old_when] if old_when is not None else old
+            matches = same_time[(same_time['code'] == ledger.canon(t['code'])) &
+                                ((same_time['qty'].astype(float) - t['qty']).abs() <= 1e-4) &
+                                same_time['note'].str.match(r'^[^\s]+\.xlsx(?:\s|$)', case=False)]
+            if old_when is None and len(old):
+                res.warnings.append(f'{t["src"]}: cannot reconcile existing trade {legacy_key} without its original 成交日')
+                continue
+            if len(same_time) and len(matches) == 0:
+                res.warnings.append(f'{t["src"]}: existing trade {legacy_key} has conflicting details; review the ledger')
+                continue
+            if len(matches):
+                original = matches.iloc[0]
+                # Suppressing a shared ref would remove multiple audit rows.
+                if (df['ref'] == original['ref']).sum() != 1:
+                    res.warnings.append(f'{t["src"]}: ambiguous legacy trade {legacy_key}; review the ledger')
+                    continue
+                superseded.add(original['ref'])
+                new_ev.append({'source': 'migration', 'kind': 'supersede', 'code': original['code'], 'qty': 0,
+                               'as_of': original['as_of'], 'note': original['ref'],
+                               'ref': 'X|' + original['ref']})
+        px = f' @ {t["price"]:g}' if t['price'] is not None else ''
+        new_ev.append({'source': 'confirmation', 'kind': 'delta', 'code': t['code'], 'qty': t['qty'], 'as_of': t['when'],
+                       'note': f'{t["src"]}{px} {t["cpty"]} {t["note"]}'.strip(), 'ref': ref})
+    ledger.append(new_ev)
+    trade_ev = [e for e in new_ev if e['kind'] == 'delta']
+    res.new_trades = len(trade_ev)
     for as_of in sorted(snaps):
         # the Bonds sheet is the whole bond book (the user's rule, 2026-12-08): a bond or curve label the app holds
         # at that time but the sheet does not list is 0
@@ -896,24 +972,10 @@ def import_files(state: dict, workbook: Path = WORKBOOK, confirm: Path = CONFIRM
         ledger.apply_snapshot({c: round(d / swap_dv01_k_per_mm(c), 4) for c, d in todo.items()}, as_of,
                               note='SwapDV01 (notional of the standard contract)')
         res.swap_lines += len(todo)
-    counts: dict[str, int] = {}
-    new_ev = []
-    for t in sorted(trades, key=lambda x: x['when']):
-        n = counts[t['key']] = counts.get(t['key'], 0) + 1   # identical lines are separate fills: key#1, key#2
-        ref = f'{t["key"]}#{n}'
-        if ref in have:
-            res.skipped_trades += 1
-            continue
-        px = f' @ {t["price"]:g}' if t['price'] is not None else ''
-        new_ev.append({'source': 'confirmation', 'kind': 'delta', 'code': t['code'], 'qty': t['qty'], 'as_of': t['when'],
-                       'note': f'{t["src"]}{px} {t["cpty"]} {t["note"]}'.strip(), 'ref': ref})
-    ledger.append(new_ev)
-    res.new_trades = len(new_ev)
-
     # trades the app already booked itself the same day (Held / typed Holding) may now be counted twice
     app_src = {'package_fill', 'ticket_fill', 'manual_adj'}
     warned: set = set()
-    for e in new_ev:
+    for e in trade_ev:
         day = pd.Timestamp(e['as_of']).normalize()
         same = df[(df['code'] == e['code']) & df['source'].isin(app_src) & (df['as_of'].dt.normalize() == day)]
         if len(same) and abs(same['qty'].sum()) > 1e-9 and (e['code'], day) not in warned:
