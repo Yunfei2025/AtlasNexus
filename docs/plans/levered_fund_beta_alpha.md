@@ -16,9 +16,15 @@ today), `beta_book_exposure_vs_capital.md` (risk vs capital in the beta backtest
 - **Alpha is capped by the 200% asset limit, not by margin.** Its repo-financed long bonds hit the limit
   at about 0.6× today's pooled size. Margin use is only about 9% of NAV.
 - **10% needs vol of about 6-8%** and drawdowns of about 7%.
-- **Best fix found: keep the credit sleeve, fully paid, in the idle capital.** Bought with the fund's
-  own cash, it adds nothing to the asset cap. Sharpe at 5% rises from 1.6 to 2.1 (2025-26: 1.2 → 1.4),
-  using about 66% of NAV as capital (§3.3).
+- **Two fixes recover most of the loss (§3.3):**
+  - **Keep the credit sleeve, fully paid, in the idle capital.** Bought with the fund's own cash, it adds
+    nothing to the asset cap.
+  - **Add foreign rates (US/DE/JP/UK) to the levered rates book through futures.** They have almost no
+    correlation with CN rates.
+
+  Together, Sharpe at 5% is **2.8** (2025-26: **1.65**), against 3.2 (2.5) today and 1.6 (1.2) without the
+  fixes. That needs about 70% of NAV as capital, foreign futures access (an offshore account, §8), and
+  margin-only cap counting. Commodities hurt and are rejected.
 - **One app, two accounts is feasible:** pick the account on the cover page, one server per account,
   with shared market data and per-account books (§8).
 - **Decisions that change the answer:** how compliance counts futures and IRS against the cap, and
@@ -119,7 +125,32 @@ alpha/both about 0.1.
 | Swap spreads scaled up separately (margin-bound, no balance sheet) | Swap book Sharpe 0.92 (0.60 in 2025-26): no better than levering rates | no |
 | Alpha bond names re-weighted by risk per unit of repo (top half) | Sharpe 2.28 → 1.48 | no |
 | Vol-targeted rates sleeve (20-120 day windows) | Full sample 1.28 → 1.29-1.33, deeper DD; better only in 2025-26 | not robust |
-| Foreign rates (US/DE/JP/UK) and commodity factor sleeves via futures | No saved factor signals: needs an Individual Factors run first | **untested, next** |
+| **Foreign rates (US/DE/JP/UK) added to CN rates** | Rates book alone 1.28 → 1.66 (2025-26: 0.99 → 1.14), vol 1.22% → 0.85%; at 5% with credit: **2.80** (1.65) | **adopt, if accessible** |
+| Commodity factor sleeves (11 CMDL factors) | Commodities alone Sharpe −1.19; CN rates + commodities 0.12 | no |
+
+**Best mix found: credit fully paid + CN and foreign rates in futures + alpha.**
+
+| 5% target | Rates scale | Gross rates futures | Capital used | Vol | Max DD | Sharpe |
+|---|---|---|---|---|---|---|
+| Full sample | ×1.35 | 1.8× NAV | 69% NAV | 1.3% | −1.1% | **2.80** |
+| Sized on 2025-26 results | ×2.6 | 3.4× NAV | 73% NAV | 2.3% | −1.6% | **1.65** |
+
+How the foreign test was run (2026-12-29):
+- the 23 factors were trained with the Individual Factors walk-forward (default settings: train 12 months,
+  IC 0.05, top 8, continuous sizing, MR blend on);
+- the training and both beta runs used a copy of `../input` in the scratchpad, and the real files were
+  checked unchanged;
+- a CN-rates control on the copy reproduced the earlier Sharpe exactly (1.348).
+
+Caveats for foreign rates:
+- **Access:** an onshore CN fund normally cannot trade UST/Bund/JGB/Gilt futures. This needs the offshore
+  account (§8) or a QDII route.
+- **Size:** the book is long and short at once, so gross notional is large (1.3× NAV per ×1). That only
+  works if futures count by margin.
+- **FX:** the backtest holds FX-hedged bonds, while futures carry FX only on margin and P&L. Hedge cost
+  and margin assumptions (2.5%) need checking.
+- **Commodities:** rejected at the default model settings. The FX/CMDL discrete-sizing override was not
+  tried here.
 
 Other untested sources of return, each using margin rather than balance sheet:
 - treasury futures basis / IRR (`tl_cash_carry_basis_trading.md`);
@@ -175,8 +206,9 @@ Caveats for the credit sleeve:
    carry from the futures desk and `tl_cash_carry_basis_trading.md`.
 7. **Alpha leg substitution:** CGB legs to futures, the name cut, and a borrow check.
 8. **Combination under constraints and stress panel** (§4).
-9. **Foreign rates and commodity sleeves:** generate their factor signals (Individual Factors writes
-   `factor-backtest.pkl`, so run it on a copy of `../input` first), then re-test §3.3.
+9. **Foreign rates in the live book:** train and save the foreign factor signals (Individual Factors,
+   which writes `factor-backtest.pkl`), add US/DE/JP/UK IRDL/IRSL/IRCV to the rates pool in levered mode,
+   and map them to UST/Bund/JGB/Gilt futures, once offshore access is confirmed.
 10. **Accounts (§8)**, if the offshore account goes ahead.
 
 ## 6. Open questions
@@ -188,6 +220,7 @@ Caveats for the credit sleeve:
 - Real CGB/CDB haircuts and repo spreads. Interbank access, or exchange repo only?
 - Bond borrow: size, fee and collateral terms for CGB/CDB short legs.
 - Target NAV vol and maximum drawdown.
+- Foreign futures access: offshore account or QDII? Margins and FX hedge cost for UST/Bund/JGB/Gilt.
 - Cash buffer for margin calls: how much of NAV must stay in cash (sets the credit sleeve's size).
 
 ## 7. Method and caveats
