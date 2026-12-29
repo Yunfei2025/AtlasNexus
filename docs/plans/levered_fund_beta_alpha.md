@@ -25,6 +25,10 @@ today), `beta_book_exposure_vs_capital.md` (risk vs capital in the beta backtest
   Together, Sharpe at 5% is **2.8** (2025-26: **1.65**), against 3.2 (2.5) today and 1.6 (1.2) without the
   fixes. That needs about 70% of NAV as capital, foreign futures access (an offshore account, §8), and
   margin-only cap counting. Commodities hurt and are rejected.
+- **An offshore USD fund is not under the 200% cap, a CN rule (§9).** Bound instead by capital and a vol
+  target, alpha can run at 1-1.5× today's pooled size. Sharpe at the same target is then about
+  **3.0-3.15** (2025-26: 1.8-2.0), back to today's level. That assumes onshore repo access or bank TRS,
+  and it puts total assets at 2.6-3.4× NAV.
 - **One app, two accounts is feasible:** pick the account on the cover page, one server per account,
   with shared market data and per-account books (§8).
 - **Decisions that change the answer:** how compliance counts futures and IRS against the cap, and
@@ -41,6 +45,13 @@ A private or closed-end product works under four limits instead:
 
 1. **Asset cap:** total assets / net assets ≤ **200%** (140% for an open-ended public fund). Gross
    assets = NAV + repo borrowing. Futures and IRS are assumed to count by margin only (**to confirm**).
+   - **Source:** the 2018 CN asset-management rules (资管新规, art. 20), repeated for private securities
+     funds in the 2023 AMAC operating guidelines. It applies to onshore CN products only.
+   - **What it means:** a 10 bn fund may hold at most 20 bn of assets, so it may borrow at most 10 bn by
+     repo. Bonds bought with the fund's own cash keep the ratio at 100%. Each bond bought with repo
+     money adds an asset and a liability, so the ratio rises above 100% while NAV stays the same.
+   - **Why it binds here:** alpha's curve trades are long repo-financed bonds against short legs, so
+     they use balance sheet even though their net risk is small.
 2. **Capital = haircut, not notional:** a repo-financed bond ties up haircut × notional of equity.
 3. **Funding depends on the collateral.**
 4. **Shorts need borrowed bonds,** usually against pledged longs. NCD and MTN can hardly be borrowed.
@@ -210,6 +221,8 @@ Caveats for the credit sleeve:
    which writes `factor-backtest.pkl`), add US/DE/JP/UK IRDL/IRSL/IRCV to the rates pool in levered mode,
    and map them to UST/Bund/JGB/Gilt futures, once offshore access is confirmed.
 10. **Accounts (§8)**, if the offshore account goes ahead.
+11. **USD offshore fund (§9):** confirm access routes and financing first (§9.3), then re-run §9.2
+    with real terms and a USD hurdle.
 
 ## 6. Open questions
 
@@ -222,6 +235,8 @@ Caveats for the credit sleeve:
 - Target NAV vol and maximum drawdown.
 - Foreign futures access: offshore account or QDII? Margins and FX hedge cost for UST/Bund/JGB/Gilt.
 - Cash buffer for margin calls: how much of NAV must stay in cash (sets the credit sleeve's size).
+- Offshore fund: its leverage limit (prime broker, offering documents, investors) and its route to
+  onshore repo, bond borrowing, CFFEX futures and FR007 IRS (§9.3).
 
 ## 7. Method and caveats
 
@@ -305,3 +320,108 @@ That is small enough to route through one helper, `account_path(name)`.
   - alpha uses a TRS margin model, and its repo setting is inactive;
   - the FX overlay has no cross-currency basis;
   - the inventory is not a financing ledger.
+
+---
+
+## 9. A USD offshore fund
+
+The same books run from an offshore fund (Cayman or HK, for example) with a USD NAV. Two things change:
+the leverage rule and the access routes.
+
+### 9.1 What limits leverage offshore
+
+The 200% cap (§2) is a CN rule for onshore products, and an offshore fund is not under it. Its limits
+are instead:
+- the margin and haircuts its prime broker and banks charge;
+- the leverage limit in its offering documents;
+- a VaR or vol limit agreed with investors.
+
+So the binding limit becomes capital (haircuts plus margins plus fully paid holdings) and vol, not
+balance sheet.
+
+### 9.2 Test: no asset cap (2026-12-29)
+
+Method: as in §3.3, but with no cap on (NAV + repo) / NAV.
+- **Limits:** capital ≤ 70% of NAV, and the excess-return target.
+- **Search:** alpha scale k is free. For each k, the search picks the credit scale (≤ 0.65) and the
+  rates scale with the best Sharpe that meets the target.
+- **Financing:** alpha's financed long bonds pay FR007 + 10 bp (onshore repo access). §9.3 tests 50 bp,
+  a bank TRS.
+- **Rates:** the rates book is CN + foreign rates in futures.
+- **2025-26:** sized separately, as before.
+
+Target excess 3.7% (5% total at FR007 1.3%):
+
+| Alpha scale k | Total assets / NAV | Alpha notional / NAV | Credit | Rates | Capital | Vol | Max DD | Sharpe | Sharpe 2025-26 |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.62 (CN cap, §3.3) | 2.0× | 8× | 0.65 | 1.40 | 69% | 1.4% | −1.1% | 2.74 | 1.60 |
+| 1.0 (today's pooled size) | 2.6× | 13× | 0.60 | 1.10 | 67% | 1.2% | −1.0% | 3.03 | 1.77 |
+| **1.5** | 3.4× | 20× | 0.55 | 0.70 | 67% | 1.2% | −1.1% | **3.15** | **2.01** |
+| 2.0 | 4.3× | 27× | 0.45 | 0.30 | 62% | 1.3% | −1.2% | 2.85 | 2.21 |
+| 3.0 | 5.9× | 40× | 0.40 | 0 | 67% | 1.9% | −1.6% | 2.46 | 2.19 |
+
+(The k = 0.62 row is 2.74, not 2.80 as in §3.3, because the 10 bp repo spread is now charged.)
+
+Read-across:
+- **About k = 1-1.5 is best.** Past that, alpha's capital crowds out the credit sleeve, and the book's
+  Sharpe moves towards alpha's own (2.2; 1.8 in 2025-26).
+- **Sensitivities (Sharpe, 2025-26 in brackets):**
+
+  | Case | k = 1.0 | k = 1.5 | k = 2.0 |
+  |---|---|---|---|
+  | Base (above) | 3.03 (1.77) | 3.15 (2.01) | 2.85 (2.21) |
+  | Alpha financed at FR007 + 50 bp (bank TRS) | 2.65 (1.55) | 2.69 (1.64) | 2.55 (1.70) |
+  | Higher target: excess 5% (about SOFR + 5%), vol 1.7-2.0% | 2.58 (1.56) | 2.91 (1.72) | 3.03 (1.89) |
+  | CN rates only, no foreign | 2.42 (1.56) | 2.74 (1.79) | 2.74 (2.03) |
+
+- **Financing cost matters most:** at 50 bp, alpha's own Sharpe falls from 2.2 to 1.6.
+- **Foreign rates still help, but less.** Without the cap, a larger alpha book does part of their job.
+
+Caveats:
+- **Beyond tested size:** k > 1 is larger than the alpha book has ever been tested at, and market
+  impact is not modelled.
+- **Overfitting:** alpha's 2.2 Sharpe partly reflects saved parameters chosen on the same history.
+- **TRS margin:** assumed equal to the repo haircut.
+- **Currency:** results are in CNY over FR007. For a USD fund, the levered positions' excess carries over
+  almost unchanged, because only their P&L and margin need an FX hedge. The fully paid credit sleeve's
+  excess changes by the gap between FR007 and the CNH implied rate, which is not modelled (§9.3).
+
+### 9.3 Things to settle and ideas not yet tested
+
+**Access and financing (these decide whether §9.2 holds):**
+- **Route into CN rates:** Bond Connect, CIBM Direct, QFII, or a mix.
+- **Onshore repo and bond borrowing:** whether the fund can do them. Without them, alpha's bond legs come
+  through bank TRS, priced at the 50 bp row above. Alpha already sizes on a TRS-margin basis, so the
+  model fits that route.
+- **CFFEX bond futures:** whether a foreign fund may trade them. That decides whether CGB legs can move
+  to futures (§3.1).
+- **FR007 IRS:** these can come through Swap Connect.
+
+**USD base:**
+- **Hurdle:** SOFR replaces FR007, and results are reported in USD.
+- **Credit sleeve, hedged to USD:** it earns its yield minus the CNH implied rate, over SOFR. Test it
+  with USDCNH forward-point history. The app has SOFR but not forward points, and its FX carry is a rate
+  differential (`multiasset/data.py`).
+- **FX hedge:** taken from the whole balance sheet (§8.4). Keep CNY and CNH apart.
+
+**Return sources (untested):**
+- **Alpha on foreign curves:** the alpha engine's curve spreads and flies on UST/SOFR, Bund/€STR and JGB,
+  in futures and swaps. They use margin, not balance sheet. This has the largest upside and is the
+  largest piece of work. It needs curve and spread data per market, and no per-market tuning.
+- **Onshore/offshore basis:** CNH implied yield against FR007/Shibor. Only a firm with both accounts can
+  trade it.
+- **Commodities with discrete sizing:** still untried (§3.3).
+
+**Operations:**
+- **Time zones:** foreign futures signals arrive the next CN morning. That is consistent with the T+1
+  default.
+- **Live data:** check whether Wind's foreign-futures coverage is good enough, or whether a broker feed
+  is needed.
+- **Agreements and admin:** multi-currency margin, ISDA/CSA agreements, and an administrator's daily NAV.
+- **Tax:** whether foreign investors are still exempt from CN withholding tax and VAT on bond interest,
+  and until when (to confirm).
+
+**Investor terms:**
+- **Redemptions:** monthly redemptions with notice set the days-to-unwind limit (LGB/MTN liquidity).
+- **Target:** a USD RV or macro fund usually targets SOFR + 4-6% at 4-8% vol. Above about 2% vol the
+  book here is rates-heavy, so the higher-target row in §9.2 is the one to watch.
