@@ -16,6 +16,11 @@ today), `beta_book_exposure_vs_capital.md` (risk vs capital in the beta backtest
 - **Alpha is capped by the 200% asset limit, not by margin.** Its repo-financed long bonds hit the limit
   at about 0.6× today's pooled size. Margin use is only about 9% of NAV.
 - **10% needs vol of about 6-8%** and drawdowns of about 7%.
+- **Best fix found: keep the credit sleeve, fully paid, in the idle capital.** Bought with the fund's
+  own cash, it adds nothing to the asset cap. Sharpe at 5% rises from 1.6 to 2.1 (2025-26: 1.2 → 1.4),
+  using about 66% of NAV as capital (§3.3).
+- **One app, two accounts is feasible:** pick the account on the cover page, one server per account,
+  with shared market data and per-account books (§8).
 - **Decisions that change the answer:** how compliance counts futures and IRS against the cap, and
   whether the rates-beta edge (the IRDL trend floor) holds when levered.
 
@@ -88,9 +93,44 @@ spreads use no balance sheet, but each has a weak Sharpe (0.04-0.65).
 | CDB10Y | 0.1 bn | 1.62% | +23 bp over repo cost | yes (5%) |
 | CN10Y / CN20Y | 0.5 / 0.1 bn | 1.54% / 1.95% | +15 / +56 bp over repo cost | yes (2%), or futures |
 
-Held fully paid, the sleeve's carry is positive but small. It ties up about 69% of NAV in capital for
-about 1% of NAV a year. In a fund targeting 5%+, that capital is better used as margin and haircut for
-levered positions.
+Held fully paid, the sleeve's carry is positive but small: the backtest credit-only book earns 1.4% a year
+over cash at Sharpe 2.2 (1.2 in 2025-26). It ties up capital, but the levered fund has capital to spare:
+at 5% the margins use only about 9% of NAV. And a fully paid bond adds nothing to the 200% asset cap.
+So the sleeve should stay, fully paid, sized to the idle capital (§3.3).
+
+### 3.3 Ideas to recover Sharpe (tested 2026-12-29, same method as §7)
+
+Target is 5% total (excess 3.7% over FR007 at 1.3%), alpha at its cap (×0.62).
+
+| Mix | Capital used | Vol | Max DD | Sharpe | Sharpe 2025-26 |
+|---|---|---|---|---|---|
+| Rates ×1.85 + alpha (§3) | 9% NAV | 2.3% | −3.0% | 1.62 | 1.19 |
+| + credit fully paid ×0.25, rates ×1.6 | 31% NAV | 2.1% | −2.5% | 1.79 | 1.28 |
+| + credit fully paid ×0.5, rates ×1.4 | 53% NAV | 1.9% | −2.1% | 1.97 | 1.37 |
+| **+ credit fully paid ×0.65, rates ×1.25** | 66% NAV | 1.8% | −1.9% | **2.10** | **1.44** |
+
+(2025-26 columns need more rates: ×2.65 / 2.45 / 2.25 / 2.1.) Credit/rates daily correlation 0.30;
+alpha/both about 0.1.
+
+| Idea | Result | Verdict |
+|---|---|---|
+| **Credit sleeve fully paid in idle capital** | Sharpe 1.62 → 2.10 (2025-26: 1.19 → 1.44) | **adopt** |
+| CN rates + CDB credit (repo-financeable at 5%) as the levered beta | Sharpe 1.38 vs 1.28 rates-only; uses the asset cap alpha needs | no |
+| Swap spreads scaled up separately (margin-bound, no balance sheet) | Swap book Sharpe 0.92 (0.60 in 2025-26): no better than levering rates | no |
+| Alpha bond names re-weighted by risk per unit of repo (top half) | Sharpe 2.28 → 1.48 | no |
+| Vol-targeted rates sleeve (20-120 day windows) | Full sample 1.28 → 1.29-1.33, deeper DD; better only in 2025-26 | not robust |
+| Foreign rates (US/DE/JP/UK) and commodity factor sleeves via futures | No saved factor signals: needs an Individual Factors run first | **untested, next** |
+
+Other untested sources of return, each using margin rather than balance sheet:
+- treasury futures basis / IRR (`tl_cash_carry_basis_trading.md`);
+- CGB curve trades as futures inter-contract spreads;
+- the Futures Desk intraday book (small at the 300k margin cap).
+
+Caveats for the credit sleeve:
+- it is long-only and long duration (DV01 about 2 bp of NAV per bp at ×1);
+- LGB/MTN liquidity is thin (memory: LGB 10Y/30Y only);
+- at 66% of NAV the cash buffer for margin calls is smaller;
+- its 2025-26 Sharpe is 1.2, half the full sample's.
 
 ## 4. Target design (levered mode)
 
@@ -102,9 +142,10 @@ levered positions.
   - days to unwind ≤ limit.
 
   This replaces the alpha-margin-share slider.
-- **Beta:** IRDL/IRSL/IRCV.CN targets are filled with TS/TF/T/TL and FR007 IRS as main instruments,
-  sized to the NAV vol target. Credit is off by default, or a small capped sleeve that is fully paid
-  and gated on FR007.
+- **Beta, rates:** IRDL/IRSL/IRCV.CN targets are filled with TS/TF/T/TL and FR007 IRS as main
+  instruments, sized to the NAV vol target.
+- **Beta, credit:** a fully paid sleeve sized to the capital left after margins and a cash buffer
+  (about 50-65% of NAV), gated on FR007 carry. No repo on LGB/NCD/MTN.
 - **Alpha:**
   - keep pooled risk parity with the 20% swap budget;
   - drop names with an LGB, NCD or MTN leg;
@@ -134,6 +175,9 @@ levered positions.
    carry from the futures desk and `tl_cash_carry_basis_trading.md`.
 7. **Alpha leg substitution:** CGB legs to futures, the name cut, and a borrow check.
 8. **Combination under constraints and stress panel** (§4).
+9. **Foreign rates and commodity sleeves:** generate their factor signals (Individual Factors writes
+   `factor-backtest.pkl`, so run it on a copy of `../input` first), then re-test §3.3.
+10. **Accounts (§8)**, if the offshore account goes ahead.
 
 ## 6. Open questions
 
@@ -144,7 +188,7 @@ levered positions.
 - Real CGB/CDB haircuts and repo spreads. Interbank access, or exchange repo only?
 - Bond borrow: size, fee and collateral terms for CGB/CDB short legs.
 - Target NAV vol and maximum drawdown.
-- Whether LGB/NCD/MTN go to a separate unlevered mandate.
+- Cash buffer for margin calls: how much of NAV must stay in cash (sets the credit sleeve's size).
 
 ## 7. Method and caveats
 
@@ -167,15 +211,54 @@ levered positions.
 
 ---
 
-## Appendix: onshore / offshore funding profiles (note added 2026-12-28, not yet analysed)
+## 8. Onshore and offshore accounts in one app
 
-A separate idea from another session: treat funding as a per-account **profile**, not a display switch.
-Signals stay shared; funding, FX hedging, capital limits and P&L change with the account.
+**Yes, it is possible.** The signals and market data are the same for both; only the account's books,
+capital rules and funding differ. The question is where the account is chosen.
 
-- **Profiles:** onshore (CNY base: equity cash, eligible CNY repo) and offshore (USD base: USD cash or
-  borrowing, FX swap, repo only where permitted). Each has its own capital, counterparties, eligible
-  collateral, haircuts, limits and hedge policy. Switching must not overwrite another account's
-  holdings, ledger or tickets.
+### 8.1 What is shared and what is per account
+
+| Shared (one copy) | Per account |
+|---|---|
+| Market data, curves, spreads (`../database`, `*-cvpx.pkl`, `*-spds.pkl`) | Account profile: base currency, NAV, haircuts, funding, cap rule, allowed instruments |
+| Factor signals and models (`factor-backtest.pkl`, `models/`) | Beta/alpha books (`beta_book_positions.parquet`, `alpha_book_positions.parquet`, `summary_*_portfolio.parquet`) |
+| Alpha saved params (`alpha_params/`) | Tickets and inventory (`ticket_book.json`, `inventory/`) |
+| Futures Desk bar cache and approvals | Saved backtest results (capital- and mode-dependent) |
+| EOD pipeline (`runs/`) | Desk sizing (`desk_settings.json`), capital defaults (`settings/general.py`) |
+
+The per-account files are read or written in about 70 places in about 30 files (count of 2026-12-29).
+That is small enough to route through one helper, `account_path(name)`.
+
+### 8.2 Recommended: choose the account at launch, one server per account
+
+- `python main.py daily-web --account onshore` (port 8080) and `--account offshore` (port 8082);
+  `FI_ACCOUNT` does the same.
+- Per-account files move to `../input/accounts/<id>/`. `onshore` starts as a copy of today's files, so
+  nothing changes for the current setup.
+- **Cover page (`web/assets/cover.html`):** one card per configured account, read from
+  `../input/accounts/*.json`, each linking to its server. With one account it goes straight in, so two
+  accounts are **not required at entry**.
+- **Header:** the account name and base currency in a fixed colour on every page, so a ticket is never
+  raised in the wrong account.
+- **Why a server per account, not a toggle inside one server:** paths are fixed when the app starts
+  (`DIR_INPUT` is imported in about 140 files). Background threads (Futures Desk live runner,
+  scheduler) are global, not per browser tab. A toggle would need every loader to take an account
+  argument, and one missed call would write one account's tickets into the other. A URL-based switch
+  (`/dashboard/onshore/`) can come later, once all per-account paths go through `account_path`.
+
+### 8.3 Things to settle
+
+- **Shared jobs run once:** the Wind live runner, EOD market steps and the bar cache should run in one
+  process only. The other account reads them.
+- **Phone app (`/m`):** one per server (port), or an account picker on the phone.
+- **Git sync of `../input`:** the `accounts/` folder syncs too. Secrets stay machine-local
+  (`~/.atlasnexus/`).
+- **Offshore access:** which instruments the account may trade (onshore repo, CFFEX futures, foreign
+  futures) goes in its profile, and is verified with legal and operations. Foreign rates futures are
+  the untested Sharpe idea in §3.3.
+
+### 8.4 Funding profiles within an account (from a note of 2026-12-28, not yet analysed)
+
 - **Funding choice per bond long:** cash, repo, USD via FX swap, or mixed. Compare executable,
   tenor-matched all-in costs within liquidity, collateral and access limits. The note's illustrative
   quotes are about 0.69% CNH-equivalent for swapped USD vs 1.35% for overnight repo; refresh them
@@ -189,9 +272,3 @@ Signals stay shared; funding, FX hedging, capital limits and P&L change with the
   - alpha uses a TRS margin model, and its repo setting is inactive;
   - the FX overlay has no cross-currency basis;
   - the inventory is not a financing ledger.
-- **Order:**
-  1. profiles and quotes;
-  2. read-only funding comparison;
-  3. risk and backtest integration;
-  4. optimiser and tickets;
-  5. operational approval.
