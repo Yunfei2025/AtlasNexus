@@ -18,7 +18,7 @@ from ..data import THEME, ZSCORE_ENTRY_THRESHOLD, TREND_ROUTED_INSTRUMENTS, _get
 from ..scoring import compute_scan_score
 from .backtest_state import backtest_open_direction, short_allowed
 from .core_positions import get_open_core_positions
-from .held_positions import get_open_backtest_positions
+from .held_positions import get_open_backtest_positions, get_sweep_status
 from .helpers import (
     _ALPHA_CORR_COLORSCALE,
     _apply_seasonal_quality_gate,
@@ -553,6 +553,7 @@ def register_scan_callbacks(app) -> None:
                 load_alpha_spreads_snapshot(dir_input=_get_input_dir()), _last_scan['categories'], skip=_core_ids)
         except Exception:
             logger.exception("Open backtest positions failed")
+        _last_scan['pending'] = held_status.get('pending', 0)
         _shown_now = {(str(r.get('spread_type', '') or ''), str(r.get('ID', '') or ''))
                       for rows in (bt_rows, mr_rows, trend_rows, carry_rows, event_rows) for r in rows}
         held_rows = [r for r in held_rows
@@ -565,8 +566,8 @@ def register_scan_callbacks(app) -> None:
         sections = []
         if held_status.get('pending'):
             sections.append(html.Div(
-                f"Open Positions (Backtest): checking {held_status['pending']} instrument(s) in the background"
-                f"{' ...' if held_status.get('running') else ''} -- click Scan again to refresh the list.",
+                f"Checking backtests in the background ({held_status['pending']} instrument(s) left) -- "
+                "this list is not complete yet and fills in by itself.",
                 style={'color': THEME['warning'], 'fontSize': '10px', 'fontStyle': 'italic', 'marginBottom': '8px'}))
         if open_core_cards:
             sections.append(html.Div([
@@ -678,12 +679,28 @@ def register_scan_callbacks(app) -> None:
 
         return table_out, candidate_data, regime_store
 
+    def _progress_text() -> str:
+        s = get_sweep_status()
+        count = f" {s['done']} of {s['total']}" if s.get('running') and s.get('total') else ""
+        return f"Checking backtests...{count} (the list fills in automatically)"
+
+    def _no_rows(message: str, status: str, dismissed_core):
+        """Scan result with no candidate rows. While backtests are still running the message is
+        not final, so only the progress note is shown."""
+        table_out, _, _ = _render_candidates_from_df(pd.DataFrame(), dismissed_core)
+        pending = bool(_last_scan.get('pending'))
+        if not pending:
+            table_out = html.Div([html.Div(message, style={'color': THEME['warning']}), table_out])
+        return table_out, (_progress_text() if pending else status), [], {}, not pending
+
     @app.callback(
         [Output('alpha-candidates-table-container', 'children'),
          Output('alpha-scan-status', 'children'),
          Output('alpha-selected-candidates', 'data'),
-         Output('alpha-regime-store', 'data')],
-        Input('alpha-scan-btn', 'n_clicks'),
+         Output('alpha-regime-store', 'data'),
+         Output('alpha-scan-poll', 'disabled')],
+        [Input('alpha-scan-btn', 'n_clicks'),
+         Input('alpha-scan-ready', 'data')],
         [State('alpha-spread-categories-core', 'value'),
          State('alpha-spread-categories-satellite', 'value'),
          State('alpha-zscore-threshold', 'value'),
@@ -696,12 +713,12 @@ def register_scan_callbacks(app) -> None:
          State('alpha-dismissed-core-store', 'data')],
         prevent_initial_call=True,
     )
-    def scan_candidates(n_clicks, core_categories, satellite_categories, zscore_thd, direction, seasonal_prefilter, seasonal_min_consistency, seasonal_p_thresh, trend_score_min, carry_min_bp, dismissed_core):
+    def scan_candidates(n_clicks, _ready, core_categories, satellite_categories, zscore_thd, direction, seasonal_prefilter, seasonal_min_consistency, seasonal_p_thresh, trend_score_min, carry_min_bp, dismissed_core):
         from .helpers import filter_core_sub_books, resolve_scan_categories
         categories, core_keep = resolve_scan_categories(core_categories, satellite_categories)
         _last_scan['categories'] = list(categories) if categories else None
         if not n_clicks or not categories:
-            return html.Div("Select spread categories and click Scan.", style={'color': THEME['text_sub']}), "", [], {}
+            return html.Div("Select spread categories and click Scan.", style={'color': THEME['text_sub']}), "", [], {}, True
 
         use_seasonal_gate = bool(seasonal_prefilter and 'on' in (seasonal_prefilter or []))
         min_consistency = float(seasonal_min_consistency or 75) / 100.0
@@ -738,7 +755,7 @@ def register_scan_callbacks(app) -> None:
             scanned_time = datetime.now().strftime('%H:%M:%S')
             return (
                 html.Div(f"Scan failed: {exc}", style={'color': THEME['warning']}),
-                f"Scan error at {scanned_time}", [], {},
+                f"Scan error at {scanned_time}", [], {}, True,
             )
 
         scanned_time = datetime.now().strftime('%H:%M:%S')
@@ -750,14 +767,11 @@ def register_scan_callbacks(app) -> None:
         # entry threshold) -- same engine, params and T+1 rule as the Backtest tab.
         df_all, _bt_status = _apply_backtest_driven_rows(df_all, categories, core_keep)
         _last_scan['bt_status'] = _bt_status
-        if _bt_status.get('pending'):
-            scanned_time += f" · backtest check: {_bt_status['pending']} pending, Scan again"
+        _last_scan['pending'] = _bt_status.get('pending', 0)
 
         if df_all.empty:
-            return (
-                html.Div(f"No candidates found (MR rows require composite z ≥ entry_z).", style={'color': THEME['warning']}),
-                f"Scanned at {scanned_time}", [], {},
-            )
+            return _no_rows("No candidates found (MR rows require composite z ≥ entry_z).",
+                            f"Scanned at {scanned_time}", dismissed_core)
 
         if direction in {'buy', 'sell'}:
             target_dir = direction.upper()
@@ -774,10 +788,8 @@ def register_scan_callbacks(app) -> None:
                     df_all = df_all[(is_mr_row & z_s.le(-z_thd)) | ((~is_mr_row) & z_s.lt(0))].copy()
 
         if df_all.empty:
-            return (
-                html.Div("Candidates exist, but none match direction filter.", style={'color': THEME['warning']}),
-                f"Scanned at {scanned_time}", [], {},
-            )
+            return _no_rows("Candidates exist, but none match direction filter.",
+                            f"Scanned at {scanned_time}", dismissed_core)
 
         if 'direction' not in df_all.columns and 'Zscore' in df_all.columns:
             df_all = df_all.copy()
@@ -833,15 +845,10 @@ def register_scan_callbacks(app) -> None:
                 scanned_time += ' · seasonal gate: no current-month data'
 
         if df_all.empty:
-            return (
-                html.Div(
-                    f"No candidates passed the seasonal gate "
-                    f"(consistency≥{min_consistency:.0%}, p<{seas_p_thresh}). "
-                    "Relax the filter or turn it off.",
-                    style={'color': THEME['warning']},
-                ),
-                f"Scanned at {scanned_time}", [], {},
-            )
+            return _no_rows(
+                f"No candidates passed the seasonal gate (consistency≥{min_consistency:.0%}, "
+                f"p<{seas_p_thresh}). Relax the filter or turn it off.",
+                f"Scanned at {scanned_time}", dismissed_core)
 
         if 'score' not in df_all.columns:
             df_all = compute_scan_score(df_all, seasonal_data=_seasonal_data)
@@ -961,10 +968,8 @@ def register_scan_callbacks(app) -> None:
             if _reject.any():
                 df_all = df_all[~_reject].copy()
                 if df_all.empty:
-                    return (
-                        html.Div("All candidates filtered out by breakeven > vol constraint.", style={'color': THEME['warning']}),
-                        f"Filtered at {scanned_time}", [], {},
-                    )
+                    return _no_rows("All candidates filtered out by breakeven > vol constraint.",
+                                    f"Filtered at {scanned_time}", dismissed_core)
 
         # Momentum Zscore filter: for Momentum rows, 'Zscore' IS the pullback
         # z-score (trend_momentum), overwritten from the level Zscore by
@@ -1029,7 +1034,24 @@ def register_scan_callbacks(app) -> None:
             f"[MR={mr_count}, Momentum={trend_count}, Carry={carry_count}, Event-Driven={event_count}]"
         )
 
-        return table_out, status, candidate_data, regime_store
+        pending = bool(_last_scan.get('pending'))
+        if pending:
+            status = f"{_progress_text()} · {len(df_all)} candidates so far"
+        return table_out, status, candidate_data, regime_store, not pending
+
+    @app.callback(
+        [Output('alpha-scan-status', 'children', allow_duplicate=True),
+         Output('alpha-scan-ready', 'data'),
+         Output('alpha-scan-poll', 'disabled', allow_duplicate=True)],
+        Input('alpha-scan-poll', 'n_intervals'),
+        prevent_initial_call=True,
+    )
+    def poll_backtest_sweep(n_intervals):
+        if get_sweep_status().get('running'):
+            return _progress_text(), no_update, no_update
+        # Sweep finished: stop polling and re-run the scan. It turns polling back on if names
+        # outside that sweep (other categories) are still to be checked.
+        return no_update, n_intervals, True
 
     @app.callback(
         [Output('alpha-candidates-table-container', 'children', allow_duplicate=True),

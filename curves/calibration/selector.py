@@ -141,6 +141,11 @@ def extract_yield(env: dict, bond_id: str, date: datetime, price_type: str) -> f
                 return yield_val
                 
     elif price_type == 'close':
+        # The instrument info holds ONE day's valuations. Any other day comes from the stored closes
+        # (env['Close']); reusing today's there flattened the past week and biased the curve vol low.
+        fit_date = valuation_date(env['Def'])
+        if fit_date is not None and pd.Timestamp(date).normalize() != fit_date:
+            return extract_yield(env, bond_id, date, 'hist')
         try:
             return env['Def'].loc[bond_id, '估价收益率:%(中债)']
         except KeyError:
@@ -293,8 +298,10 @@ class RefBondSelector:
 
         # Determine dates to process
         if daily:
-            # Use pandas Timestamp for consistency with DatetimeIndex in price series
-            dates_to_process = [pd.to_datetime(DateConfig.get_date_mappings()['dp']).normalize()]
+            # The day the instrument info (volumes, valuations) belongs to, as a pandas Timestamp
+            # for consistency with DatetimeIndex in price series
+            dates_to_process = [valuation_date(env['Def'])
+                                or pd.to_datetime(DateConfig.get_date_mappings()['dp']).normalize()]
         else:
             px_file = os.path.join(DIR_DATA, f'{bond_type}-px.pkl')
             datelist = loadPKL(px_file)['Close'].index
@@ -474,7 +481,8 @@ class RefBondSelector:
             turnover_ratio = turnover_ratio.replace([np.inf, -np.inf], 0).dropna()
             
             # Create DataFrame structure for compatibility
-            df_turnover = pd.DataFrame(index=[DateConfig.get_date_mappings()['dp'].date()], columns=bonds)
+            day = valuation_date(env['Def']) or DateConfig.get_date_mappings()['dp']
+            df_turnover = pd.DataFrame(index=[day.date()], columns=bonds)
             df_turnover.loc[df_turnover.index[0]] = turnover_ratio
         
         return {
@@ -951,8 +959,20 @@ def compute_spot_term_panels(
         ref_df = pd.concat(ref_series, axis=1).sort_index()
         return ref_df
 
+def valuation_date(bonds):
+    """Day the instrument info's ChinaBond valuations belong to (None for files saved without it)."""
+    if BondConfig.VALUATION_DATE_COL not in bonds.columns:
+        return None
+    day = pd.to_datetime(bonds[BondConfig.VALUATION_DATE_COL]).max()
+    return None if pd.isna(day) else pd.Timestamp(day).normalize()
+
+
 def update_price(df_price, quote0, sen0, bonds, d0):
-    """Update bond pricing data with new quotes and sensitivities."""
+    """Update bond pricing data with new quotes and sensitivities.
+
+    ``d0`` is the valuation date the curve was fitted on, so the fitted yield (ytm_quo) and the close
+    (ytm_act) of one row describe the same day.
+    """
     d0 = pd.Timestamp(d0)
     for k in df_price.keys():
         if not isinstance(df_price[k].index, pd.DatetimeIndex):

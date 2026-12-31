@@ -23,7 +23,7 @@ from multiprocessing import Pool
 PATH = pathlib.Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PATH))
 
-from curves.calibration.selector import update_price
+from curves.calibration.selector import update_price, valuation_date
 from curves.utils.loader import loadCurvePxTS, loadInstrumentDefinition
 from curves.utils.file import updatePKL
 from settings.paths import DIR_INPUT 
@@ -54,6 +54,10 @@ class CreditSpreadGenerator:
         self._env = loadInstrumentDefinition(self.object_type)
         if 'Def' not in self._env or not isinstance(self._env['Def'], pd.DataFrame):
             raise ValueError('Invalid instrument definition loaded for %s' % self.object_type)
+        # Price off the TBond curve of the day these valuations belong to, and file under that day.
+        day = valuation_date(self._env['Def'])
+        if day is not None:
+            self.prev_business_day = day.date()
 
     def load_curve_objects(self) -> None:
         # Curve objects are stored in TBond-cvobj.pkl historically

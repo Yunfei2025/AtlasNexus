@@ -184,10 +184,10 @@ class StatGenerator:
             bond_px = updatePKL({}, os.path.join(DIR_INPUT, f'{btype}-cvpx.pkl'))
             bond_px = {k: (_coerce_date_index(v) if isinstance(v, pd.DataFrame) else v) for k, v in bond_px.items()}
             ref = loadRefData(btype)
-            # curve_objs is keyed by plain datetime.date (see
-            # BondCurveGenerator.save_curve_objects), while self.dp is a
-            # pandas Timestamp -- normalize for the lookup.
-            dp_key = self.dp.date() if hasattr(self.dp, 'date') else self.dp
+            # curve_objs is keyed by plain datetime.date: the valuation date each curve was
+            # fitted on. Take the latest one, and file what it produces under that date.
+            curve_objs = {pd.Timestamp(k).date(): c for k, c in curve_objs.items()}
+            dp_key = max(k for k in curve_objs if k <= self.da.date())
             curve = curve_objs[dp_key]
             # Use full history (not self.start:self.da) so Spread/BondCarry retain
             # all available history for seasonal charting; statAnalysis_BC/_BS
@@ -271,7 +271,7 @@ class StatGenerator:
             spot_dp = curve.fitting()['SpotRate']
             spot_dp.index = [f"{btype}-{t}Y" for t in spot_dp.index]
             clist_ = list(self.spot_ts[btype].columns)
-            self.spot_ts[btype].loc[self.dp, clist_] = spot_dp.loc[clist_]
+            self.spot_ts[btype].loc[pd.Timestamp(dp_key), clist_] = spot_dp.loc[clist_]
             self.spot_ts[btype] = self.spot_ts[btype].astype(float)
 
             curve_data_path = os.path.join(DIR_INPUT, f'{btype}-cvdata.pkl')

@@ -253,6 +253,9 @@ def build_candidates_layout() -> html.Div:
                   'marginBottom': '10px'}),
 
         html.Div(id='alpha-scan-status', style={'color': THEME['text_sub'], 'fontSize': '11px', 'marginBottom': '4px'}),
+        # While a scan waits on the background backtest sweep: poll its progress, then re-render once.
+        dcc.Interval(id='alpha-scan-poll', interval=2000, disabled=True),
+        dcc.Store(id='alpha-scan-ready', storage_type='memory', data=0),
 
         # ── Card 2: Candidates & Correlation Check ──────────────────────────
         html.Div([

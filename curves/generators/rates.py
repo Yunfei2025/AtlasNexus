@@ -64,7 +64,7 @@ _IS_INTERACTIVE = _is_interactive_environment()
 PATH = pathlib.Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PATH))
 
-from curves.calibration.selector import RefBondSelector, compute_spot_term_panels, update_price
+from curves.calibration.selector import RefBondSelector, compute_spot_term_panels, update_price, valuation_date
 from curves.utils.loader import loadCurvePxTS, loadInstrumentDefinition
 from curves.utils.file import updatePKL
 from curves.affine.curve import Curve
@@ -236,8 +236,11 @@ class BondCurveGenerator:
             self.logger.info(f"select_reference_bonds() finished (elapsed {t1-t0:.2f}s)")
             # botr = select_reference_bonds(env, window_range, self.config.bond_type, daily=True, update=False)
             t0 = time.perf_counter()
+            # Stored valuations supply the days before the one in the instrument info.
+            closes = loadCurvePxTS(self.config.bond_type)['ytm_act'].apply(pd.to_numeric, errors='coerce')
+            closes.index = pd.to_datetime(closes.index)
             ref = compute_spot_term_panels(
-                env,
+                {**env, 'Close': closes},
                 window_range,
                 botr,
                 self.config.bond_type,
@@ -392,6 +395,14 @@ class BondCurveGenerator:
             env = self.load_data()
             t1 = time.perf_counter()
             self.logger.info(f"load_data() finished (elapsed {t1-t0:.2f}s)")
+            # The curve is fitted on the valuations in the instrument info, so everything it writes to
+            # history belongs to that day, which is the previous one when run before China publishes.
+            run_date = self.config.calculation_date
+            fit_date = valuation_date(env['Def'])
+            if fit_date is not None:
+                self.config.calculation_date = fit_date
+                self.config.start_date = fit_date - pd.Timedelta(days=7)
+                self.logger.info(f"fitting on valuations of {fit_date:%Y-%m-%d}")
             # get reference bonds
             t0 = time.perf_counter()
             botr, ref = self.get_reference_bonds(env)
@@ -487,7 +498,8 @@ class BondCurveGenerator:
             # build final curve — reuse the 1-month S2 already calibrated in curve0
             # (curve0 uses start0 = dp - months(sigma_window_months); do NOT
             #  re-calibrate from self.config.start_date which is only 7 days)
-            curve = Curve(self.config.calculation_date, self.config.bond_type)
+            # This one prices live quotes, so it is dated the run day.
+            curve = Curve(run_date, self.config.bond_type)
             curve.S2 = curve0.S2
             self._fit_today_factors(curve, df_ref, bond_ref)
             

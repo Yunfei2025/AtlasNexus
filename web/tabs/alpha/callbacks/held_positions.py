@@ -142,6 +142,12 @@ def _worker(todo: list, sig: tuple) -> None:
             _STATE['running'] = False
 
 
+def get_sweep_status() -> dict:
+    """{'running', 'done', 'total'} of the background sweep, without starting one."""
+    with _LOCK:
+        return dict(_STATE)
+
+
 def get_open_backtest_positions(snap: dict, categories: Optional[Iterable[str]] = None,
                                 skip: Optional[set] = None, wait: bool = False,
                                 only_enterable: bool = True) -> tuple[list[dict], dict]:
