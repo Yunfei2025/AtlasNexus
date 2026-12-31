@@ -103,3 +103,19 @@ def load_profiles(input_dir: Path) -> dict:
     for account, profile in profiles.items():
         profile.setdefault('label', account.title())
     return profiles
+
+
+def switch_url(profiles: dict, current: str, scheme: str, host: str, running=is_running) -> str:
+    """Where the header's account label goes: the other account's dashboard, or the cover page ('/') when
+    there is no single other account, its server is off, or it has no address reachable from `host`."""
+    others = [k for k, v in profiles.items() if k != current and v.get('port')]
+    if len(others) != 1 or not running(others[0]):
+        return '/'
+    profile = profiles[others[0]]
+    name = host if host.endswith(']') else host.rsplit(':', 1)[0]
+    public = profile.get('public_urls', {}).get(name)
+    if public:
+        return public.rstrip('/') + '/dashboard/'
+    if name == 'localhost' or name.endswith('.local') or re.fullmatch(r'[0-9.]+|\[.*\]', name):
+        return f"{scheme}://{name}:{profile['port']}/dashboard/"
+    return '/'

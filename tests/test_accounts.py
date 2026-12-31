@@ -136,3 +136,16 @@ def test_shared_work_is_handed_over(tmp_path, monkeypatch):
         onshore.kill()   # a crash must free the lock too
         onshore.wait()
     assert owns()
+
+
+def test_switch_url():
+    from settings import account
+    profiles = {'onshore': {'port': 8080, 'public_urls': {'off.example.org': 'https://on.example.org/'}},
+                'offshore': {'port': 8082}}
+    up, down = (lambda k: True), (lambda k: False)
+    url = account.switch_url
+    assert url(profiles, 'onshore', 'http', '127.0.0.1:8080', up) == 'http://127.0.0.1:8082/dashboard/'
+    assert url(profiles, 'offshore', 'http', 'off.example.org', up) == 'https://on.example.org/dashboard/'
+    assert url(profiles, 'onshore', 'https', 'unknown.example.org', up) == '/'
+    assert url(profiles, 'onshore', 'http', 'localhost:8080', down) == '/'
+    assert url({'onshore': {'port': 8080}}, 'onshore', 'http', 'localhost:8080', up) == '/'

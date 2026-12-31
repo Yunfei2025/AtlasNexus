@@ -152,6 +152,14 @@ def _serve_accounts():
                      for k, v in profiles.items() if v.get("port")],
     })
 
+# The header's account label: straight to the other account's dashboard
+@app.server.route("/switch")
+def _switch_account():
+    from flask import redirect, request
+    return redirect(account.switch_url(account.load_profiles(DIR_INPUT), account.current_id(),
+                                       request.scheme, request.host))
+
+
 # Serve the cover page (AtlasNexus landing page)
 @app.server.route("/")
 def _serve_cover():
@@ -225,7 +233,7 @@ def _account_badge():
     profile = profiles[account.current_id()]
     text = profile["label"] + (f" · {profile['note']}" if profile.get("note") else "")
     colour = THEME_ACCOUNT_OFFSHORE if not account.is_onshore() else THEME_ACCOUNT_ONSHORE
-    return html.A(f"{text} ⇄", href="/", className="an-account-badge", title="Switch account", style={
+    return html.A(f"{text} ⇄", href="/switch", className="an-account-badge", title="Switch account", style={
         "marginLeft": "12px", "padding": "2px 8px", "border": f"1px solid {colour}", "borderRadius": "3px",
         "color": colour, "fontSize": "11px", "fontWeight": 600, "textTransform": "uppercase",
         "textDecoration": "none"})
