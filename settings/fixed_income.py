@@ -94,6 +94,9 @@ class BondConfig:
         '成交量', '买价收益率', '卖价收益率', '买价收益率', '卖价收益率',
         '买价收益率', '卖价收益率', '成交收益率', '时间', '收盘价'
     ]
+    # Close = ChinaBond valuation; InstrumentInfo records the day it belongs to.
+    CLOSE_YIELD_COL = '估价收益率:%(中债)'
+    VALUATION_DATE_COL = '估值日期'
     TERM_BUCKETS = {
         0.3: [0.1, 0.4], 0.5: [0.4, 0.6], 0.7: [0.6, 0.9],
         1: [0.9, 1.2], 1.5: [1.2, 1.6], 2: [1.6, 2.5],

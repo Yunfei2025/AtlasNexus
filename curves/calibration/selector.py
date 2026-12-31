@@ -958,7 +958,15 @@ def update_price(df_price, quote0, sen0, bonds, d0):
         if not isinstance(df_price[k].index, pd.DatetimeIndex):
             df_price[k].index = pd.to_datetime(df_price[k].index)
     bonds_ = quote0.index
-    df_price['ytm_act'].loc[d0, bonds.index] = bonds.loc[bonds.index, '收盘收益率(%)']
+    # The close is the ChinaBond valuation, filed under the day it was fetched for -- not the run day d0.
+    if BondConfig.VALUATION_DATE_COL in bonds.columns:
+        close = pd.to_numeric(bonds[BondConfig.CLOSE_YIELD_COL], errors='coerce').dropna()
+        dates = pd.to_datetime(bonds.loc[close.index, BondConfig.VALUATION_DATE_COL])
+        for day, codes in dates.groupby(dates).groups.items():
+            df_price['ytm_act'].loc[pd.Timestamp(day), codes] = close.loc[codes]
+    else:
+        print('WARNING: instrument info has no valuation date; closes not updated '
+              '(run `python main.py refresh-instruments`).')
     df_price['ytm_quo'].loc[d0, bonds_] = quote0.loc[bonds_, '收益率']
     df_price['dur_curva'].loc[d0, bonds_] = sen0.loc[bonds_, 'Greek1']
     df_price['dur_level'].loc[d0, bonds_] = sen0.loc[bonds_, 'Greek2']

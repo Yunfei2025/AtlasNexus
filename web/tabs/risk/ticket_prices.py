@@ -34,6 +34,8 @@ def _bond_marks() -> dict[str, tuple[float, float]]:
                 warnings.simplefilter('ignore')
                 bi = read_pickle_compat(DIR_INPUT / f'{btype}-InstrumentInfo.pkl')
             y = pd.to_numeric(bi['收盘收益率(%)'], errors='coerce')
+            if '估价收益率:%(中债)' in bi.columns:      # close = ChinaBond valuation
+                y = pd.to_numeric(bi['估价收益率:%(中债)'], errors='coerce').fillna(y)
             d = pd.to_numeric(bi['修正久期'], errors='coerce')
         except Exception:
             continue

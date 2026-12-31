@@ -249,12 +249,14 @@ def updateInstrumentDef(asof=None, on_demand=False):
                                         "futurePriceType=1;bondTradingVenue=1;tradeDate="+dps)
             else:
                 from curves.utils.generator_utils import get_mtime_date
+                # Bond closes: the latest day China has published, unless a date was asked for.
+                bdps = dps if asof is not None else DateConfig.latest_valuation_date().strftime('%Y%m%d')
                 def_file = DIR_INPUT / (btype + "-InstrumentInfo.pkl")
                 mtime = get_mtime_date(def_file)
                 interval = (pd.Timestamp(dp) - mtime) if mtime is not None else None
 
                 if on_demand or interval is None or interval.days >= 7: # always update on demand, otherwise every 7 days
-                    pool = updateInstrumentPool(btype, dps, on_demand=on_demand)
+                    pool = updateInstrumentPool(btype, bdps, on_demand=on_demand)
                     bonds = pool.index
                 else:
                     def_file = DIR_INPUT / (btype + "-InstrumentInfo.pkl")
@@ -262,13 +264,15 @@ def updateInstrumentDef(asof=None, on_demand=False):
                     bonds = bond_info.index
                 # Filtering by start and end date
                 wdinfo = WindConfig.WDINFO
-                bond_info = _wss(list(bonds), wdinfo, "tradeDate="+dps+";returnType=1;credibility=1;priceAdj=U;cycle=D")
+                bond_info = _wss(list(bonds), wdinfo, "tradeDate="+bdps+";returnType=1;credibility=1;priceAdj=U;cycle=D")
                 Nb = bond_info['YIELD_CNBD'].dropna().shape[0] if 'YIELD_CNBD' in bond_info.columns else 0
-                if Nb == 0:
-                    bond_info = _wss(list(bonds), wdinfo, "tradeDate="+dps+";returnType=1;credibility=1;priceAdj=U;cycle=D")
+                if Nb == 0:    # not published yet: take the day before, and record that date
+                    bdps = DateConfig.prev_cn_workday(
+                        pd.Timestamp(bdps).date() - pd.Timedelta(days=1)).strftime('%Y%m%d')
+                    bond_info = _wss(list(bonds), wdinfo, "tradeDate="+bdps+";returnType=1;credibility=1;priceAdj=U;cycle=D")
                 if 'YIELD_CNBD' not in bond_info.columns:
                     raise RuntimeError(
-                        f"Wind wss returned no YIELD_CNBD column for {btype} on {dps} "
+                        f"Wind wss returned no YIELD_CNBD column for {btype} on {bdps} "
                         f"(empty/failed response) -- check Wind connection/quota"
                     )
                 bond_info = filterInstrument(bond_info,btype)
@@ -277,6 +281,7 @@ def updateInstrumentDef(asof=None, on_demand=False):
                     bond_info['PTMYEAR'].to_excel(writer)
                 col_map = BondConfig.get_column_mapping()
                 bond_info.columns = [col_map[c] for c in bond_info.columns]
+                bond_info[BondConfig.VALUATION_DATE_COL] = pd.Timestamp(bdps)
             _save_pickle(bond_info, os.path.join(DIR_INPUT, btype + '-InstrumentInfo.pkl'))
             print(f"✅ Updated {btype}-InstrumentInfo.pkl")
         except Exception as ex:

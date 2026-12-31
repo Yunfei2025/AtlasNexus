@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import functools
 from datetime import datetime
 
 import dash
@@ -12,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from settings.paths import DIR_INPUT
-from .swap_close import freshest_daily_closes, swap_spread_close_bp, zscore_from_close
+from .swap_close import freshest_daily_closes, legs_close_bp, swap_spread_close_bp, zscore_from_close
 from web.tabs.alpha.data.legs import fly_leg_dv01_ratios
 from web.tabs.alpha.data import load_spread_data as _load_alpha_spread_data
 from web.tabs.alpha.data.loaders import display_key as _alpha_display_key
@@ -134,7 +135,7 @@ def _progress_legend() -> html.Div:
         ], style={**sub, 'marginBottom': '4px'}),
         html.Div([
             html.Span("Stop / Target", style={'color': THEME['text_main'], 'fontWeight': '600', 'marginRight': '10px'}),
-            html.Span("levels in bp, like Open / Close:  BUY → stop above, target below   ·   SELL → stop below, target above"),
+            html.Span("Close = ChinaBond valuation of the legs on Close date; levels on the same scale:  BUY → stop above, target below   ·   SELL → stop below, target above"),
         ], style=sub),
     ], style={'padding': '6px 2px', 'marginBottom': '8px'})
 
@@ -268,24 +269,31 @@ def register_alpha_book_table_callbacks(app):
             except (TypeError, ValueError, KeyError):
                 return fallback
     
-        _cvpx_act_cache: dict = {}
+        _leg_close_date: dict[str, pd.Timestamp] = {}   # trade_id -> date of the close shown
+        _leg_curve_basis: dict[str, float] = {}         # trade_id -> leg close minus the curve-series value
 
-        def _bond_close_spread_bp(spread_type: str, leg1: str, leg2: str) -> float | None:
-            """(y1 - y2) in bp on the latest day both legs have a close yield (within the last 5 rows)."""
-            prefix = 'TBond' if spread_type == 'TBondCurve' else 'CBond'
-            if prefix not in _cvpx_act_cache:
+        @functools.lru_cache(maxsize=None)
+        def _bond_close_panels() -> tuple:
+            """ytm_act (ChinaBond valuation) of every bond type."""
+            panels = []
+            for prefix in ('TBond', 'CBond', 'LBond', 'MNote', 'BBond', 'GBond'):
                 try:
-                    _a = pd.read_pickle(str(DIR_INPUT / f'{prefix}-cvpx.pkl'))['ytm_act'].apply(pd.to_numeric, errors='coerce')
-                    _cvpx_act_cache[prefix] = _a.iloc[-5:]
+                    act = pd.read_pickle(str(DIR_INPUT / f'{prefix}-cvpx.pkl'))['ytm_act']
+                    panels.append(act.iloc[-20:])
                 except Exception:
-                    _cvpx_act_cache[prefix] = None
-            _a = _cvpx_act_cache[prefix]
-            if _a is None or leg1 not in _a.columns or leg2 not in _a.columns:
-                return None
-            _both = _a[[leg1, leg2]].dropna()
-            if _both.empty:
-                return None
-            return round(float(_both.iloc[-1][leg1] - _both.iloc[-1][leg2]) * 100.0, 4)
+                    continue
+            return tuple(panels)
+
+        def _irs_closes() -> pd.DataFrame:
+            nonlocal _irs_close_yield_df
+            if _irs_close_yield_df is None:
+                try:
+                    _irs_px = pd.read_pickle(str(DIR_INPUT / 'IRS-pxspds.pkl'))
+                    _cy = _irs_px.get('CloseYield') if isinstance(_irs_px, dict) else None
+                except Exception:
+                    _cy = None
+                _irs_close_yield_df = freshest_daily_closes(_database_px().get('IRS'), _cy)
+            return _irs_close_yield_df
 
         def _resolve_alpha_close_price_bp(
             spread_type: str,
@@ -295,47 +303,28 @@ def register_alpha_book_table_callbacks(app):
             fallback: float | None,
             leg3: str = '',
         ) -> float | None:
-            nonlocal _irs_close_yield_df
-    
-            # BondCurve close price = leg1 - leg2 on the latest CLOSE yields (ytm_act in {T,C}Bond-cvpx.pkl),
-            # not the live bid/offer mids; the snapshot's 'CloseYield' column below is only the fallback.
-            if spread_type in {'TBondCurve', 'CBondCurve'} and leg1 and leg2:
-                _close_bp = _bond_close_spread_bp(spread_type, leg1, leg2)
-                if _close_bp is not None:
-                    return _close_bp
-                if spread_type not in _alpha_spread_cache:
-                    try:
-                        _alpha_spread_cache[spread_type] = _load_alpha_spread_data(spread_type)
-                    except Exception:
-                        _alpha_spread_cache[spread_type] = None
-                _df = _alpha_spread_cache.get(spread_type)
-                if isinstance(_df, pd.DataFrame) and 'CloseYield' in _df.columns and leg1 in _df.index and leg2 in _df.index:
-                    try:
-                        y1 = float(_df.loc[leg1, 'CloseYield'])
-                        y2 = float(_df.loc[leg2, 'CloseYield'])
-                        return round((y1 - y2) * 100.0, 4)
-                    except (TypeError, ValueError, KeyError):
-                        pass
-    
+            # Bond-legged rows: ChinaBond valuation spread of the trade's OWN legs, not the generic
+            # curve series. The gap to that series moves Stop / Target onto the same scale.
+            if spread_type != 'SwapSpread' and leg1 and leg2:
+                _pt = legs_close_bp(_bond_close_panels(), [leg1, leg2, leg3], _irs_closes(), _database_px())
+                if _pt is not None:
+                    _leg_close_date[trade_id] = _pt[1]
+                    if fallback is not None and spread_type not in ('TBondCurve', 'CBondCurve'):
+                        _leg_curve_basis[trade_id] = _pt[0] - fallback
+                    return _pt[0]
+
             # Repo swap spreads: latest daily close across ALL legs (a fly is
             # 2*belly - wings). Freshest source wins -- the data feed
             # (database-px.pkl) is topped up with IRS-pxspds.pkl, which can lag it
             # by days. The real-time quote (`fallback`) is used instead only when
             # that file is newer than the latest daily close.
             if spread_type == 'SwapSpread' and leg1.endswith('.IR') and leg2.endswith('.IR'):
-                if _irs_close_yield_df is None:
-                    try:
-                        _irs_px = pd.read_pickle(str(DIR_INPUT / 'IRS-pxspds.pkl'))
-                        _cy = _irs_px.get('CloseYield') if isinstance(_irs_px, dict) else None
-                    except Exception:
-                        _cy = None
-                    _irs_close_yield_df = freshest_daily_closes(_database_px().get('IRS'), _cy)
-                _pt = swap_spread_close_bp(_irs_close_yield_df, [leg1, leg2, leg3])
+                _pt = swap_spread_close_bp(_irs_closes(), [leg1, leg2, leg3])
                 if _pt is not None:
                     _rt = _realtime_irs_date()
                     if _rt is not None and _rt > _pt[1] and fallback is not None:
                         return fallback
-                    _swap_close_date[trade_id] = _pt[1]
+                    _swap_close_date[trade_id] = _leg_close_date[trade_id] = _pt[1]
                     return _pt[0]
 
             return fallback
@@ -602,6 +591,9 @@ def register_alpha_book_table_callbacks(app):
                         # backtest itself would exit on the next close (its own mean, EWMA sigma and carry
                         # tilt -- backtest_state.mr_exit_levels_bp), not a saved distance re-anchored on
                         # the entry price. A Books stop alert then means the backtest stops out too.
+                        _basis = _leg_curve_basis.get(trade_id, 0.0)
+                        if _mean_bp is not None:
+                            _mean_bp += _basis
                         _bt_lv = None
                         if spread_type in ('TenorSpread', 'SwapSpread') and _entry_bp is not None:
                             from web.tabs.alpha.data.saved_state import has_saved_state
@@ -609,7 +601,8 @@ def register_alpha_book_table_callbacks(app):
                                 from web.tabs.alpha.callbacks.backtest_state import mr_exit_levels_bp
                                 _bt_lv = mr_exit_levels_bp(spread_type, trade_id, _direction_u)
                         if _bt_lv is not None:
-                            stop_level, target_level = _bt_lv['stop'], _bt_lv['target']
+                            stop_level, target_level = (
+                                None if _bt_lv[k] is None else _bt_lv[k] + _basis for k in ('stop', 'target'))
                             _is_buy = _direction_u == 'BUY'
                             # Signed distances from entry in the alert's convention (BUY: stop = entry + d,
                             # target = entry - d; SELL mirrored). May be negative once the level has
@@ -639,7 +632,7 @@ def register_alpha_book_table_callbacks(app):
                         from web.tabs.alpha.callbacks.backtest_state import trend_trailing_stop_bp
                         _tr = trend_trailing_stop_bp(spread_type, trade_id, _direction_u, open_date_str)
                         if _tr is not None:
-                            stop_level = _tr['level']
+                            stop_level = _tr['level'] + _leg_curve_basis.get(trade_id, 0.0)
                             target_level = None
                             _stop_mag = _target_mag = None   # levels only: alerts read the shown Stop level
 
@@ -663,6 +656,7 @@ def register_alpha_book_table_callbacks(app):
                         'Open date':              open_date_str,
                         'Z-Score':                f"{zscore_val:.2f}" if zscore_val is not None else '',
                         'Close Price (bp)':       f"{cp_bp:.2f}" if cp_bp is not None else 'N/A',
+                        'Close date':             f"{_leg_close_date[trade_id]:%Y-%m-%d}" if trade_id in _leg_close_date else '',
                         'Progress':               '',
                         'Capital (MM CNY)':       f"{_dir_sign * notional:,.1f}",
                         'DV01 (k CNY/bp)':        f"{dv01_k:.1f}",
@@ -900,7 +894,7 @@ def register_alpha_book_table_callbacks(app):
             _ALL_COLS = [
                 ('ID', 'left'), ('Leg 1', 'left'), ('Leg 2', 'left'), ('Leg 3', 'left'), ('Ratio (V2/V1)', 'right'), ('Ratio (V3/V1)', 'right'),
                 ('Style', 'left'), ('Direction', 'center'), ('Duration', 'right'),
-                ('Close Price (bp)', 'right'), ('Stop (bp)', 'right'), ('Target (bp)', 'right'),
+                ('Close Price (bp)', 'right'), ('Close date', 'center'), ('Stop (bp)', 'right'), ('Target (bp)', 'right'),
                 ('Z-Score', 'right'), ('Progress', 'left'),
                 ('Capital (MM CNY)', 'right'), ('Target Volume Leg2 (MM CNY)', 'right'),
                 ('Target Volume Leg3 (MM CNY)', 'right'), ('Margin (MM)', 'right'),

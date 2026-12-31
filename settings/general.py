@@ -66,6 +66,19 @@ class DateConfig:
             d -= datetime.timedelta(days=1)
         return d
 
+    #: ChinaBond publishes the day's valuations around 17:30 China time.
+    VALUATION_READY_HOUR_CN = 18
+
+    @classmethod
+    def latest_valuation_date(cls, now: Optional[datetime.datetime] = None) -> datetime.date:
+        """Latest CN business day whose close is published, by China time -- not by this computer's clock."""
+        cn_tz = datetime.timezone(datetime.timedelta(hours=8))
+        now = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(cn_tz)
+        day = now.date()
+        if now.hour < cls.VALUATION_READY_HOUR_CN:
+            day -= datetime.timedelta(days=1)
+        return cls.prev_cn_workday(day)
+
     @staticmethod
     def _as_timestamp(value):
         if value is None:

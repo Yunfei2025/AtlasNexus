@@ -12,10 +12,15 @@ closes across all legs and re-derive the Z-Score from that same close.
 
 from __future__ import annotations
 
+import re
 from typing import Optional, Sequence
 
 import numpy as np
 import pandas as pd
+
+# generic curve leg label -> database-px.pkl frame
+_LABEL_FRAME = {'CGB': 'CGB', 'LGB': 'LGB', 'CDB': 'CDB', 'MTN': 'MTN', 'NCD': 'ICP', 'ICP': 'ICP'}
+_LABEL = re.compile(r'^(CGB|LGB|CDB|MTN|NCD|ICP)-?(\d+)Y$', re.IGNORECASE)
 
 
 def freshest_daily_closes(*frames: Optional[pd.DataFrame]) -> pd.DataFrame:
@@ -66,3 +71,31 @@ def zscore_from_close(close_bp: float, mean: Optional[float], vol: Optional[floa
     if not np.isfinite([close_pct, mean_f, vol_f]).all() or vol_f <= 0:
         return None
     return (close_pct - mean_f) / vol_f
+
+
+def legs_close_bp(panels: Sequence[Optional[pd.DataFrame]], legs: Sequence[str],
+                  irs_closes: pd.DataFrame, curves: dict) -> Optional[tuple[float, pd.Timestamp]]:
+    """(spread in bp, date) of the trade's own legs on the latest day all of them have a close.
+
+    ``panels``: bond ytm_act frames (ChinaBond valuation); ``irs_closes``: swap daily closes (``*.IR``);
+    ``curves``: database-px.pkl, for generic labels such as NCD1Y / LGB-10Y (ChinaBond curve at that tenor).
+    """
+    cols = {}
+    for leg in (str(x) for x in legs if x):
+        series = next((p[leg] for p in panels if p is not None and leg in p.columns), None)
+        if series is None and leg.endswith('.IR') and leg in irs_closes.columns:
+            series = irs_closes[leg]
+        label = _LABEL.match(leg)
+        if series is None and label:
+            frame = curves.get(_LABEL_FRAME[label.group(1).upper()])
+            if isinstance(frame, pd.DataFrame):
+                col = next((c for c in frame.columns if str(c).endswith(f':{int(label.group(2))}年')), None)
+                series = frame[col] if col else None
+        if series is None:
+            return None
+        series = pd.to_numeric(series, errors='coerce').dropna()
+        series.index = pd.to_datetime(series.index)
+        cols[leg] = series[~series.index.duplicated(keep='last')]
+    if not cols:
+        return None
+    return swap_spread_close_bp(pd.DataFrame(cols).sort_index(), list(cols))
