@@ -54,6 +54,14 @@ if ! kill -0 "$SERVER_PID" 2>/dev/null; then
     read -rp "Press enter to exit..."; exit 1
 fi
 echo "      OK"
+
+# Offshore account: its own server, started only where its profile exists
+OFFSHORE_PID=""
+if [[ -f "../input/accounts/offshore.json" ]]; then
+    python main.py daily-web --account offshore </dev/null &
+    OFFSHORE_PID=$!
+    echo "      Offshore account starting on port 8082 (PID $OFFSHORE_PID)"
+fi
 echo ""
 
 # ── 3. Cloudflare tunnel (foreground) ────────────────────────────
@@ -71,15 +79,15 @@ echo ""
 cleanup() {
     echo ""
     echo "Shutting down..."
-    kill "$SERVER_PID" 2>/dev/null || true
+    kill "$SERVER_PID" ${OFFSHORE_PID:+"$OFFSHORE_PID"} 2>/dev/null || true
     exit 0
 }
 trap cleanup INT TERM
 
 cloudflared tunnel --config ~/.cloudflared/config.yml run atlasnexus
 
-# cloudflared exited on its own — stop the server too
-kill "$SERVER_PID" 2>/dev/null || true
+# cloudflared exited on its own — stop the servers too
+kill "$SERVER_PID" ${OFFSHORE_PID:+"$OFFSHORE_PID"} 2>/dev/null || true
 echo ""
 echo "Tunnel stopped. Press enter to close."
 read -r

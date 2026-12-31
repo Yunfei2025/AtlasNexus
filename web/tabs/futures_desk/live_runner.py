@@ -16,6 +16,7 @@ import time
 
 from futures.backtest.live_bars import china_now, in_day_session
 from .live_desk import collect_rows, start_state
+from settings import account
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,8 @@ class LiveRunner:
     # ── control ──────────────────────────────────────────────────────────────────────────────────────────────
     def start(self, products, minutes, by='desktop'):
         """Start (or re-point) the loop. Returns (ok, message)."""
+        if not account.does_shared_work():   # one Wind fetch loop writes the shared bars
+            return False, account.SHARED_WORK_MESSAGE
         st, msg = start_state(products, minutes)
         if st is None:
             return False, msg
@@ -113,6 +116,9 @@ class LiveRunner:
         with self._lock:
             state = dict(self._state)
         if not state.get('running'):
+            return
+        if not account.does_shared_work():   # the onshore server has started since
+            self.stop(by='onshore server')
             return
         self._last_try = self._clock()
         try:

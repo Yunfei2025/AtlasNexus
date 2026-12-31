@@ -258,17 +258,17 @@ def _read_parquet(path, cols):
 
 
 def positions_snapshot():
-    from settings.paths import DIR_INPUT
-    alpha, alpha_at = _read_parquet(DIR_INPUT / 'summary_alpha_display.parquet', [
+    from settings.paths import account_path
+    alpha, alpha_at = _read_parquet(account_path('summary_alpha_display.parquet'), [
         'ID', 'Spread Type', 'Style', 'Direction', 'Open date', 'Open price (bp)', 'Close Price (bp)', 'MTM spd (bp)',
         'Z-Score', 'Stop (bp)', 'Target (bp)', 'Progress', 'DV01 (k CNY/bp)', 'MtM Value (MM CNY)',
         'MtM Carry (MM CNY)', 'Capital (MM CNY)', 'Weight (%)'])
-    beta, beta_at = _read_parquet(DIR_INPUT / 'summary_beta_portfolio.parquet', [
+    beta, beta_at = _read_parquet(account_path('summary_beta_portfolio.parquet'), [
         'Asset Type', 'Universe', 'Asset Name', 'Instrument', 'Duration', 'Capital (CNY)', 'DV01 (MM CNY)',
         'Weight (%)'])
     tickets = []
     try:
-        with open(DIR_INPUT / 'ticket_book.json', encoding='utf-8') as f:
+        with open(account_path('ticket_book.json'), encoding='utf-8') as f:
             book = json.load(f)
         tickets = [{'code': c, 'holding': _j(v.get('holding')), 'override': v.get('override')}
                    for c, v in sorted(book.items()) if isinstance(v, dict) and v.get('holding')]

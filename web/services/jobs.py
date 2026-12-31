@@ -11,7 +11,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from settings import account
 from web.services.artifacts import ensure_dir, now_iso, project_root
+
+SHARED_JOBS_MESSAGE = account.SHARED_WORK_MESSAGE
 
 
 @dataclass(frozen=True)
@@ -309,6 +312,8 @@ def start_engine_job(*, argv: list[str], extra_env: dict | None = None) -> JobIn
     ``extra_env`` values are merged into the child process environment after
     the defaults (FI_SHOW_LOG_WINDOW, PYTHONUNBUFFERED) are applied.
     """
+    if not account.does_shared_work():   # data and EOD jobs write the shared files
+        raise RuntimeError(SHARED_JOBS_MESSAGE)
     conflict = check_conflict(argv)
     if conflict:
         raise RuntimeError(conflict)
@@ -342,6 +347,7 @@ def start_engine_job(*, argv: list[str], extra_env: dict | None = None) -> JobIn
     child_env.setdefault("PYTHONUNBUFFERED", "1")
     if extra_env:
         child_env.update(extra_env)
+    child_env["FI_ACCOUNT"] = account.ONSHORE   # the pipeline writes shared data, whichever server starts it
     try:
         p = subprocess.Popen(
             cmd,

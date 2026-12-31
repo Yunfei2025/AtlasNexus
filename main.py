@@ -13,6 +13,22 @@ import multiprocessing as mp
 from datetime import date, datetime
 from pathlib import Path
 
+def _pop_account_option(argv: list[str]) -> None:
+    """Take ``--account <id>`` out of argv and into FI_ACCOUNT, before anything reads settings.paths."""
+    for i, arg in enumerate(argv):
+        if arg == "--account" and i + 1 < len(argv):
+            os.environ["FI_ACCOUNT"] = argv[i + 1]
+            del argv[i:i + 2]
+            return
+        if arg.startswith("--account="):
+            os.environ["FI_ACCOUNT"] = arg.split("=", 1)[1]
+            del argv[i]
+            return
+
+
+if __name__ == "__main__":
+    _pop_account_option(sys.argv)
+
 from curves.backtest.selection import expand_backfill_btypes
 
 def _configure_stdio() -> None:
@@ -46,6 +62,8 @@ _configure_stdio()
 # Add project root to Python path
 project_root = Path(__file__).parent
 sys.path.insert(0, str(project_root))
+
+from settings import account
 
 # Module-level logger placeholder; configured in __main__
 logger = logging.getLogger(__name__)
@@ -234,6 +252,13 @@ def run_atlasnexus_daily_app():
         # Operators can explicitly disable it with FI_AUTO_REFRESH=0.
         os.environ["FI_AUTO_INITIALISE"] = "0"
         os.environ.setdefault("FI_AUTO_REFRESH", "1")
+        onshore = account.is_onshore()
+        if not account.mark_running():
+            logger.error("The %s server is already running.", account.current_id())
+            return
+        from settings.paths import DIR_INPUT
+        profile = account.load_profiles(DIR_INPUT)[account.current_id()]
+        port = int(profile["port"])
         os.environ["FI_AUTO_EOD"] = "0"
         logger.info(
             "Daily Console defaults: FI_AUTO_INITIALISE=0, FI_AUTO_REFRESH=%s, FI_AUTO_EOD=0",
@@ -253,7 +278,8 @@ def run_atlasnexus_daily_app():
         from utils.keep_awake import keep_awake
         keep_awake()
 
-        _launch_startup_eod(project_root)
+        if onshore:
+            _launch_startup_eod(project_root)
 
         # Run the daily generation process in the background only when
         # explicitly enabled. Default is OFF for web stability.
@@ -279,14 +305,18 @@ def run_atlasnexus_daily_app():
         else:
             logger.info("Automatic periodic refresh disabled by FI_AUTO_REFRESH=0.")
 
-        browser_url = _browser_url(8080)
-        logger.info(f"Opening AtlasNexus Daily Console in browser: {browser_url}")
-        Timer(1.5, lambda: webbrowser.open_new(browser_url)).start()
+        browser_url = _browser_url(port)
+        # onshore's cover page links to every account, so only one tab opens when both start together
+        if onshore or os.environ.get("FI_OPEN_BROWSER") == "1":
+            logger.info(f"Opening AtlasNexus Daily Console in browser: {browser_url}")
+            Timer(1.5, lambda: webbrowser.open_new(browser_url)).start()
+        else:
+            logger.info("%s account at %s", profile["label"], browser_url)
 
         try:
             # Single-threaded serving is slower but significantly more stable
             # when callbacks touch native extensions or non-thread-safe libs.
-            atlasnexus_daily.app.run(host="0.0.0.0", port=8080, debug=False, use_reloader=False, threaded=False)
+            atlasnexus_daily.app.run(host="0.0.0.0", port=port, debug=False, use_reloader=False, threaded=False)
         except KeyboardInterrupt:
             logger.info("AtlasNexus Daily Console stopped by user")
         except Exception:
@@ -330,6 +360,8 @@ def main():
 
     parser = _build_parser()
     args = parser.parse_args(sys.argv[1:])
+    if not account.is_onshore() and args.cmd not in {None, "daily-web"}:
+        parser.error("only daily-web runs for another account; data, EOD and backtest jobs belong to onshore")
 
     logger.info("=" * 60)
     logger.info(" AtlasNexus - Systematic Investment Platform")

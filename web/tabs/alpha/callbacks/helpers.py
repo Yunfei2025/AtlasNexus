@@ -32,8 +32,10 @@ from ..scoring import (
     compute_scan_score,
 )
 
+from settings.paths import account_path
 
-_ALPHA_BOOK_POSITIONS_PARQUET = _get_input_dir() / 'alpha_book_positions.parquet'
+
+_ALPHA_BOOK_POSITIONS_PARQUET = account_path('alpha_book_positions.parquet')
 _REGIME_LOOKUP_CACHE: dict[str, dict[str, str]] = {}
 
 # The alpha core book (Curve & Cross-Asset / TenorSpread, category value
@@ -262,7 +264,7 @@ def _load_alpha_book_positions() -> list[dict]:
 
     _summary_alpha_z: dict[tuple[str, str], float] = {}
     try:
-        _summary_alpha_path = _get_input_dir() / 'summary_alpha_portfolio.parquet'
+        _summary_alpha_path = account_path('summary_alpha_portfolio.parquet')
         if _summary_alpha_path.exists():
             _sdf = pd.read_parquet(_summary_alpha_path)
             if isinstance(_sdf, pd.DataFrame) and not _sdf.empty:

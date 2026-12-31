@@ -7,22 +7,22 @@ import pandas as pd
 from dash import html
 
 from multiasset.risk_loader import RiskFactorLoader
-from settings.paths import DIR_INPUT
+from settings.paths import DIR_INPUT, account_path
 from web.tabs.ui.styles import POS, NEG
 
 
-_SUMMARY_BETA_PARQUET    = str(DIR_INPUT / 'summary_beta_portfolio.parquet')
-_SUMMARY_ALPHA_PARQUET   = str(DIR_INPUT / 'summary_alpha_portfolio.parquet')
-_BETA_BOOK_POSITIONS_PARQUET = str(DIR_INPUT / 'beta_book_positions.parquet')
-_BETA_BOOK_USER_PARQUET  = str(DIR_INPUT / 'beta_book_user.parquet')
-_ALPHA_POSITIONS_PARQUET = str(DIR_INPUT / 'alpha_book_positions.parquet')
+_SUMMARY_BETA_PARQUET    = str(account_path('summary_beta_portfolio.parquet'))
+_SUMMARY_ALPHA_PARQUET   = str(account_path('summary_alpha_portfolio.parquet'))
+_BETA_BOOK_POSITIONS_PARQUET = str(account_path('beta_book_positions.parquet'))
+_BETA_BOOK_USER_PARQUET  = str(account_path('beta_book_user.parquet'))
+_ALPHA_POSITIONS_PARQUET = str(account_path('alpha_book_positions.parquet'))
 
 # Materialized "Portfolio Allocation Snapshot" exports — written whenever the
 # Summary > Books Refresh button is clicked (or a Run Analysis / Run
 # Optimization just completed), one file per book so each can be inspected /
 # reused independently of the Dash session.
-_SUMMARY_BETA_DISPLAY_PARQUET  = str(DIR_INPUT / 'summary_beta_display.parquet')
-_SUMMARY_ALPHA_DISPLAY_PARQUET = str(DIR_INPUT / 'summary_alpha_display.parquet')
+_SUMMARY_BETA_DISPLAY_PARQUET  = str(account_path('summary_beta_display.parquet'))
+_SUMMARY_ALPHA_DISPLAY_PARQUET = str(account_path('summary_alpha_display.parquet'))
 
 # Optional: carry+roll timeseries loader (from alpha data module)
 try:

@@ -86,6 +86,8 @@ Each pipeline step is isolated — a failing step is logged and skipped without 
 
 **`interface.py` pattern:** every strategy module exposes a single `calibrate()` function in its `interface.py`. The engine calls only this function; all internal logic stays within the module.
 
+**Accounts:** one server per account (`main.py daily-web --account offshore`, port 8082). Onshore files stay at the top of `../input`; another account writes only in `../input/accounts/<id>/`. Anything a user action saves (books, tickets, inventory, saved runs, desk sizing) must use `settings.paths.account_path(name)`, not `DIR_INPUT`; market data, models and saved parameters are shared: the onshore server writes them, and another account's server only while onshore is off (`account.does_shared_work()`). A new `account_path` name must also be added to `account.ONSHORE_PRIVATE`; `settings/write_guard.py` refuses those files to every other account.
+
 **Artifact-first:** the engine writes JSON artifacts to `runs/<run_id>/`; the web layer reads pre-computed artifacts rather than recomputing in Dash callbacks. Use `web/services/artifacts.py` to load them:
 
 ```python

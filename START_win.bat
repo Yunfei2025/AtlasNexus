@@ -38,6 +38,10 @@ set FI_AUTO_EOD=0
 cd /d "%~dp0"
 start "AtlasNexus Server" cmd /k "call run_daily_server.bat"
 echo       Started in background window.
+if exist "%~dp0..\input\accounts\offshore.json" (
+    start "AtlasNexus Offshore" cmd /k "call run_daily_server.bat offshore"
+    echo       Offshore account starting on port 8082.
+)
 echo.
 
 REM Give the server a moment to bind the port

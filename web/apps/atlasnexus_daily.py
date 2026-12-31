@@ -35,7 +35,10 @@ from dash import Dash as _Dash
 import pathlib
 
 from web.services.artifacts import find_latest_run, format_run_meta, get_data_generation_date
+from settings import account
+from settings.paths import DIR_INPUT
 from web.services.jobs import (
+    SHARED_JOBS_MESSAGE,
     start_engine_job, tail_log, get_job_status,
     list_running_jobs, finalize_job_if_done, latest_job_status, _cmd_type,
 )
@@ -137,6 +140,18 @@ def _disable_http_cache(response):
     response.headers["Expires"] = "0"
     return response
 
+# The accounts the cover page offers, one server each (settings/account.py)
+@app.server.route("/accounts.json")
+def _serve_accounts():
+    from flask import jsonify
+    profiles = account.load_profiles(DIR_INPUT)
+    return jsonify({
+        "current": account.current_id(),
+        "accounts": [{"id": k, "label": v["label"], "port": v.get("port"), "public_urls": v.get("public_urls", {}),
+                      "running": account.is_running(k)}
+                     for k, v in profiles.items() if v.get("port")],
+    })
+
 # Serve the cover page (AtlasNexus landing page)
 @app.server.route("/")
 def _serve_cover():
@@ -202,13 +217,33 @@ except Exception:
     _logging.getLogger(__name__).exception("Mobile app routes not registered")
 
 
+def _account_badge():
+    """Which account this server is; hidden while there is only one."""
+    profiles = account.load_profiles(DIR_INPUT)
+    if len(profiles) < 2:
+        return None
+    profile = profiles[account.current_id()]
+    text = profile["label"] + (f" · {profile['note']}" if profile.get("note") else "")
+    colour = THEME_ACCOUNT_OFFSHORE if not account.is_onshore() else THEME_ACCOUNT_ONSHORE
+    return html.A(f"{text} ⇄", href="/", className="an-account-badge", title="Switch account", style={
+        "marginLeft": "12px", "padding": "2px 8px", "border": f"1px solid {colour}", "borderRadius": "3px",
+        "color": colour, "fontSize": "11px", "fontWeight": 600, "textTransform": "uppercase",
+        "textDecoration": "none"})
+
+
+THEME_ACCOUNT_ONSHORE = "#45b6e6"
+THEME_ACCOUNT_OFFSHORE = "#e0a23c"
+
+
 def build_header():
     return html.Div(
         [
             # ---- Left: title ----
             html.Div(
                 [
-                    html.H4("AtlasNexus", className="app__header__title"),
+                    html.A(html.H4("AtlasNexus", className="app__header__title"), href="/",
+                           title="Back to the cover page", style={"textDecoration": "none"}),
+                    _account_badge(),
                 ],
                 className="app__header__desc",
             ),
@@ -947,6 +982,9 @@ def _start_jobs(n_update, n_eod, n_eod_update, n_bt, n_futures_stats, n_refresh_
         raise __import__("dash").exceptions.PreventUpdate
 
     trig = ctx.triggered[0]["prop_id"].split(".")[0]
+
+    if not account.does_shared_work():
+        return no_update, SHARED_JOBS_MESSAGE
 
     if trig == "an-btn-update":
         # FI_FORCE_NONTRADING=1: bypass the Wind trading-hours/weekday window

@@ -115,12 +115,38 @@
       <span class="ac-name">Commodities</span><span class="ac-sub">Energy &amp; Metals</span>
     </div>
   </div>
-  <button class="cta" onclick="location.href='/dashboard'">Enter Terminal &nbsp;→</button>
+  <div id="cover-enter"><button class="cta" onclick="location.href='/dashboard'">Enter Terminal &nbsp;→</button></div>
   <div class="meta" id="cover-meta"><span class="dot" id="cover-dot"></span><span id="cover-asof">Data as of —</span></div>
   <div class="copyright">&copy; 2026 Ma Yunfei. All rights reserved.</div>
 </div>
 <div class="ticker" id="ticker"></div>
 <script>
+// With more than one account, one entrance each. The other account is another server: same machine on its
+// own port, or its own public hostname (public_urls in the account profile).
+function showEntrances(){fetch('/accounts.json').then(r=>r.json()).then(info=>{
+  if(!info.accounts||info.accounts.length<2)return;
+  const box=document.getElementById('cover-enter');
+  const host=location.hostname;
+  const local=/^(localhost|[0-9.]+|\[.*\]|.*\.local)$/.test(host);
+  let waiting=false;
+  box.textContent='';
+  info.accounts.forEach(a=>{
+    let url=null;
+    if(a.id===info.current)url='/dashboard';
+    else if((a.public_urls||{})[host])url=a.public_urls[host].replace(/\/$/,'')+'/dashboard';
+    else if(local)url=location.protocol+'//'+host+':'+a.port+'/dashboard';
+    const b=document.createElement('button');
+    b.className='cta';
+    b.style.margin='0 7px';
+    b.textContent=a.label+'  →';
+    if(!a.running){url=null;waiting=true;}
+    if(url)b.onclick=()=>{location.href=url};
+    else{b.disabled=true;b.style.opacity=.4;b.style.cursor='default';b.title=a.running?'Not reachable from this address: open it on the local network':'This server is not running';}
+    box.appendChild(b);
+  });
+  if(waiting)setTimeout(showEntrances,5000);
+}).catch(()=>{});}
+showEntrances();
 
 (function(){
   const cv=document.getElementById('curves'),cx=cv.getContext('2d');

@@ -32,14 +32,14 @@ import pandas as pd
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from settings.paths import DIR_INPUT
+from settings.paths import DIR_INPUT, account_path
 from web.tabs.alpha.data.duration import (
     _MARGIN_TENOR_STRESS_BP,
     _MARGIN_MIN_RATE,
     _MARGIN_NETTING_MULTIPLIER,
 )
 
-_SUMMARY_ALPHA_PARQUET = Path(DIR_INPUT) / 'summary_alpha_portfolio.parquet'
+_SUMMARY_ALPHA_PARQUET = account_path('summary_alpha_portfolio.parquet')
 
 
 def _single_leg_dv01_estimate(notional_mm: float, duration_mult: float) -> float:

@@ -11,9 +11,9 @@ from typing import Optional
 
 import pandas as pd
 
-from settings.paths import DIR_INPUT
+from settings.paths import account_path
 
-LOG_FILE = DIR_INPUT / 'alpha_decision_log.csv'
+LOG_FILE = account_path('alpha_decision_log.csv')
 _COLS = ['time', 'kind', 'item', 'detail', 'reason']
 
 # Frozen Candidates-card settings: control id -> (label, default). Changing one shows a "non-default" badge and

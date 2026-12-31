@@ -22,7 +22,7 @@ from . import approvals
 
 
 def _dir(log_dir=None):
-    d = log_dir or (approvals.DESK_DIR / 'manual')
+    d = log_dir or (approvals.account_desk_dir() / 'manual')
     os.makedirs(d, exist_ok=True)
     return d
 

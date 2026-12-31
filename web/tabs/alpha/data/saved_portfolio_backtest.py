@@ -48,11 +48,11 @@ _RESULT_FILENAME = 'alpha_portfolio_backtest.pkl'
 
 def _result_path():
     try:
-        from settings.paths import DIR_ALPHA_PARAMS
-        base = DIR_ALPHA_PARAMS
+        from settings.paths import account_path
+        base = account_path('alpha_params')   # saved results are per account; saved parameters are shared
     except ImportError:
         base = _get_input_dir() / 'alpha_params'
-        base.mkdir(parents=True, exist_ok=True)
+    base.mkdir(parents=True, exist_ok=True)
     return base / _RESULT_FILENAME
 
 

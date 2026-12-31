@@ -28,7 +28,8 @@ from curves.calibration.stat import OU_calibrate
 from utils.io import load_frame as _io_load_frame
 from utils.pickle_compat import read_pickle_compat
 from curves.utils.file import updatePKL
-from settings.paths import DIR_INPUT
+from settings import account
+from settings.paths import DIR_ACCOUNT, DIR_INPUT
 
 
 ALPHA_SNAPSHOT_FILENAME = "Alpha-spreadsrt.pkl"
@@ -95,12 +96,20 @@ class AlphaSnapshotPaths:
 	dir_input: Path
 
 	@property
+	def out_dir(self) -> Path:
+		# The candidate list depends on the scan settings, so each account has its own
+		if not account.is_onshore() and Path(self.dir_input) == DIR_INPUT:
+			return DIR_ACCOUNT
+		return self.dir_input
+
+	@property
 	def out_snapshot(self) -> Path:
-		return self.dir_input / ALPHA_SNAPSHOT_FILENAME
+		# Market data only: shared, but a server that may not write the shared copy keeps its own
+		return (self.dir_input if account.does_shared_work() else self.out_dir) / ALPHA_SNAPSHOT_FILENAME
 
 	@property
 	def out_candidates(self) -> Path:
-		return self.dir_input / ALPHA_CANDIDATES_FILENAME
+		return self.out_dir / ALPHA_CANDIDATES_FILENAME
 
 	@property
 	def tbond_spds(self) -> Path:

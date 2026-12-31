@@ -8,7 +8,8 @@ from datetime import datetime
 
 import pandas as pd
 
-from settings.paths import DIR_INPUT
+from settings import account
+from settings.paths import DIR_INPUT, account_path
 
 DESK_DIR = DIR_INPUT / 'futures_desk'   # wf_<PRODUCT>.json (walk-forward runs) and approved.json
 APPROVED_PATH = DESK_DIR / 'approved.json'
@@ -17,7 +18,7 @@ RETIRED_PATH = DESK_DIR / 'retired.json'   # every strategy retired by the Monit
 # A retired (product, strategy) can be approved again only on evidence that ends this many calendar days after it
 # was retired: re-approving it on the same backtest that approved it the first time would restart the loop.
 RETIRE_COOLDOWN_DAYS = 180
-PORTFOLIO_PATH = DESK_DIR / 'portfolio.json'   # the products traded: a list, in the order they were added
+PORTFOLIO_PATH = (DESK_DIR if account.is_onshore() else account_path('futures_desk')) / 'portfolio.json'   # the products traded: a list, in the order they were added
 
 # 'paper': tracked by the Monitor but never traded (no book row, no tickets) until promoted; new daily approvals
 # start here. 'watch' still trades. 'paused' sits out while the forward P&L is below the Monitor's band and returns
@@ -25,6 +26,11 @@ PORTFOLIO_PATH = DESK_DIR / 'portfolio.json'   # the products traded: a list, in
 # or halted by hand) leaves the book until re-approved.
 STATUSES = ('approved', 'paper', 'watch', 'paused', 'halted')
 MIN_PROMOTE_TRADES = 10   # forward round trips a paper strategy needs (and forward P&L >= 0) before promotion
+
+
+def account_desk_dir():
+    """Where this account's desk sizing and trade log live. Approvals and walk-forward runs stay in DESK_DIR."""
+    return DESK_DIR if account.is_onshore() else account_path('futures_desk')
 
 
 def is_traded(rec):

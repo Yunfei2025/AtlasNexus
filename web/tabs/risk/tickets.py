@@ -26,11 +26,11 @@ from dash.dash_table.Format import Format, Scheme, Sign
 import numpy as np
 import pandas as pd
 
-from settings.paths import DIR_INPUT
+from settings.paths import account_path
 from .holdings_ledger import canon
 
-_STATE_FILE = DIR_INPUT / 'ticket_book.json'   # {code: {holding, open_px, ticket_px, override}}
-_HISTORY_FILE = DIR_INPUT / 'ticket_holdings_history.pkl'   # one snapshot per day, latest edit wins
+_STATE_FILE = account_path('ticket_book.json')   # {code: {holding, open_px, ticket_px, override}}
+_HISTORY_FILE = account_path('ticket_holdings_history.pkl')   # one snapshot per day, latest edit wins
 _TOTAL = 'TOTAL'
 _MIN_TRADE_MM = 0.05
 _TOL_BP = 0.0   # slippage tolerance on the limit (bp of yield); 0 = no worse than the close

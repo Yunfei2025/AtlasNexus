@@ -31,6 +31,7 @@ if str(project_root) not in sys.path:
 
 from web.core.server import app  # noqa: E402
 from web.core.load import t_int, DATA_PATH
+from settings import account
 from settings.fixed_income import BondConfig
 from settings.general import DateConfig, TradingHoursConfig
 from settings.paths import DIR_INPUT
@@ -433,6 +434,10 @@ def start_periodic_refresh(interval_seconds: float | None = None) -> None:
         last_long_tick = 0.0
         while True:
             try:
+                if not account.does_shared_work():
+                    _set_status("autoruns1", "Market data is refreshed by the onshore server")
+                    time.sleep(interval_seconds)
+                    continue
                 if _wind_refresh_paused():
                     logger.warning("Periodic refresh paused: Wind is in cooldown after repeated failures.")
                     _set_status("autoruns1", "Wind refresh paused: retrying after cooldown")

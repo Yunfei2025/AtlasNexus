@@ -10,12 +10,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
+from settings.paths import DIR_ACCOUNT
+
 # Define paths
 # bin/multiasset/storage.py -> bin/multiasset -> bin -> MultiAsset
 CURRENT_FILE = Path(__file__).resolve()
 PROJECT_ROOT = CURRENT_FILE.parents[2]
 
-INPUT_DIR = PROJECT_ROOT / 'input'
+INPUT_DIR = DIR_ACCOUNT   # ../input for onshore
 HISTORY_DIR = INPUT_DIR / 'asset_pool_history'
 LAST_POOL_FILE = INPUT_DIR / 'asset_pool_last.json'
 

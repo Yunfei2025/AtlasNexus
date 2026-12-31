@@ -31,18 +31,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from settings.paths import DIR_INPUT, DIR_INVENTORY
+from settings.paths import DIR_INPUT, DIR_INVENTORY, account_path
 from . import holdings_ledger as ledger
 
 # The two files you edit are in ../input (the user's choice 2026-12-07; ../input is git-synced). What the app derives
 # from them (ledger, borrow book, code map) is in ../input/inventory.
-WORKBOOK = DIR_INPUT / 'inventory.xlsx'
-CONFIRM_TXT = DIR_INPUT / 'confirmations.txt'
+WORKBOOK = account_path('inventory.xlsx')
+CONFIRM_TXT = account_path('confirmations.txt')
 BORROW_FILE = DIR_INVENTORY / 'borrow_book.json'
 READ_STAMP = DIR_INVENTORY / 'last_read.json'
 CODE_MAP_FILE = DIR_INVENTORY / 'code_map.json'
 FUTURES_FILE = DIR_INVENTORY / 'futures_dv01.json'
-TRADE_DIR = DIR_INPUT / 'trade'
+TRADE_DIR = account_path('trade')
 
 SHEETS = {
     'Bonds': ['as_of', 'instrument', 'code', 'notional_mm', 'open_ytm'],

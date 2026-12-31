@@ -16,7 +16,7 @@ from dash.dependencies import Input, Output, State
 from dash.exceptions import PreventUpdate
 import plotly.graph_objects as go
 
-from settings.paths import DIR_INPUT as _DIR_INPUT
+from settings.paths import DIR_INPUT as _DIR_INPUT, account_path
 from settings.general import DEFAULT_ALPHA_CAPITAL_MM, DEFAULT_ALPHA_BOND_MARGIN_RATE, DEFAULT_ALPHA_SWAP_MARGIN_RATE
 from ...risk.helpers import _leg_volume_ratio
 
@@ -33,7 +33,7 @@ from web.tabs.ui.styles import POS, NEG
 from web.tabs.ui.components import kpi_row, status as ui_status
 
 
-_SUMMARY_ALPHA_PARQUET = str(_DIR_INPUT / 'summary_alpha_portfolio.parquet')
+_SUMMARY_ALPHA_PARQUET = str(account_path('summary_alpha_portfolio.parquet'))
 
 # Simple conservative proxy for derivative initial margin when a CCP/SIMM
 # calculation is not available. These are model assumptions, not quoted

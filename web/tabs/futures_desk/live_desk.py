@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 
+from settings import account
 from futures.backtest.live_bars import NIGHT_END, china_now, fetch_live_bars, fetch_lock, fetch_night_bars
 from . import approvals, manual_log
 from .actions import FLATTEN_WARN_MIN, daily_actions, flatten_items, held_positions, product_actions, tf_minutes, your_pnl_cny
@@ -37,7 +38,7 @@ def start_state(products, minutes):
 
 
 def _settings_path():
-    return approvals.DESK_DIR / 'desk_settings.json'
+    return approvals.account_desk_dir() / 'desk_settings.json'
 
 
 def load_settings():
@@ -109,7 +110,7 @@ def collect_rows(state, refetch=True):
     if not products:
         return [], {}
     night_products = [p for p in products if p in NIGHT_END]
-    if refetch:
+    if refetch and account.does_shared_work():   # otherwise show the bars the onshore server saved
         if not fetch_lock.acquire(blocking=False):   # a previous fetch is still going: skip this tick
             return None, None
         fetch_lock.release()

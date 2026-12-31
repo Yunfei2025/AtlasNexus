@@ -36,6 +36,8 @@ from typing import Optional
 
 import pandas as pd
 
+from settings import account
+from settings.paths import account_path
 from .io import _get_input_dir, _load_pickle_cached
 
 _SEED_FILENAME = 'alpha_core_seed.pkl'
@@ -85,7 +87,8 @@ def sub_book_sort_key(name: str):
 
 
 def _seed_path():
-    return _get_input_dir() / _SEED_FILENAME
+    base = _get_input_dir() if account.is_onshore() else account_path('')
+    return base / _SEED_FILENAME
 
 
 def _build_core_seed(spread_type: str = _CORE_SPREAD_TYPE) -> list[dict]:

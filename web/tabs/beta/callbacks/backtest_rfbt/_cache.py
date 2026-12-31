@@ -14,11 +14,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from pathlib import Path
 from dataclasses import dataclass, asdict, field
 from datetime import datetime
 from typing import Callable, Optional
 
 import pandas as pd
+from settings.paths import DIR_ACCOUNT, DIR_INPUT
 
 _MAX_VERSIONS_PER_FAMILY = 20
 _CACHE_FILENAME = 'rfbt_run_cache.pkl'
@@ -58,6 +60,8 @@ def make_cache_params(factor_val, start_date, end_date, kwargs) -> RfbtCachePara
 
 
 def _pkl_path(input_dir) -> str:
+    if Path(input_dir) == DIR_INPUT:
+        input_dir = DIR_ACCOUNT   # each account caches its own runs
     return os.path.join(str(input_dir), _CACHE_FILENAME)
 
 

@@ -19,6 +19,7 @@ from multiasset.data import (
     calculate_daily_returns_series, get_asset_type, get_asset_yield_series, load_raw_market_data,
 )
 from multiasset.factor_backtest import compute_portfolio_metrics
+from settings import account
 from web.services.artifacts import project_root
 from web.services.report_render import render_report_pdf
 
@@ -26,6 +27,8 @@ from ..data import THEME
 from web.tabs.ui.components import status as ui_status
 
 REPORT_DIR = project_root() / "docs" / "report"
+if not account.is_onshore():
+    REPORT_DIR = REPORT_DIR / account.current_id()
 REPORT_DATA_PATH = REPORT_DIR / "report-data.json"
 REPORT_PDF_PATH = REPORT_DIR / "CMBC_FICC_Allocation_index.pdf"
 
